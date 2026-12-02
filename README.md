@@ -7,7 +7,6 @@
 **An AI agent that can shop for you, and structurally cannot spend your money.**
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/sellable-mcp)](https://pypi.org/project/sellable-mcp/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Track](https://img.shields.io/badge/Razorpay%20Buildathon-AI%20Growth%20%26%20Agentic%20Commerce-0C2340)](https://razorpay.com/buildathon)
@@ -45,13 +44,13 @@ browser.
 **Local, with your own budget.** Standard library only, nothing is charged:
 
 ```bash
-pip install sellable-mcp
+pip install "git+https://github.com/HarshDubey23/SELLABLE"
 sellable-mcp mission new --budget 2000 --category books --forbid electronics
 ```
 
-then point your client at it with `"command": "sellable-mcp"` (or `"command": "uvx", "args":
-["sellable-mcp"]`). To run the unreleased `main` branch instead, use
-`"args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`.
+then point your client at it with `"command": "sellable-mcp"`, or without installing anything,
+`"command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`. The package is not on PyPI yet;
+[release.yml](.github/workflows/release.yml) publishes it on the first tagged release.
 
 **Other ways in.** None of them adds a tool that takes an amount or a payee.
 
