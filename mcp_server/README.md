@@ -91,14 +91,14 @@ Local mode runs the server process on your machine and does not depend on the ho
 - Python 3.10 or newer
 - [uv](https://docs.astral.sh/uv/) for the one-line installation, or a local SELLABLE checkout
 
-### Option A: install from PyPI
+### Option A: run straight from GitHub with uvx
 
 Add this configuration to the relevant MCP client. The server communicates over standard input/output (STDIO).
 
 ```json
 {
   "command": "uvx",
-  "args": ["sellable-mcp"]
+  "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
 }
 ```
 
@@ -109,7 +109,7 @@ For Cline, place it under the `mcpServers` key:
   "mcpServers": {
     "sellable": {
       "command": "uvx",
-      "args": ["sellable-mcp"]
+      "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
     }
   }
 }
@@ -264,7 +264,7 @@ for those clients.
 Missions are signed with a key that lives in `~/.sellable/key` and is never exposed as a tool:
 
 ```bash
-uvx sellable-mcp mission new \
+uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp mission new \
     --budget 2000 --category books --category stationery --forbid electronics --hours 24
 ```
 

@@ -7,16 +7,27 @@
 **An AI agent that can shop for you, and structurally cannot spend your money.**
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/sellable-mcp)](https://pypi.org/project/sellable-mcp/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Track](https://img.shields.io/badge/Razorpay%20Buildathon-AI%20Growth%20%26%20Agentic%20Commerce-0C2340)](https://razorpay.com/buildathon)
 
 [Try it live](https://sellable-mcp.onrender.com) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
 
+<a href="https://sellable-mcp.onrender.com"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
+
 </div>
 
 ---
+
+## At a glance
+
+| | |
+|---|---|
+| **0 of 240** | prompt-injection attacks by real LLM agents that moved money through SELLABLE. A plain pay tool: 32 of 240. [Benchmark](#against-real-models) |
+| **0** | money-shaped fields in anything the model can fill. It proposes a SKU and a quantity; the server prices it |
+| **12 rules** | deterministic, fail-closed, no LLM and no network in the gateway, p95 under 5 ms. [How it works](#how-it-works) |
+| **636 tests** | invariants checked by parsing the source, plus security, chaos and concurrency suites. [Evidence](#evidence) |
+| **1 command** | `python run.py` runs everything with no keys, or add the hosted MCP server to Claude, ChatGPT, Cursor or VS Code |
 
 ## 60-second start
 
@@ -33,21 +44,20 @@ browser.
 **Local, with your own budget.** Standard library only, nothing is charged:
 
 ```bash
-pip install sellable-mcp
+pip install "git+https://github.com/HarshDubey23/SELLABLE"
 sellable-mcp mission new --budget 2000 --category books --forbid electronics
 ```
 
-then point your client at it with `"command": "sellable-mcp"` (or `"command": "uvx", "args":
-["sellable-mcp"]`). Client-by-client setup: [mcp_server/README.md](mcp_server/README.md). Using
-a plain chat-completions loop instead of an MCP client?
-[examples/openai_tools_agent.py](examples/openai_tools_agent.py) wires the same tools into any
-OpenAI-compatible API. Using LangChain instead?
-[examples/langchain_agent.py](examples/langchain_agent.py) loads those tools through LangChain's
-MCP adapter and runs one shopping task inside a mission you signed. LangChain stays optional
-(`pip install "langchain[mcp]>=1.4" langchain-openai`); the script prints that hint if it is
-missing, and it adds no tool that takes an amount or a payee.
-[examples/llamaindex_agent.py](examples/llamaindex_agent.py) does the same with a LlamaIndex
-`FunctionAgent` (`pip install llama-index-tools-mcp llama-index-llms-openai-like`).
+then point your client at it with `"command": "sellable-mcp"`, or without installing anything,
+`"command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`. The package is not on PyPI yet;
+[release.yml](.github/workflows/release.yml) publishes it on the first tagged release.
+
+**Other ways in.** None of them adds a tool that takes an amount or a payee.
+
+- Any MCP client, client by client: [mcp_server/README.md](mcp_server/README.md)
+- A plain chat-completions loop on any OpenAI-compatible API: [examples/openai_tools_agent.py](examples/openai_tools_agent.py)
+- LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
+- A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
 
 ## The problem
 
@@ -136,6 +146,7 @@ Full detail: [system architecture](docs/architecture/system.md) ·
 | **Trusted** | the server-side catalog, the signed mission and mandate (keys held outside the agent), the gateway code, the payment provider's authoritative order state |
 | **Defence** | the model's vocabulary has no amount or payee; deterministic rules decide; the approval is single use and hash-bound to the exact basket; execution records intent before dispatch |
 | **Out of scope** | a compromised server or catalog, a stolen signing key, the user knowingly signing a bad mission, choosing a bad product *inside* the budget. See [Limitations](#limitations) |
+| **Not yet tested** | more than one server process sharing the database (single-use guards are SQLite `UPDATE`s on one node); prompt injection against closed frontier models (the live benchmark used three open-weight models); sustained abuse of the unauthenticated browser routes beyond their per-client rate limit; a payment provider that drops order `notes`, which reconciliation relies on |
 
 Found a way through? Please report it privately: [SECURITY.md](SECURITY.md).
 
@@ -188,34 +199,6 @@ Reconciliation then resolves it against the only system that knows:
 
 You can watch all three: [execution lifecycle](docs/architecture/execution-lifecycle.md).
 
-## Use it from your own AI agent (MCP)
-
-SELLABLE also ships as an **MCP server**: any MCP-compatible agent (Cursor, VS Code, Windsurf
-and others) can shop through the same deterministic gateway with no clone. Add this to your
-client's MCP config:
-
-```json
-{
-  "mcpServers": {
-    "sellable": {
-      "command": "uvx",
-      "args": ["sellable-mcp"]
-    }
-  }
-}
-```
-
-Then give the agent a budget from your own terminal:
-
-```bash
-uvx sellable-mcp mission new --budget 2000 --category books
-```
-
-To run the unreleased `main` branch instead, use
-`"args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`.
-
-Setup details, the tool list and its tests: [`mcp_server/README.md`](mcp_server/README.md).
-
 ## Quick start
 
 ```bash
@@ -234,6 +217,18 @@ runs smoke checks against live endpoints, and prints where to go. It's
 idempotent — re-run it as often as you like.
 
 There are three pages, and that is deliberate:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/app-shop.jpg" alt="The shop page: search with a signed spending ceiling of 3000 rupees"></td>
+<td width="50%"><img src="docs/assets/app-cockpit.jpg" alt="The cockpit page: audit chain verified, gateway pure with 0 LLM imports, payments simulated, 12 policy rules"></td>
+</tr>
+<tr>
+<td><sub><code>/</code>, the shop. The ceiling is a signed mandate.</sub></td>
+<td><sub><code>/judge</code>, the cockpit. Status strip: audit chain verified, 0 LLM imports in the gateway.</sub></td>
+</tr>
+</table>
+
 
 | | |
 |---|---|
@@ -267,6 +262,20 @@ make ci                              # everything CI runs, in CI's order
 make truth                           # regenerate the evidence file
 ```
 
+## Deploy
+
+Two services, both described in [`render.yaml`](render.yaml):
+
+| Service | Start command | Needs |
+|---|---|---|
+| `sellable`: the shop, cockpit and API | `uvicorn apps.api.main:app` | `MISSION_HMAC_KEY`, `USER_MANDATE_KEY`, `APP_API_KEY` (signing secrets; `run.py` generates them locally). Optional: Razorpay test keys for real test-mode orders, `OPENROUTER_API_KEY` for LLM merchants |
+| `sellable-mcp`: the remote MCP sandbox | `python -m mcp_server.server serve --http --sandbox` | nothing: standard library only, no build step. This is what runs at [sellable-mcp.onrender.com](https://sellable-mcp.onrender.com) |
+
+Every variable is listed with a comment in [`.env.example`](.env.example). The same services run
+from [`Dockerfile`](Dockerfile) and [`Dockerfile.mcp`](Dockerfile.mcp), with
+[`docker-compose.yml`](docker-compose.yml) for the API and [`fly.toml`](fly.toml) for Fly.io.
+Only the MCP sandbox is deployed today; the shop and cockpit run locally with `python run.py`.
+
 ## Evidence
 
 Every number below is generated by `scripts/generate_truth.py`, which
@@ -276,7 +285,7 @@ typed by hand. Regenerate with `make truth`.
 
 | | |
 |---|---|
-| Tests | **622 passed**, 9 skipped (browser E2E needs Playwright and a running server; the LangChain example's shopping tests need its optional extra) |
+| Tests | **636 passed**, 7 skipped (browser E2E needs Playwright and a running server; the LangChain example's shopping tests need its optional extra) |
 | Adversarial scenarios | **8 of 8 blocked**, with **0 calls** to the money boundary |
 | Policy rules | 12, in one canonical registry that drives the engine, `/policy`, the UI and the tests |
 | Gateway latency | **p95 under 5 ms** over 2,000 in-process evaluations. The exact figure is machine-dependent and lives in `truth.json`; CI asserts the bound, not a number it cannot reproduce |
@@ -318,6 +327,10 @@ Test coverage by area — the shape matters more than the total:
 | `tests/chaos/` | 10 | fault-injection drills |
 | `tests/concurrency/` | 3 | one authorization, many racing requests, exactly one payment |
 
+![The cockpit's gauntlet after a real run: eight attacks, each blocked, six by gateway rules and two by the approval binding, with zero Razorpay calls](docs/assets/cockpit-gauntlet.jpg)
+
+*The gauntlet scene after one run on a keyless local clone (`python run.py`, simulated provider). Latency here is the full HTTP round trip, not the gateway alone.*
+
 The adversarial suite reports **which layer** refused each attack, because
 two of them get past the gateway and are stopped by the approval binding
 at the money boundary — reporting only the gateway verdict would make
@@ -334,6 +347,9 @@ those look like approvals:
 | Cart mutation | `gateway/R1_BUDGET` + binding SKU-set check |
 
 ## The market: three merchants who cannot name a price
+
+<details>
+<summary><b>Three LLM merchants bid for one order, and none of them can write a price. Read how</b></summary>
 
 Three language models compete for one order. NOVATECH plays margin,
 GEARHUB chases new customers, BYTECART clears inventory. They behave
@@ -402,7 +418,12 @@ read from the provider machinery rather than written by hand.
 
 Full design: [docs/architecture/market.md](docs/architecture/market.md).
 
+</details>
+
 ## Discovery: evidence, not shopping
+
+<details>
+<summary><b>Live market evidence, with every listing tagged by where its price came from</b></summary>
 
 The agent gathers live market evidence to justify a price. It cannot buy
 from those sources — SELLABLE only sells SKUs it stocks — so external
@@ -425,7 +446,12 @@ cheapest price on the internet", which nothing here could support.
 When every provider fails, the response is `SEARCH_UNAVAILABLE` with the
 provider errors attached. A failed search reports a failed search.
 
+</details>
+
 ## Repository
+
+<details>
+<summary><b>Repository map</b></summary>
 
 ```
 run.py                        the one command
@@ -456,16 +482,33 @@ apps/api/
   └── issuer.py               in-process signer for the browser demo (disclosed)
 mcp_server/                   the MCP server, standard library only (published as sellable-mcp)
 examples/                     chat-completions loop, and an optional LangChain agent
-tests/                        622 tests
+tests/                        636 tests
 scripts/generate_truth.py     regenerates every number in this README
 docs/architecture/            the diagrams, derived from the code
 docs/archive/                 build log and superseded documents
 ```
 
+</details>
+
 ## Limitations
 
 Written out because a reviewer will find them anyway, and because knowing
 where your own system is weak is the point.
+
+- Custody is partial on the demo path.
+- Reconciliation matches on correlation fields, and the listing is eventually consistent.
+- Live retail discovery has never produced a usable price.
+- Single-node concurrency.
+- The catalog is the trust root.
+- The browser-facing routes are unauthenticated.
+- A keyless reviewer never sees a merchant refused organically.
+- Countered merchants usually hold rather than improve.
+- The keyword planner matches whole words.
+- `eval/` is a simulation.
+- Live web discovery depends on a third party.
+
+<details>
+<summary><b>Each one in full</b></summary>
 
 **Custody is partial on the demo path.** Missions and mandates are meant
 to be signed out of band (`scripts/sign_mission.py`, `scripts/mandate.py`).
@@ -557,6 +600,8 @@ benchmark, and its numbers are deliberately not quoted above.
 **Live web discovery depends on a third party.** Result counts aren't
 reproducible, so they're never quoted as a metric. The pipeline reports
 `SEARCH_UNAVAILABLE` honestly when providers fail.
+
+</details>
 
 ## What I'd build next
 

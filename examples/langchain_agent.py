@@ -14,7 +14,7 @@ LangChain is optional. Without it the script prints an install hint and exits:
     export MODEL=openai/gpt-oss-20b                         # optional
     python examples/langchain_agent.py "Buy me two novels"
 
-Run from a clone (it adds the repo to the path) or after `pip install sellable-mcp`.
+Run from a clone (it adds the repo to the path) or after `pip install "git+https://github.com/HarshDubey23/SELLABLE"`.
 The adapter is `langchain.mcp.MCPAdapter` (LangChain 1.4+). It speaks the same
 stdio JSON-RPC server as `examples/openai_tools_agent.py`.
 """
