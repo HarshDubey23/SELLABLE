@@ -217,6 +217,18 @@ idempotent — re-run it as often as you like.
 
 There are three pages, and that is deliberate:
 
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/app-shop.jpg" alt="The shop page: search with a signed spending ceiling of 3000 rupees"></td>
+<td width="50%"><img src="docs/assets/app-cockpit.jpg" alt="The cockpit page: audit chain verified, gateway pure with 0 LLM imports, payments simulated, 12 policy rules"></td>
+</tr>
+<tr>
+<td><sub><code>/</code>, the shop. The ceiling is a signed mandate.</sub></td>
+<td><sub><code>/judge</code>, the cockpit. Status strip: audit chain verified, 0 LLM imports in the gateway.</sub></td>
+</tr>
+</table>
+
+
 | | |
 |---|---|
 | **`/`** | the shop. Search, evidence, recommendation, authorization, payment, recovery |
@@ -299,6 +311,10 @@ Test coverage by area — the shape matters more than the total:
 | `tests/execution/` | 28 | state machine, crash recovery, reconciliation, concurrency |
 | `tests/chaos/` | 10 | fault-injection drills |
 | `tests/concurrency/` | 3 | one authorization, many racing requests, exactly one payment |
+
+![The cockpit's gauntlet after a real run: eight attacks, each blocked, six by gateway rules and two by the approval binding, with zero Razorpay calls](docs/assets/cockpit-gauntlet.jpg)
+
+*The gauntlet scene after one run on a keyless local clone (`python run.py`, simulated provider). Latency here is the full HTTP round trip, not the gateway alone.*
 
 The adversarial suite reports **which layer** refused each attack, because
 two of them get past the gateway and are stopped by the approval binding
