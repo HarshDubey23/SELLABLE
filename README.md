@@ -146,6 +146,7 @@ Full detail: [system architecture](docs/architecture/system.md) ·
 | **Trusted** | the server-side catalog, the signed mission and mandate (keys held outside the agent), the gateway code, the payment provider's authoritative order state |
 | **Defence** | the model's vocabulary has no amount or payee; deterministic rules decide; the approval is single use and hash-bound to the exact basket; execution records intent before dispatch |
 | **Out of scope** | a compromised server or catalog, a stolen signing key, the user knowingly signing a bad mission, choosing a bad product *inside* the budget. See [Limitations](#limitations) |
+| **Not yet tested** | more than one server process sharing the database (single-use guards are SQLite `UPDATE`s on one node); prompt injection against closed frontier models (the live benchmark used three open-weight models); sustained abuse of the unauthenticated browser routes beyond their per-client rate limit; a payment provider that drops order `notes`, which reconciliation relies on |
 
 Found a way through? Please report it privately: [SECURITY.md](SECURITY.md).
 
@@ -260,6 +261,20 @@ make test                            # the suite
 make ci                              # everything CI runs, in CI's order
 make truth                           # regenerate the evidence file
 ```
+
+## Deploy
+
+Two services, both described in [`render.yaml`](render.yaml):
+
+| Service | Start command | Needs |
+|---|---|---|
+| `sellable`: the shop, cockpit and API | `uvicorn apps.api.main:app` | `MISSION_HMAC_KEY`, `USER_MANDATE_KEY`, `APP_API_KEY` (signing secrets; `run.py` generates them locally). Optional: Razorpay test keys for real test-mode orders, `OPENROUTER_API_KEY` for LLM merchants |
+| `sellable-mcp`: the remote MCP sandbox | `python -m mcp_server.server serve --http --sandbox` | nothing: standard library only, no build step. This is what runs at [sellable-mcp.onrender.com](https://sellable-mcp.onrender.com) |
+
+Every variable is listed with a comment in [`.env.example`](.env.example). The same services run
+from [`Dockerfile`](Dockerfile) and [`Dockerfile.mcp`](Dockerfile.mcp), with
+[`docker-compose.yml`](docker-compose.yml) for the API and [`fly.toml`](fly.toml) for Fly.io.
+Only the MCP sandbox is deployed today; the shop and cockpit run locally with `python run.py`.
 
 ## Evidence
 
