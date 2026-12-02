@@ -26,7 +26,7 @@
 | **0 of 240** | prompt-injection attacks by real LLM agents that moved money through SELLABLE. A plain pay tool: 32 of 240. [Benchmark](#against-real-models) |
 | **0** | money-shaped fields in anything the model can fill. It proposes a SKU and a quantity; the server prices it |
 | **12 rules** | deterministic, fail-closed, no LLM and no network in the gateway, p95 under 5 ms. [How it works](#how-it-works) |
-| **622 tests** | invariants checked by parsing the source, plus security, chaos and concurrency suites. [Evidence](#evidence) |
+| **636 tests** | invariants checked by parsing the source, plus security, chaos and concurrency suites. [Evidence](#evidence) |
 | **1 command** | `python run.py` runs everything with no keys, or add the hosted MCP server to Claude, ChatGPT, Cursor or VS Code |
 
 ## 60-second start
@@ -270,7 +270,7 @@ typed by hand. Regenerate with `make truth`.
 
 | | |
 |---|---|
-| Tests | **622 passed**, 9 skipped (browser E2E needs Playwright and a running server; the LangChain example's shopping tests need its optional extra) |
+| Tests | **636 passed**, 7 skipped (browser E2E needs Playwright and a running server; the LangChain example's shopping tests need its optional extra) |
 | Adversarial scenarios | **8 of 8 blocked**, with **0 calls** to the money boundary |
 | Policy rules | 12, in one canonical registry that drives the engine, `/policy`, the UI and the tests |
 | Gateway latency | **p95 under 5 ms** over 2,000 in-process evaluations. The exact figure is machine-dependent and lives in `truth.json`; CI asserts the bound, not a number it cannot reproduce |
@@ -467,7 +467,7 @@ apps/api/
   └── issuer.py               in-process signer for the browser demo (disclosed)
 mcp_server/                   the MCP server, standard library only (published as sellable-mcp)
 examples/                     chat-completions loop, and an optional LangChain agent
-tests/                        622 tests
+tests/                        636 tests
 scripts/generate_truth.py     regenerates every number in this README
 docs/architecture/            the diagrams, derived from the code
 docs/archive/                 build log and superseded documents
