@@ -276,22 +276,33 @@ async def webhook(
 
     # ---- PHASE 4: Audit Chain append on payment.captured ----
     if event_name == "payment.captured" or status == "captured":
+        # A capture for a different amount than the order was approved for
+        # is not a payment of that order: park it for reconciliation, the
+        # same verdict payment_state.reconcile_order gives on a mismatch.
+        order_status, audit_event = status, "payment_captured"
+        order = store.query_one(
+            "SELECT amount_paise FROM orders WHERE order_id = ?", (order_id,))
+        if order is not None and order["amount_paise"] != amount:
+            order_status, audit_event = "NEEDS_RECONCILIATION", "payment_amount_mismatch"
+            log_line(f"[AMOUNT-MISMATCH] {order_id} expected {order['amount_paise']} "
+                     f"paise, captured {amount} paise -> NEEDS_RECONCILIATION")
         # PERSIST: reflect capture onto the durable order row.
         try:
             store.execute(
                 "UPDATE orders SET status = ? WHERE order_id = ?",
-                (status, order_id)
+                (order_status, order_id)
             )
         except Exception as e:
             log_line(f"[DB-WARN] failed to update order status: {e}")
         try:
             audit_chain.append(
                 "webhook",
-                "payment_captured",
+                audit_event,
                 {
                     "order_id": order_id,
                     "payment_id": payment_id,
                     "amount_paise": amount,
+                    "expected_amount_paise": order["amount_paise"] if order else None,
                     "event_id": event_id,
                 },
             )
