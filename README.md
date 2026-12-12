@@ -9,7 +9,6 @@
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Track](https://img.shields.io/badge/Razorpay%20Buildathon-AI%20Growth%20%26%20Agentic%20Commerce-0C2340)](https://razorpay.com/buildathon)
 
 [Try it live](https://sellable-mcp.onrender.com) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
 
@@ -613,14 +612,3 @@ reproducible, so they're never quoted as a metric. The pipeline reports
    resolves itself without anyone calling the endpoint.
 4. Signed catalog snapshots, so "the catalog is the trust root" becomes a
    verifiable claim rather than an assumption.
-
----
-
-<div align="center">
-
-Built for the **Razorpay AI Buildathon** — *AI Growth & Agentic Commerce*.
-
-Explainable, bounded money actions with an audit trail — which is what
-the track asks for, and what the architecture above is.
-
-</div>
