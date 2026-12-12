@@ -229,6 +229,7 @@ def tool_list_missions() -> dict[str, Any]:
 
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
+    store.audit_entries()  # Refuse before changing local state.
     rec = store.missions().get(mission_id)
     state = store.gateway_state()
     if rec is None:
@@ -302,6 +303,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
+    store.audit_entries()  # Refuse before changing local state.
     approvals = store.approvals()
     a = approvals.get(approval_id)
     now = int(time.time())
