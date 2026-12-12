@@ -9,6 +9,8 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- `sellable-mcp check` evaluates named carts against local CSV catalogs. Compare proposed prices,
+  generate an offline HTML report, or check expected decisions in CI with JSON output.
 - `examples/langchain_agent.py`: load SELLABLE's MCP tools through LangChain's
   MCP adapter and shop inside a signed mission. LangChain is optional; the
   script prints an install hint when it is missing.

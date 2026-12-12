@@ -81,6 +81,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {SERVER_INFO['version']}")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    check = sub.add_parser("check", help="test carts against your own CSV catalog offline")
+    check.add_argument("catalog", help="CSV with sku,category,price_paise")
+    check.add_argument("cases", help="JSON shopping scenarios and expected decisions")
+    check.add_argument("--compare", metavar="CSV", help="evaluate a proposed catalog against the same cases")
+    check.add_argument("--json", action="store_true", help="emit a machine-readable report")
+    check.add_argument("--html", metavar="FILE", help="create a standalone report at a new path")
     m = sub.add_parser("mission").add_subparsers(dest="action", required=True)
     new = m.add_parser("new", help="sign a new mission with your local key")
     new.add_argument("--budget", type=float, required=True, help="budget in rupees")
@@ -108,6 +114,9 @@ def main(argv: list[str]) -> int:
     sub.add_parser("config").add_argument(
         "--client", choices=["claude", "cursor", "vscode", "windsurf"])
     a = ap.parse_args(argv)
+    if a.cmd == "check":
+        from mcp_server.cart_check import run
+        return run(a)
 
     if a.cmd == "mission" and a.action == "new":
         # Refuse missions that could never buy anything instead of signing them.

@@ -1,0 +1,7 @@
+[
+  {"name":"Training kit","limit_paise":36500,"allow":["books","stationery"],"items":[{"sku":"BOOK","qty":1},{"sku":"PEN","qty":1}],"expect":"APPROVE"},
+  {"name":"Exact limit","limit_paise":3000,"allow":["books","stationery"],"items":[{"sku":"PEN","qty":2}],"expect":"APPROVE"},
+  {"name":"Too many copies","limit_paise":50000,"allow":["books","stationery"],"items":[{"sku":"BOOK","qty":2}],"expect":"R1_BUDGET"},
+  {"name":"Electronics excluded","limit_paise":50000,"allow":["books","stationery"],"forbid":["electronics"],"items":[{"sku":"CABLE","qty":1}],"expect":"R2_FORBIDDEN"},
+  {"name":"Books only","limit_paise":30000,"allow":["books"],"items":[{"sku":"PEN","qty":1}],"expect":"R5_SCOPE"}
+]

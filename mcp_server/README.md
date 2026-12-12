@@ -1,6 +1,11 @@
 # SELLABLE MCP server
 
-**Give any AI agent a shopping tool that structurally cannot spend your money.**
+**Test shopping decisions with a signed mission and simulated checkout.**
+
+[Start locally](../README.md#try-locally) · [Connect an agent](../README.md#connect-an-agent)
+
+For your own SKU list, use [offline catalog checks](../examples/cart-check/).
+This is a user-side CLI command. An MCP client cannot load files through it.
 
 Most "agent buys things" setups hand the model a payment tool with an `amount` and a `payee`.
 A single line of injected text on a product page can then become a payment instruction.
@@ -22,67 +27,9 @@ a hash-chained audit log.
 No dependencies beyond the Python standard library. Payments use a **simulated provider**:
 orders are recorded locally and nothing is charged.
 
-## Connect to the remote demo
-
-The hosted demo endpoint is:
-
-`https://sellable-mcp.onrender.com/mcp`
-
-**Availability note:** this endpoint returned `This service has been suspended.` during client testing on 2026-11-12. The configurations below show the intended remote setup, but remote connectivity is currently unverified. Use the local STDIO setup below to run the server.
-
-The public demo is designed to provide an isolated store and a signed ₹2,000 mission for books and stationery, with electronics forbidden. Payments are simulated.
-
-### Cline — remote
-
-Open Cline → MCP Servers → Configure MCP Servers and add this entry to `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "sellable": {
-      "type": "streamableHttp",
-      "url": "https://sellable-mcp.onrender.com/mcp"
-    }
-  }
-}
-```
-
-### Zed — remote
-
-Open Settings → AI → MCP Servers → Add Server → Add Remote Server, or add this to your Zed settings:
-
-> Zed may initiate an OAuth flow when a remote server has no Authorization header. The
-> SELLABLE demo does not document OAuth support, so this configuration is an example only
-> and is not verified. Prefer the local STDIO configuration below.
-
-```json
-{
-  "context_servers": {
-    "sellable": {
-      "url": "https://sellable-mcp.onrender.com/mcp"
-    }
-  }
-}
-```
-
-### Continue — remote
-
-Create a YAML file in `.continue/mcpServers/`, for example `sellable-remote.yaml`:
-
-```yaml
-name: SELLABLE MCP Remote
-version: 1.0.0
-schema: v1
-
-mcpServers:
-  - name: sellable
-    type: streamable-http
-    url: https://sellable-mcp.onrender.com/mcp
-```
-
-Continue MCP servers are available in Agent mode.
-
 ## Run locally (STDIO)
+
+[Client verification](#client-verification) · [Remote demo](#connect-to-the-remote-demo) · [Sign a mission](#give-the-agent-a-mission-you-not-the-agent)
 
 Local mode runs the server process on your machine and does not depend on the hosted demo.
 
@@ -129,7 +76,8 @@ Use the absolute path to the environment's executable in your client configurati
 
 `/absolute/path/to/SELLABLE/.venv/bin/sellable-mcp`
 
-Do not copy the example path literally. Replace it with the path on your machine.
+On Windows use the full path to `.venv\Scripts\sellable-mcp.exe`. Escape backslashes
+in JSON or use forward slashes. Replace the example path with the path on your machine.
 
 ### Cline — local
 
@@ -190,8 +138,8 @@ The following local configurations were checked on macOS. Tool discovery and ser
 
 Screenshots captured during local setup:
 
-- `screenshots/cline-local-mcp.png`
-- `screenshots/continue-local-mcp.png`
+- [Cline](../screenshots/cline-local-mcp.png)
+- [Continue](../screenshots/continue-local-mcp.png)
 
 Tool discovery was verified in Cline and Continue. An actual tool invocation was not part of this verification.
 
@@ -201,7 +149,70 @@ Tool discovery was verified in Cline and Continue. An actual tool invocation was
 - [Zed MCP documentation](https://zed.dev/docs/ai/mcp)
 - [Continue MCP documentation](https://docs.continue.dev/customize/deep-dives/mcp)
 
-### Host your own remote server
+`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`) prints the local block
+for those clients.
+
+## Connect to the remote demo
+
+The hosted demo endpoint is:
+
+`https://sellable-mcp.onrender.com/mcp`
+
+**Use local STDIO first.** The hosted homepage returned HTTP 503 on 2026-12-13. this endpoint returned `This service has been suspended.` during client testing on 2026-11-12. The configurations below show the intended remote setup, but remote connectivity is currently unverified. Use the local STDIO setup below to run the server.
+
+The public demo is designed to provide an isolated store and a signed ₹2,000 mission for books and stationery, with electronics forbidden. Payments are simulated.
+
+### Cline — remote
+
+Open Cline → MCP Servers → Configure MCP Servers and add this entry to `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "sellable": {
+      "type": "streamableHttp",
+      "url": "https://sellable-mcp.onrender.com/mcp"
+    }
+  }
+}
+```
+
+### Zed — remote
+
+Open Settings → AI → MCP Servers → Add Server → Add Remote Server, or add this to your Zed settings:
+
+> Zed may initiate an OAuth flow when a remote server has no Authorization header. The
+> SELLABLE demo does not document OAuth support, so this configuration is an example only
+> and is not verified. Prefer the local STDIO configuration below.
+
+```json
+{
+  "context_servers": {
+    "sellable": {
+      "url": "https://sellable-mcp.onrender.com/mcp"
+    }
+  }
+}
+```
+
+### Continue — remote
+
+Create a YAML file in `.continue/mcpServers/`, for example `sellable-remote.yaml`:
+
+```yaml
+name: SELLABLE MCP Remote
+version: 1.0.0
+schema: v1
+
+mcpServers:
+  - name: sellable
+    type: streamable-http
+    url: https://sellable-mcp.onrender.com/mcp
+```
+
+Continue MCP servers are available in Agent mode.
+
+## Host your own remote server
 
 ```bash
 # Public demo
@@ -212,52 +223,6 @@ SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.
 ```
 
 The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP. Use `SELLABLE_ALLOWED_ORIGINS` to restrict browser origins.
-
-### Zed, Cline and Continue
-
-Written from each client's official MCP docs and **not yet tested by a maintainer**. If you try one,
-please open a PR adding the client version it worked with. The local snippets install from git
-until `sellable-mcp` is on PyPI; after that, `"args": ["sellable-mcp"]` is enough.
-
-**Zed** (`settings.json`, under `context_servers`):
-
-```json
-{
-  "context_servers": {
-    "sellable": { "url": "https://sellable-mcp.onrender.com/mcp" },
-    "sellable-local": { "command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"] }
-  }
-}
-```
-
-**Cline** (MCP Servers → Configure → `cline_mcp_settings.json`):
-
-```json
-{
-  "mcpServers": {
-    "sellable": { "type": "streamableHttp", "url": "https://sellable-mcp.onrender.com/mcp" },
-    "sellable-local": { "command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"] }
-  }
-}
-```
-
-**Continue** (`.continue/mcpServers/sellable.yaml`):
-
-```yaml
-name: SELLABLE
-version: 0.0.1
-schema: v1
-mcpServers:
-  - name: SELLABLE (sandbox)
-    type: streamable-http
-    url: https://sellable-mcp.onrender.com/mcp
-  - name: SELLABLE (local)
-    command: uvx
-    args: ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
-```
-
-`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`) prints the local block
-for those clients.
 
 ## Give the agent a mission (you, not the agent)
 

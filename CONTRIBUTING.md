@@ -14,6 +14,30 @@ examples for other agent frameworks and bug reports are all welcome.
 - For anything bigger than a bug fix, open an issue first so we can agree on
   the approach before you spend time on it.
 
+## Your first local check
+
+From a clone, use a Python 3.10+ virtual environment. The MCP server runs
+without model credentials or payment keys. For a focused change you can
+start without Make or the full web app.
+
+```sh
+python -m pip install pytest
+python -m mcp_server.server catalog get XKIDS-001
+python -m pytest -q tests/mcp/test_mcp_server.py
+```
+
+| If you want to work on | Read first | Test first |
+| --- | --- | --- |
+| Catalog results | [search_catalog implementation](mcp_server/server.py) | `test_search_returns_real_skus` |
+| CLI output | [Command parser](mcp_server/cli.py) | `test_cli_catalog_search_and_get` |
+| Desktop setup | [Client guide](mcp_server/README.md) | `test_cli_config_client` plus a real connection |
+
+Run one case with `python -m pytest -v tests/mcp/test_mcp_server.py -k test_cli_config_client`.
+For a bug fix, show the smallest input that failed before your change and
+the result after it. For client docs, include the OS, client version and
+whether you actually listed tools or only checked the configuration.
+Remove secrets and personal paths from screenshots and logs.
+
 ## Set up
 
 ```bash
