@@ -156,6 +156,15 @@ def test_protocol_errors(setup):
     assert c.call("ping")["result"] == {}
 
 
+def test_non_object_request_gets_an_error_and_server_keeps_serving(setup):
+    c, _, _ = setup
+    for line in ("[1, 2]", '"hi"', "42", "null"):
+        c.p.stdin.write(line + "\n")
+        c.p.stdin.flush()
+        assert json.loads(c.p.stdout.readline())["error"]["code"] == -32600
+    assert c.call("ping")["result"] == {}
+
+
 def test_version_flag_matches_server_info(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0, r.stderr

@@ -23,6 +23,10 @@ on PyPI as `sellable-mcp`.
 - Keyword planner matches simple plurals ("laptops" finds a laptop) (#7).
 - CI lints `mcp_server/` and `examples/` with ruff (#12).
 
+### Fixed
+- The stdio server answers a request line that is valid JSON but not an object
+  (a batch array, a bare string) with `-32600` instead of exiting (#27).
+
 ## [2.0.0] - 2026-11-03
 
 First release published to PyPI. The code is the MCP server line that the
