@@ -26,6 +26,9 @@ on PyPI as `sellable-mcp`.
 ### Fixed
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).
+- `sellable-mcp mission new` refuses unknown categories, a budget that is not a
+  positive number and non-positive `--hours`, instead of signing a mission that
+  can never buy anything (#28).
 
 ## [2.0.0] - 2026-11-03
 

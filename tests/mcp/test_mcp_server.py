@@ -259,3 +259,21 @@ def test_cli_config_client(tmp_path):
     vs = json.loads(cli(tmp_path, "config", "--client", "vscode").stdout)
     assert vs["servers"]["sellable"]["type"] == "stdio"
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--budget", "2000", "--category", "Books"], "unknown category Books"),
+    (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
+     "unknown category electronic"),
+    (["--budget", "-500", "--category", "books"], "--budget must be"),
+    (["--budget", "0", "--category", "books"], "--budget must be"),
+    (["--budget", "0.001", "--category", "books"], "--budget must be"),
+    (["--budget", "nan", "--category", "books"], "--budget must be"),
+    (["--budget", "inf", "--category", "books"], "--budget must be"),
+    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be"),
+    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be"),
+])
+def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
+    r = cli(tmp_path, "mission", "new", *args)
+    assert r.returncode == 2 and message in r.stderr
+    assert not (tmp_path / "missions.json").exists()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import time
 
@@ -109,6 +110,16 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "mission" and a.action == "new":
+        # Refuse missions that could never buy anything instead of signing them.
+        from apps.api.products import CATALOG
+        known = sorted({p["category"] for p in CATALOG.values()})
+        unknown = sorted(set(a.category + a.forbid) - set(known))
+        if unknown:
+            ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
+        if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
+            ap.error("--budget must be a positive number of rupees")
+        if not math.isfinite(a.hours) or a.hours <= 0:
+            ap.error("--hours must be a positive number")
         intent = a.intent or f"Buy {', '.join(a.category)} items within ₹{a.budget:,.0f}"
         rec = store.new_mission(intent=intent, budget_paise=int(round(a.budget * 100)),
                                 allowed=a.category, forbidden=a.forbid, hours=a.hours)
