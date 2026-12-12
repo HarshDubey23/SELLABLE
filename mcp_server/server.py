@@ -370,6 +370,8 @@ def _error(req_id: Any, code: int, message: str) -> str:
 
 
 def handle_message(msg: dict[str, Any]) -> str | None:
+    if not isinstance(msg, dict):  # e.g. a batch array or a bare string on the stdio pipe
+        return _error(None, -32600, "invalid request: expected a JSON object")
     method = msg.get("method")
     req_id = msg.get("id")
     if req_id is None:  # notifications need no reply
