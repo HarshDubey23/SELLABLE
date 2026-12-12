@@ -19,7 +19,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sellable-mcp"
-version = "2.0.0"
+version = "2.1.0"
 description = "MCP server: an AI shopping agent that structurally cannot spend your money"
 readme = "mcp_server/README.md"
 requires-python = ">=3.10"
