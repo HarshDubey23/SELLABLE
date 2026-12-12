@@ -147,3 +147,26 @@ def test_pending_endpoint_exposes_the_crash_window(client):
     assert body["pending_count"] == 1
     assert body["pending"][0]["event_id"] == "evt-pend"
     assert body["lifecycle"] == ["RECEIVED", "APPLIED"]
+
+
+def _seed_order(order_id: str, amount_paise: int) -> None:
+    store.execute(
+        "INSERT INTO orders (order_id, idempotency_key, amount_paise, status, "
+        "created_at) VALUES (?, ?, ?, ?, ?)",
+        (order_id, f"idem-{order_id}", amount_paise, "created", 0))
+
+
+def test_capture_for_wrong_amount_is_not_marked_captured(client):
+    _seed_order("ord_short", 149900)
+    resp = _post(client, _event(order_id="ord_short", amount=100), "evt-short")
+    assert resp.status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_short",))
+    assert row["status"] == "NEEDS_RECONCILIATION"
+
+
+def test_capture_for_exact_amount_is_marked_captured(client):
+    _seed_order("ord_exact", 149900)
+    resp = _post(client, _event(order_id="ord_exact", amount=149900), "evt-exact")
+    assert resp.status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_exact",))
+    assert row["status"] == "captured"
