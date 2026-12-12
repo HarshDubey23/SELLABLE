@@ -170,3 +170,28 @@ def test_capture_for_exact_amount_is_marked_captured(client):
     assert resp.status_code == 200
     row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_exact",))
     assert row["status"] == "captured"
+
+
+def _refund_event(order_id: str, amount=149900):
+    return json.dumps({
+        "event": "payment.refunded",
+        "payload": {"payment": {"entity": {
+            "id": "pay_" + order_id, "order_id": order_id,
+            "status": "refunded", "amount": amount}}},
+    }).encode("utf-8")
+
+
+def test_refund_reaches_the_order_row(client):
+    _seed_order("ord_refund", 149900)
+    _post(client, _event(order_id="ord_refund"), "evt-refund-cap")
+    assert _post(client, _refund_event("ord_refund"), "evt-refund").status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_refund",))
+    assert row["status"] == "refunded"
+
+
+def test_late_capture_does_not_undo_a_refund(client):
+    _seed_order("ord_late", 149900)
+    _post(client, _refund_event("ord_late"), "evt-late-refund")
+    assert _post(client, _event(order_id="ord_late"), "evt-late-cap").status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_late",))
+    assert row["status"] == "refunded"
