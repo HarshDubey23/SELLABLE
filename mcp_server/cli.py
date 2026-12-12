@@ -57,7 +57,7 @@ def _print(obj) -> None:
 
 
 def _inspect(mission_id: str) -> dict | None:
-    from mcp_server.server import _inr
+    from mcp_server.server import _inr, _pending_paise
     rec = store.missions().get(mission_id)
     if rec is None:
         return None
@@ -66,10 +66,9 @@ def _inspect(mission_id: str) -> dict | None:
               if o["mission_id"] == mission_id and o.get("status") == "PAID"]
     apvs = {k: a for k, a in store.approvals().items() if a["mission_id"] == mission_id}
     spent = sum(o["amount_paise"] for o in orders)
-    pending = sum(a["amount_paise"] for a in apvs.values()
-                  if not a["used"] and now < a["expires_at"])
+    pending = _pending_paise(mission_id, now)
     budget = rec["budget_paise"]
-    remaining = budget - spent - pending
+    remaining = max(0, budget - spent - pending)  # same figure list_missions shows
     status = ("REVOKED" if rec.get("revoked") else "EXPIRED" if now >= rec["expires_at"]
               else "EXHAUSTED" if remaining <= 0 else "ACTIVE")
     return {"mission_id": mission_id, "status": status, "budget_paise": budget,

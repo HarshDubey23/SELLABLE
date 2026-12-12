@@ -221,7 +221,7 @@ Other commands: `mission list`, `mission revoke <id>`, `orders`, `audit verify`,
 | `search_catalog` | text search with category and max-price filters (361 products, 9 categories) |
 | `get_product` | full record: price, attributes, compatibility, return policy, stock left |
 | `list_categories` | categories with counts |
-| `list_missions` | your signed missions with budget, spent, remaining, scope, expiry |
+| `list_missions` | your signed missions with budget, spent, pending (held by unused approvals), remaining, scope, expiry |
 | `propose_purchase` | `{mission_id, items:[{sku, qty}]}` → APPROVE with `approval_id`, or REJECT with rule and hint |
 | `place_order` | `{approval_id}` → executes that basket once, at catalog prices |
 | `get_order`, `list_orders` | order lookup |

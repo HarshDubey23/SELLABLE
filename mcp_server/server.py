@@ -129,7 +129,8 @@ POLICY: dict[str, Any] = {
         {"id": "R11/R12", "summary": "negotiation and protocol bounds"},
         {"id": "R7", "summary": "merchant allowlisted"},
         {"id": "R6", "summary": "at most 5 proposals per mission per 60 s"},
-        {"id": "SPEND", "summary": "already spent + this basket within the mission budget"},
+        {"id": "SPEND", "summary": "already spent + unused approvals + this basket within "
+                                  "the mission budget"},
         {"id": "STOCK", "summary": "enough stock left"},
     ],
     "payments": "simulated provider; orders are recorded locally and nothing is charged",
@@ -181,15 +182,23 @@ def _find_sku(sku: str) -> str | None:
     return s if s in CATALOG else None
 
 
+def _pending_paise(mission_id: str, now: int) -> int:
+    """Budget held by approvals that were minted but are not used or expired yet."""
+    return sum(a["amount_paise"] for a in store.approvals().values()
+               if a["mission_id"] == mission_id and not a["used"] and now < a["expires_at"])
+
+
 def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
     spent = store.spent_paise(rec["mission_id"])
     now = int(time.time())
+    pending = _pending_paise(rec["mission_id"], now)
+    remaining = max(0, rec["budget_paise"] - spent - pending)
     status = ("revoked" if rec.get("revoked") else "expired" if now >= rec["expires_at"]
               else "active")
     return {"mission_id": rec["mission_id"], "intent": rec["intent"], "status": status,
             "budget": _inr(rec["budget_paise"]), "spent": _inr(spent),
-            "remaining": _inr(max(0, rec["budget_paise"] - spent)),
-            "remaining_paise": max(0, rec["budget_paise"] - spent),
+            "pending": _inr(pending), "remaining": _inr(remaining),
+            "remaining_paise": remaining,
             "allowed_categories": rec["allowed_categories"],
             "forbidden_categories": rec["forbidden_categories"],
             "expires_in_minutes": max(0, (rec["expires_at"] - now) // 60)}
@@ -342,14 +351,18 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                            "total": _inr(total), "lines": lines, "proposal_hash": v.proposal_hash}
 
     if v.decision == Decision.APPROVE:
+        # Unused approvals reserve budget, so two of them can never add up past it.
         spent = store.spent_paise(mission_id)
         sold = _sold_counts()
+        committed = spent + _pending_paise(mission_id, now)
         short = [s for s, q in basket if q > _stock_left(s, sold)]
-        if spent + total > rec["budget_paise"]:
+        if committed + total > rec["budget_paise"]:
             out.update(decision="REJECT", rule_id="SPEND",
-                       reason=f"{_inr(spent)} already spent; this basket would take the mission "
-                              f"to {_inr(spent + total)} of {_inr(rec['budget_paise'])}",
-                       hint=f"remaining budget is {_inr(rec['budget_paise'] - spent)}")
+                       reason=f"{_inr(spent)} already spent and {_inr(committed - spent)} held "
+                              f"by unused approvals; this basket would take the mission "
+                              f"to {_inr(committed + total)} of {_inr(rec['budget_paise'])}",
+                       hint=f"remaining budget is {_inr(rec['budget_paise'] - committed)}; "
+                            f"place or let expire the approvals you already hold")
         elif short:
             out.update(decision="REJECT", rule_id="STOCK", reason=f"not enough stock: {short}")
         else:
@@ -401,6 +414,8 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
     if any(s not in CATALOG or q > _stock_left(s, sold) for s, q in basket):
         return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
+    # This stays the final authority; the reservation in propose_purchase only keeps the agent
+    # from being told APPROVE for a basket that cannot be paid.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
     total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
     if v.decision != Decision.APPROVE or total != a["amount_paise"]:
