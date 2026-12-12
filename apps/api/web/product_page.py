@@ -301,7 +301,7 @@ PAGE = f"""{head("SELLABLE — shop with AI that cannot touch your money", _CSS)
 {nav("shop")}
 
 <section class="wrap hero">
-  <div class="eyebrow">Agentic commerce &middot; Razorpay Track 01</div>
+  <div class="eyebrow">Agentic commerce &middot; open source</div>
   <h1>Shop with an AI that <span class="no">cannot</span> touch your money.</h1>
   <p class="sub">It weighs everything the merchant stocks, checks live retail for a
     second opinion, and recommends one thing &mdash; telling you plainly when the
