@@ -1,0 +1,33 @@
+name: Stale
+
+# Marks issues and pull requests with no activity, then closes them a week
+# later unless someone replies. Assigned work, security reports and good
+# first issues are never touched.
+
+on:
+  schedule:
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-issue-stale: 60
+          days-before-pr-stale: 30
+          days-before-close: 7
+          exempt-all-assignees: true
+          exempt-issue-labels: security,pinned,good first issue
+          exempt-pr-labels: security,pinned
+          stale-issue-message: >
+            No activity here for 60 days. It will close in a week unless someone
+            replies; a reply is enough to keep it open.
+          stale-pr-message: >
+            No activity here for 30 days. It will close in a week unless it is
+            updated. If you're blocked on review, say so and it'll get looked at.
