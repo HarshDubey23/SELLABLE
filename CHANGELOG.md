@@ -8,7 +8,13 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13
+
+The first version on PyPI.
+
 ### Added
+- `CHALLENGE.md`: the Overspend Challenge, with an issue form for attack
+  ideas that needs no API key (#64).
 - `examples/langchain_agent.py`: load SELLABLE's MCP tools through LangChain's
   MCP adapter and shop inside a signed mission. LangChain is optional; the
   script prints an install hint when it is missing.
@@ -22,6 +28,7 @@ on PyPI as `sellable-mcp`.
 ### Changed
 - Keyword planner matches simple plurals ("laptops" finds a laptop) (#7).
 - CI lints `mcp_server/` and `examples/` with ruff (#12).
+- Removed the buildathon branding from the README and the web pages (#65).
 
 ### Fixed
 - Report damaged MCP audit logs and refuse writes before changing local state (#41).
@@ -33,7 +40,7 @@ on PyPI as `sellable-mcp`.
 
 ## [2.0.0] - 2026-11-03
 
-First release published to PyPI. The code is the MCP server line that the
+Packaged for PyPI but never uploaded there. The code is the MCP server line that the
 `v1.0.0` GitHub release (2026-10-26) shipped from source; this release adds
 packaging and maintenance tooling around it.
 
@@ -64,5 +71,5 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.0.0
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.1.0
