@@ -237,7 +237,8 @@ async def webhook(
         )
 
     # ---- PHASE 3: Update ledger (hierarchy enforcement) ----
-    if order_id not in payment_ledger:
+    first_event = order_id not in payment_ledger
+    if first_event:
         payment_ledger[order_id] = {
             "order_id": order_id,
             "payment_id": payment_id,
@@ -262,6 +263,9 @@ async def webhook(
     new_rank = STATUS_RANK.get(status, -1)
     old_rank = STATUS_RANK.get(entry["status"], -1)
 
+    # Only an event that moves the ledger forward may touch the order row;
+    # a late capture must not undo a refund.
+    advanced = first_event or new_rank > old_rank
     if new_rank > old_rank:
         entry["status"] = status
         entry["amount_paise"] = amount
@@ -275,6 +279,15 @@ async def webhook(
         )
 
     # ---- PHASE 4: Audit Chain append on payment.captured ----
+    if advanced and status == "refunded":
+        try:
+            store.execute(
+                "UPDATE orders SET status = ? WHERE order_id = ?",
+                (status, order_id)
+            )
+        except Exception as e:
+            log_line(f"[DB-WARN] failed to update order status: {e}")
+
     if event_name == "payment.captured" or status == "captured":
         # A capture for a different amount than the order was approved for
         # is not a payment of that order: park it for reconciliation, the
@@ -286,12 +299,15 @@ async def webhook(
             order_status, audit_event = "NEEDS_RECONCILIATION", "payment_amount_mismatch"
             log_line(f"[AMOUNT-MISMATCH] {order_id} expected {order['amount_paise']} "
                      f"paise, captured {amount} paise -> NEEDS_RECONCILIATION")
-        # PERSIST: reflect capture onto the durable order row.
+        # PERSIST: reflect capture onto the durable order row. The audit
+        # below still runs for a stale event, so a retry after a failed
+        # append is recorded.
         try:
-            store.execute(
-                "UPDATE orders SET status = ? WHERE order_id = ?",
-                (order_status, order_id)
-            )
+            if advanced:
+                store.execute(
+                    "UPDATE orders SET status = ? WHERE order_id = ?",
+                    (order_status, order_id)
+                )
         except Exception as e:
             log_line(f"[DB-WARN] failed to update order status: {e}")
         try:
