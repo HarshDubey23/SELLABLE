@@ -26,6 +26,10 @@ on PyPI as `sellable-mcp`.
 ### Fixed
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).
+- Unused, unexpired approvals now reserve budget: `propose_purchase` rejects a
+  basket with `SPEND` when it would exceed the budget together with them, and
+  `list_missions` reports `pending` and the same `remaining` as
+  `sellable-mcp mission inspect` (#29).
 
 ## [2.0.0] - 2026-11-03
 
