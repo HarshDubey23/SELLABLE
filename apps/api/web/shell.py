@@ -302,7 +302,7 @@ def nav(active: str = "") -> str:
 
 
 FOOTER = """<footer class="foot">
-  <span>SELLABLE &middot; Razorpay AI Buildathon &middot; Track 01</span>
+  <span>SELLABLE &middot; open source, MIT licensed</span>
   <div class="foot-links">
     <a href="/judge">Cockpit</a>
     <a href="/audit/verify" target="_blank" rel="noopener">Audit chain</a>
