@@ -71,7 +71,7 @@ def ask(system: str, user: str) -> dict:
                     headers={
                         "Authorization": f"Bearer {key}",
                         "HTTP-Referer": "https://github.com/HarshDubey23/SELLABLE",
-                        "X-Title": "SELLABLE Buildathon",
+                        "X-Title": "SELLABLE",
                     },
                     json={
                         "model": model,
