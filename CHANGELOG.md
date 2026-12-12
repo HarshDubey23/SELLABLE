@@ -24,6 +24,7 @@ on PyPI as `sellable-mcp`.
 - CI lints `mcp_server/` and `examples/` with ruff (#12).
 
 ### Fixed
+- Report damaged MCP audit logs and refuse writes before changing local state (#41).
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).
 - `sellable-mcp mission new` refuses unknown categories, a budget that is not a

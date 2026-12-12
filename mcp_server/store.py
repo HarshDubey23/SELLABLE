@@ -86,6 +86,7 @@ def save_missions(m: dict[str, dict[str, Any]]) -> None:
 
 def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden: list[str],
                 hours: float, by: str = "user-cli") -> dict[str, Any]:
+    audit_entries()  # Check before creating a key or saving a mission.
     k = key(create=True)
     assert k is not None
     mid = "m_" + secrets.token_hex(6)
@@ -150,11 +151,40 @@ def _entry_hash(prev: str, body: dict[str, Any]) -> str:
     return hashlib.sha256((prev + canonical_json(body)).encode("utf-8")).hexdigest()
 
 
+class AuditError(ValueError):
+    """A damaged audit log cannot accept new events."""
+
+
+def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Return the verified prefix and the first failure, without skipping damage."""
+    path = home() / "audit.jsonl"
+    lines = path.read_bytes().splitlines() if path.exists() else []
+    entries = []
+    prev = GENESIS
+    count = sum(bool(line.strip()) for line in lines)
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        bad = {"ok": False, "entries": count, "first_bad_seq": len(entries)}
+        try:
+            entry = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return entries, {**bad, "error": f"line {number} is not valid JSON"}
+        if not isinstance(entry, dict) or not isinstance(entry.get("body"), dict):
+            return entries, {**bad, "error": f"line {number} is not an audit entry"}
+        if entry.get("prev") != prev or entry.get("hash") != _entry_hash(prev, entry["body"]):
+            return entries, bad
+        entries.append(entry)
+        prev = entry["hash"]
+    return entries, {"ok": True, "entries": count, "head": prev}
+
+
 def audit_entries() -> list[dict[str, Any]]:
-    f = home() / "audit.jsonl"
-    if not f.exists():
-        return []
-    return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+    entries, report = inspect_audit()
+    if not report["ok"]:
+        detail = report.get("error", f"broken chain at sequence {report['first_bad_seq']}")
+        raise AuditError(f"audit.jsonl: {detail}. Run sellable-mcp audit verify")
+    return entries
 
 
 def append_audit(body: dict[str, Any]) -> dict[str, Any]:
@@ -168,10 +198,4 @@ def append_audit(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_audit() -> dict[str, Any]:
-    prev = GENESIS
-    entries = audit_entries()
-    for i, e in enumerate(entries):
-        if e["prev"] != prev or e["hash"] != _entry_hash(prev, e["body"]):
-            return {"ok": False, "entries": len(entries), "first_bad_seq": i}
-        prev = e["hash"]
-    return {"ok": True, "entries": len(entries), "head": prev}
+    return inspect_audit()[1]
