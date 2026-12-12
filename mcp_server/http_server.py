@@ -40,6 +40,7 @@ CATEGORIES = sorted({p["category"] for p in CATALOG.values()})
 _lock = threading.Lock()          # the store reads SELLABLE_HOME from the environment
 _sessions: dict[str, dict[str, Any]] = {}
 _hits: dict[str, list[float]] = {}
+_hits_lock = threading.Lock()     # handlers run on many threads; _lock is held for whole requests
 _stats = {"sessions": 0, "proposals": 0, "rejected": 0, "orders": 0, "started": int(time.time())}
 
 
@@ -69,12 +70,36 @@ def _gc() -> None:
 
 def _limited(ip: str) -> bool:
     now = time.time()
-    hits = [t for t in _hits.get(ip, []) if now - t < 60]
-    hits.append(now)
-    _hits[ip] = hits
-    if len(_hits) > 5000:
-        _hits.clear()
-    return len(hits) > RATE_PER_MIN
+    with _hits_lock:
+        hits = [t for t in _hits.get(ip, []) if now - t < 60]
+        hits.append(now)
+        _hits[ip] = hits
+        if len(_hits) > 5000:
+            # Drop only clients idle for a full window; clearing everything
+            # would let a burst of new addresses reset every active counter.
+            for k in [k for k, v in _hits.items() if now - v[-1] >= 60]:
+                del _hits[k]
+        return len(hits) > RATE_PER_MIN
+
+
+def _client_ip(peer: str, forwarded: str, hops: int) -> str:
+    """The address to rate-limit on.
+
+    X-Forwarded-For is client-controlled except for the entries our own
+    proxies appended, which are the rightmost `hops` ones. With no trusted
+    proxy (hops=0) the header is ignored and the peer address is used.
+    """
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if hops <= 0 or len(parts) < hops:
+        return peer
+    return parts[-hops]
+
+
+def _trusted_proxy_hops() -> int:
+    try:
+        return max(0, int(os.environ.get("SELLABLE_TRUSTED_PROXY_HOPS", "0") or 0))
+    except ValueError:
+        return 0
 
 
 def _count(msg: dict[str, Any], resp: str | None) -> None:
@@ -98,8 +123,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- helpers ----
     def _ip(self) -> str:
-        fwd = self.headers.get("X-Forwarded-For", "")
-        return fwd.split(",")[0].strip() or self.client_address[0]
+        return _client_ip(self.client_address[0], self.headers.get("X-Forwarded-For", ""),
+                          _trusted_proxy_hops())
 
     def _send(self, code: int, body: bytes | str = b"", ctype: str = "application/json",
               headers: dict[str, str] | None = None) -> None:

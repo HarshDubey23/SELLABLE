@@ -211,7 +211,7 @@ sellable-mcp serve --http --sandbox --host 0.0.0.0 --port 8765
 SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.0.0 --port 8765
 ```
 
-The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP. Use `SELLABLE_ALLOWED_ORIGINS` to restrict browser origins.
+The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP. Use `SELLABLE_ALLOWED_ORIGINS` to restrict browser origins. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (usually `1`) so the limit applies to the client address the proxy appended to `X-Forwarded-For`; by default that header is ignored, because a client can send any value in it.
 
 ### Zed, Cline and Continue
 
