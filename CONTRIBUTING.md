@@ -27,6 +27,9 @@ make test
 `python run.py` boots the full app with no keys at all (simulated payments,
 scripted merchants). The MCP server alone needs nothing beyond the standard
 library: `pytest -q tests/mcp`.
+`python -m mcp_server.server demo` (or `sellable-mcp demo` once installed) runs the
+keyless end-to-end check in a few seconds; if it fails on your machine, that is a bug worth
+reporting with the line it prints.
 
 ## Before you open a pull request
 

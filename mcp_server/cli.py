@@ -11,6 +11,7 @@
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
     sellable-mcp config [--client claude|cursor|vscode|windsurf]   # MCP client config snippet
+    sellable-mcp demo            # offline run: one proposal approved, one rejected, audit verified
     sellable-mcp --version       # prints the installed version
 """
 from __future__ import annotations
@@ -106,6 +107,8 @@ def main(argv: list[str]) -> int:
     al.add_argument("--mission")
     sub.add_parser("config").add_argument(
         "--client", choices=["claude", "cursor", "vscode", "windsurf"])
+    sub.add_parser("demo", help="offline run in a throwaway directory: two simulated proposals, "
+                                "one approved and one rejected, audit verified")
     a = ap.parse_args(argv)
 
     if a.cmd == "mission" and a.action == "new":
@@ -151,4 +154,7 @@ def main(argv: list[str]) -> int:
         return 0 if res["ok"] else 2
     elif a.cmd == "config":
         _print(_client_config(a.client))
+    elif a.cmd == "demo":
+        from mcp_server.demo import main as demo_main
+        return demo_main()
     return 0

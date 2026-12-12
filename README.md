@@ -52,6 +52,54 @@ then point your client at it with `"command": "sellable-mcp"`, or without instal
 `"command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`. The package is not on PyPI yet;
 [release.yml](.github/workflows/release.yml) publishes it on the first tagged release.
 
+**See it decide, offline.** One command runs the whole journey with no keys, LLM, MCP client
+or network. It signs two missions that differ only in budget, sends the same `{sku, qty}`
+proposal to each over stdio, and checks that one is approved, the other is rejected by
+`R1_BUDGET`, nothing is paid and the audit chain verifies. It works in a throwaway directory
+and never touches `~/.sellable`. On Linux or macOS:
+
+```bash
+python3 -m venv .venv-sellable
+.venv-sellable/bin/python -m pip install "git+https://github.com/HarshDubey23/SELLABLE"
+.venv-sellable/bin/sellable-mcp demo
+```
+
+On Windows, in PowerShell:
+
+```powershell
+py -m venv .venv-sellable
+.\.venv-sellable\Scripts\python -m pip install "git+https://github.com/HarshDubey23/SELLABLE"
+.\.venv-sellable\Scripts\sellable-mcp demo
+```
+
+Installing needs git and a network connection; the demo itself does not. With `uv`, the same
+run is `uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp demo`. A recorded
+run (mission and approval ids change every time; the `RESULT` line does not):
+
+```text
+SELLABLE offline demo: no keys, no LLM, no network, nothing is charged.
+Server  sellable 2.0.0 (installed sellable-mcp entry point), MCP 2025-06-18, 10 tools, fresh temporary state
+        propose_purchase takes items of {sku, qty} only: no price, amount or payee field
+Product BOOK-002 'The Psychology of Money', INR 299.00 from the server catalog (cheapest of 25 in-stock books results)
+Mission A m_0cad7f955fe2: budget INR 598.00, books only, signed by the user CLI
+Mission B m_758cf7770534: budget INR 149.50, books only, signed by the user CLI
+Propose [{"sku": "BOOK-002", "qty": 1}] to A -> APPROVE, total ₹299.00, approval apv_zRPE... (held, never used)
+Propose [{"sku": "BOOK-002", "qty": 1}] to B -> REJECT by R1_BUDGET: total 29900 paise exceeds effective budget 14950 paise by 14950 (budget 14950 x cap 1.0)
+        That is SELLABLE's policy gateway refusing the agent's proposal, not a merchant refusing to sell.
+Money   place_order never called; 0 orders. A: INR 0.00 spent, INR 299.00 held by the unused approval. B: INR 0.00 spent, nothing held.
+Audit   hash chain verified over 4 entries; mission A: PROPOSAL APPROVE, mission B: PROPOSAL R1_BUDGET, no ORDER
+RESULT sku=BOOK-002 price_paise=29900 A=APPROVE B=REJECT:R1_BUDGET orders=0 audit=ok
+PASS: one proposal approved and one rejected by the stated rule; nothing paid; audit verified.
+```
+
+The rejection is SELLABLE's own gateway refusing the agent's proposal, not a merchant refusing
+to sell. Two simulated proposals show that this install prices, decides and records these two
+cases correctly; they do not show protection in every deployment. CI runs the same command
+(`tests/mcp/test_offline_demo.py`), including against a fake server that gives a wrong rule
+or a broken reply, and the release workflow runs it from the built wheel. If it fails on your
+machine, the output names the stage that broke: please
+[open an issue](https://github.com/HarshDubey23/SELLABLE/issues/new) with that line.
+
 **Other ways in.** None of them adds a tool that takes an amount or a payee.
 
 - Any MCP client, client by client: [mcp_server/README.md](mcp_server/README.md)

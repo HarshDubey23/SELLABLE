@@ -82,6 +82,19 @@ mcpServers:
 
 Continue MCP servers are available in Agent mode.
 
+## Check it works, offline
+
+`sellable-mcp demo` plays the agent by hand, with no MCP client, LLM, keys or network. In a
+throwaway directory it starts this server over stdio, has the user CLI sign two missions that
+differ only in budget, proposes the same basket to both, and checks that one is approved and the
+other is rejected by `R1_BUDGET`, that no order was placed and that the audit chain verifies.
+Your `~/.sellable` is never touched. A failure names the stage that broke.
+
+```bash
+uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp demo
+# or, after pip install: sellable-mcp demo   (Windows: .\.venv\Scripts\sellable-mcp demo)
+```
+
 ## Run locally (STDIO)
 
 Local mode runs the server process on your machine and does not depend on the hosted demo.
@@ -271,7 +284,7 @@ uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp mission new
 Then ask your agent something like *"buy me two novels for my nephew"*. It will call
 `list_missions` → `search_catalog` → `propose_purchase` → `place_order`.
 
-Other commands: `mission list`, `mission revoke <id>`, `orders`, `audit verify`, `config`.
+Other commands: `mission list`, `mission revoke <id>`, `orders`, `audit verify`, `config`, `demo`.
 
 ## Tools
 

@@ -9,6 +9,11 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- `sellable-mcp demo`: an offline, keyless run of the whole journey in a throwaway
+  `SELLABLE_HOME`. Over stdio it checks one proposal approved, the same proposal rejected by
+  `R1_BUDGET` under a smaller signed budget, no order placed and the audit chain verified, and
+  names the stage that broke when anything differs. CI runs it (`tests/mcp/test_offline_demo.py`)
+  and the release workflow runs it from the built wheel.
 - `examples/langchain_agent.py`: load SELLABLE's MCP tools through LangChain's
   MCP adapter and shop inside a signed mission. LangChain is optional; the
   script prints an install hint when it is missing.
