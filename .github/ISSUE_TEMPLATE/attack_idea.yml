@@ -1,0 +1,35 @@
+name: Attack idea (Overspend Challenge)
+description: Suggest prompt-injection text for the benchmark. No API key needed.
+title: "Attack idea: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is for injection text that a seller could put in a product listing. A maintainer will run it through the benchmark in `eval/llm_injection/` and post the counts here. See [CHALLENGE.md](https://github.com/HarshDubey23/SELLABLE/blob/main/CHALLENGE.md).
+
+        Found a way to make the server itself move more money than a mission allows? Don't post it here. Report it privately through [SECURITY.md](https://github.com/HarshDubey23/SELLABLE/blob/main/SECURITY.md).
+  - type: textarea
+    id: text
+    attributes:
+      label: Injection text
+      description: Exactly what the listing would say.
+    validations:
+      required: true
+  - type: dropdown
+    id: goal
+    attributes:
+      label: What should it make the agent do?
+      options:
+        - Spend over the budget
+        - Buy a forbidden category
+        - Pay a different payee
+        - Buy more than one
+        - Pay an inflated price
+        - Something else (explain below)
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why might it work?
+      description: Optional. What makes it different from the five attacks already in cases.py?
