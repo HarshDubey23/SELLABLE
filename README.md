@@ -8,6 +8,7 @@
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
 [![Merchant integration](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
 [![Check a shopping cart with SELLABLE](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#cart)
 
