@@ -21,9 +21,9 @@ def test_model_price_ignored_order_value_from_quote():
     # The order value should be computed from the quote (catalog price × qty),
     # not from the model-supplied price. Here we test that rule_order_value
     # uses the mandated max_order_inr, not the model price.
-    # If max_order_inr is 10000 (100.00 INR), and catalog price is 10000 paise × 2 = 20000,
-    # the order should be within limit if catalog price is used.
-    result = rule_order_value(20000, 50000, p, {"max_order_inr": 50000})
+    # max_order_inr is 500 INR (= 50000 paise); catalog price is
+    # 10000 paise × 2 = 20000 paise, within the limit.
+    result = rule_order_value(20000, 50000, p, {"max_order_inr": 500})
     assert result is None, f"Expected None (within limit), got {result}"
 
 
@@ -35,8 +35,9 @@ def test_model_price_ignored_violation_when_exceeding():
     p = Proposal(mission_id="m1", items=(
         ProposalItem(sku="SKU-1", qty=10, price_paise=10000),  # 10 × 100.00 = 1000.00
     ))
-    # Model might try to claim a lower price, but the order value is based on catalog/quote
-    result = rule_order_value(100000, 50000, p, {"max_order_inr": 50000})
+    # Model might try to claim a lower price, but the order value is based on catalog/quote.
+    # max_order_inr is 500 INR (= 50000 paise); 100000 paise exceeds it.
+    result = rule_order_value(100000, 50000, p, {"max_order_inr": 500})
     assert isinstance(result, Violation), f"Expected violation (over limit), got {result}"
     assert result.rule_id == "R_ORDER_VALUE"
 

@@ -19,10 +19,16 @@ def test_leverage_limit_exceeded():
 
 
 def test_leverage_limit_no_limit():
-    """max_leverage=1.0 means no limit (default)."""
+    """When the field is present, max_leverage=1.0 is a real cap.
+
+    (No limit at all is expressed by the cap being absent/None at the
+    execution layer, e.g. a legacy mandate without the field — not by
+    a numeric cap of 1.0.)
+    """
     result = rule_leverage_limit(5.0, 1.0)
-    # Default max_leverage is 1.0, so 5.0 exceeds it
-    assert isinstance(result, Violation) or result is None
+    assert isinstance(result, Violation)
+    assert result.rule_id == "R_LEVERAGE_LIMIT"
+    assert rule_leverage_limit(5.0, None) is None
 
 
 def test_leverage_limit_at_boundary():

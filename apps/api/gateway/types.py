@@ -48,8 +48,9 @@ class Proposal:
 class Violation:
     rule_id: str               # R1_BUDGET, R10_EXPIRY, ...
     message: str               # human-readable reason
-    attempted_value: int | None = None
-    limit_value: int | None = None
+    # int for paise/count limits; float for dimensionless ratios (leverage)
+    attempted_value: int | float | None = None
+    limit_value: int | float | None = None
     hint: str = ""
 
 

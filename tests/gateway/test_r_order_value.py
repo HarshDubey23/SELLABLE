@@ -14,8 +14,8 @@ def test_order_value_within_limit():
     p = Proposal(mission_id="m1", items=(
         ProposalItem(sku="SKU-1", qty=1, price_paise=10000),
     ))
-    # computed_total=10000, max_order_inr=50000 → within limit
-    result = rule_order_value(10000, 50000, p, {"max_order_inr": 50000})
+    # computed_total=10000 paise, max_order_inr=500 INR (=50000 paise) → within
+    result = rule_order_value(10000, 50000, p, {"max_order_inr": 500})
     assert result is None
 
 
@@ -24,8 +24,8 @@ def test_order_value_exceeds_limit():
     p = Proposal(mission_id="m1", items=(
         ProposalItem(sku="SKU-1", qty=1, price_paise=10000),
     ))
-    # computed_total=10000, max_order_inr=5000 → exceeds limit
-    result = rule_order_value(10000, 5000, p, {"max_order_inr": 5000})
+    # computed_total=10000 paise, max_order_inr=50 INR (=5000 paise) → exceeds
+    result = rule_order_value(10000, 5000, p, {"max_order_inr": 50})
     assert isinstance(result, Violation)
     assert result.rule_id == "R_ORDER_VALUE"
 

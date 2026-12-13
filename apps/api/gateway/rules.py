@@ -213,33 +213,58 @@ def rule_instrument_filter(proposal: Proposal, catalog: Catalog, mandate: dict[s
     return None
 
 
+# Mandate `*_inr` fields are whole INR rupees; every amount compared
+# against them inside the gateway/executor is paise (1 INR = 100 paise).
+# Callers converting a mandate field must multiply by this, and the pure
+# rules below take limits already expressed in paise.
+_PAISE_PER_INR = 100
+
+
 def rule_order_value(computed_total: int, mandated_max: int, proposal: Proposal,
                      mandate: dict[str, Any] | None) -> Violation | None:
     """Order value computed from upstream's own quote × quantity.
-    A price or amount the model passes is ignored."""
+    A price or amount the model passes is ignored.
+
+    `computed_total` is paise. When a mandate dict is supplied its
+    `max_order_inr` is whole INR rupees and is converted to paise here;
+    `mandated_max` is the same limit already expressed in paise, for
+    callers that parsed the mandate themselves.
+    """
     if mandate is None:
         return None
-    max_val = _mandate_field(mandate, "max_order_inr")
-    if max_val <= 0:
+    if "max_order_inr" in mandate:
+        max_inr = _mandate_field(mandate, "max_order_inr")
+        max_paise = max_inr * _PAISE_PER_INR
+    else:
+        max_inr = mandated_max // _PAISE_PER_INR
+        max_paise = mandated_max
+    if max_paise <= 0:
         return None
-    if computed_total > max_val:
+    if computed_total > max_paise:
         return Violation(
             "R_ORDER_VALUE",
-            f"order total {computed_total} paise exceeds max_order_inr {max_val}",
-            attempted_value=computed_total, limit_value=max_val,
+            f"order total {computed_total} paise exceeds max_order_inr "
+            f"{max_inr} INR ({max_paise} paise)",
+            attempted_value=computed_total, limit_value=max_paise,
             hint="order value comes from catalog quote, not model-supplied price",
         )
     return None
 
 
 def rule_position_limit(current_position: int, mandated_max: int) -> Violation | None:
-    """Position limit: total position value must not exceed max_position_inr."""
+    """Position limit: position value must not exceed the mandated max.
+
+    Both arguments are paise. (A mandate's `max_position_inr` is whole
+    INR rupees; the caller converts it to paise before calling.)
+    Position means the value of filled orders, never the loss counter.
+    """
     if mandated_max <= 0:
         return None
     if current_position > mandated_max:
         return Violation(
             "R_POSITION_LIMIT",
-            f"position value {current_position} paise exceeds max_position_inr {mandated_max}",
+            f"position value {current_position} paise exceeds "
+            f"max position {mandated_max} paise",
             attempted_value=current_position, limit_value=mandated_max,
             hint="reduce position size within the limit",
         )
@@ -247,7 +272,14 @@ def rule_position_limit(current_position: int, mandated_max: int) -> Violation |
 
 
 def rule_leverage_limit(leverage: float, mandated_max: float) -> Violation | None:
-    """Leverage limit: leverage must not exceed max_leverage."""
+    """Leverage limit: leverage must not exceed max_leverage.
+
+    Both arguments are dimensionless ratios. Leverage at execution is
+    prospective position value (paise) / ceiling_paise (paise), so it
+    can exceed the cap on an order that is by itself within budget.
+    """
+    if mandated_max is None:
+        return None
     if leverage > mandated_max:
         return Violation(
             "R_LEVERAGE_LIMIT",
@@ -272,7 +304,7 @@ def rule_order_count(count: int, mandated_max: int, mission_id: str,
             "R_ORDER_COUNT",
             f"{len(recent)} orders today (max {mandated_max}) for mission {mission_id}",
             attempted_value=len(recent), limit_value=mandated_max,
-            hint=f"wait until tomorrow or get a new mandate",
+            hint="wait until tomorrow or get a new mandate",
         )
     return None
 
@@ -281,7 +313,12 @@ def rule_daily_loss(losses_today: int, mandated_max: int, mission_id: str,
                     state: dict[str, Any] | None = None, now_ts: int | None = None) -> Violation | None:
     """Daily loss limit is a kill switch: once losses from fills reach it,
     every order tool is refused until the next day or a newly signed mandate.
-    It must survive a restart."""
+    It must survive a restart.
+
+    `losses_today`, the state's `_daily_loss_paise` and `mandated_max`
+    are all paise. (A mandate's `max_daily_loss_inr` is whole INR
+    rupees; the caller converts it to paise before calling.)
+    """
     if mandated_max <= 0:
         return None
     if state is None:
@@ -290,7 +327,7 @@ def rule_daily_loss(losses_today: int, mandated_max: int, mission_id: str,
     if recent_losses >= mandated_max:
         return Violation(
             "R_DAILY_LOSS",
-            f"daily losses {recent_losses} paise >= max_daily_loss_inr {mandated_max} for mission {mission_id}",
+            f"daily losses {recent_losses} paise >= max daily loss {mandated_max} paise for mission {mission_id}",
             attempted_value=recent_losses, limit_value=mandated_max,
             hint="daily loss limit reached; no orders until next day or new mandate",
         )

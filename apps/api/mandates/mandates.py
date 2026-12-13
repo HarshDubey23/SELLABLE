@@ -153,6 +153,16 @@ class IntentMandate:
     expires_at: int          # unix seconds
     currency: str = "INR"
     version: int = MANDATE_VERSION
+    # Trading-mandate limits (v2). Units are explicit; do not mix them:
+    #   max_order_inr / max_position_inr / max_daily_loss_inr are whole
+    #     INR rupees (1 INR = 100 paise). Executors convert them to paise
+    #     before comparing with paise amounts. 0 means no limit.
+    #   max_leverage is a dimensionless ratio: prospective position value
+    #     (paise) divided by ceiling_paise (paise).
+    #   max_orders_per_day is a count. 0 means no limit.
+    # Signed shopping mandates issued before these fields existed carry
+    # none of them; verification (over the payload as signed) accepts
+    # them unchanged, and executors treat absent fields as no limit.
     mode: str = "paper"
     instruments: tuple[str, ...] = ()
     max_order_inr: int = 0

@@ -6,13 +6,13 @@ from apps.api.gateway.types import Violation
 
 
 def test_position_limit_within():
-    """Position value within max_position_inr → no violation."""
+    """Position value within the max (paise) → no violation."""
     result = rule_position_limit(100, 500)
     assert result is None
 
 
 def test_position_limit_exceeded():
-    """Position value exceeding max_position_inr → violation."""
+    """Position value exceeding the max (paise) → violation."""
     result = rule_position_limit(600, 500)
     assert isinstance(result, Violation)
     assert result.rule_id == "R_POSITION_LIMIT"
