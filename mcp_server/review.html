@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sellable | Merchant review</title>
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#151925;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1060px,92%);margin:auto}header,form,.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid #ccd1dc;padding:24px 0}header strong{letter-spacing:-.04em;font-size:23px}
+header span{color:#344be0}h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.05em;margin:44px 0 0}
+p{color:#535d72;margin:6px 0 24px}form,article{background:white;border:1px solid #dce0ea;padding:24px;border-radius:12px;margin-bottom:16px}
+button,input{font:inherit;border-radius:7px;padding:11px 15px}input{border:1px solid #949eb2;flex:1;min-width:155px}
+button{border:0;color:white;background:#304aff;font-weight:600;cursor:pointer}button:disabled{opacity:.6}
+.secondary{background:#e9edf6;color:#1c2331}.deny{background:#a92c35}
+h2{font-size:20px;margin:0}small{font:13px/1.6 monospace;overflow-wrap:anywhere;color:#555f79}
+aside{font-size:15px;color:#3045ad;margin:18px 0}ul{padding-left:19px}li{margin-bottom:8px}
+#queue{margin-bottom:64px}details{margin-bottom:30px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style></head>
+<body><main><header><strong>SELLABLE</strong><span>Private workspace · Simulated checkout</span></header>
+<h1>Review purchases</h1><p>Approve one exact basket for a single use. The agent must still place the order. No card will be charged.</p>
+<form><label for="key">Reviewer token</label><input type="password" id="key" autocomplete="off" required><button>Open queue</button></form>
+<div class="row" id="controls" hidden><button class="secondary" id="refresh">Refresh</button><button class="secondary" id="lock">Lock</button></div>
+<aside role="status" id="status"></aside>
+<details hidden><summary>Recorded orders</summary><pre></pre></details><div id="queue"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let token='',busy=false;
+function element(tag,value){const el=document.createElement(tag);el.textContent=value;return el}
+async function call(path,data={}){
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+ if(!response.ok)throw Error(response.status===401?'Review token rejected.':'Could not complete request. Refresh to check the latest state.');
+ return response.json()
+}
+async function refresh(update){
+ if(busy||!token)return;
+ busy=true;
+ try{
+  if(update)await call('/decide',update);
+  const result=await call('/reviews');
+  $('form').hidden=true;$('#controls').hidden=false;
+  $('details').hidden=false;$('pre').textContent=JSON.stringify(result.orders,null,2);
+  $('#status').textContent=(result.audit.ok?'Audit verified':'Audit damaged')+' · '+result.orders.length+' recorded orders · Updated '+new Date().toLocaleTimeString();
+  const q=$('#queue');q.replaceChildren();
+  if(!result.reviews.length)q.append(element('p','No proposals yet. Connect your agent and submit a basket.'));
+  for(const r of result.reviews){
+   const card=element('article',''),top=element('div','');top.className='row';
+   top.append(element('h2',r.state),element('strong',(r.amount/100).toLocaleString('en-IN',{style:'currency',currency:'INR'})));
+   const list=element('ul','');
+   for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+')'));
+   card.append(top,element('small',r.mission+' / '+r.id),list,element('p','Expires '+new Date(r.expires*1000).toLocaleString()));
+   if(r.state==='PENDING'&&result.audit.ok){
+    const controls=element('div','');controls.className='row';
+    for(const [label,decision] of [['Approve once','APPROVED'],['Deny','DENIED']]){
+     const b=element('button',label);if(label==='Deny')b.className='deny';
+     b.onclick=()=>refresh({id:r.id,decision});controls.append(b)
+    }card.append(controls)
+   }q.append(card)
+  }
+ }catch(e){$('#status').textContent=e.message}finally{busy=false}
+}
+$('form').onsubmit=e=>{e.preventDefault();token=$('#key').value;$('#key').value='';refresh()};
+$('#refresh').onclick=()=>refresh();$('#lock').onclick=()=>location.reload();
+</script></body></html>

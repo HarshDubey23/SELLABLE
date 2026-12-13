@@ -1,0 +1,37 @@
+name: Catalog MCP integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['examples/shop*', 'examples/check_shop.py', 'mcp_server/**', 'apps/api/gateway/**', '.github/workflows/catalog-integration.yml']
+  pull_request:
+    paths: ['examples/shop*', 'examples/check_shop.py', 'mcp_server/**', 'apps/api/gateway/**', '.github/workflows/catalog-integration.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  stdio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the SDK and the checkout
+        run: python -m pip install 'mcp>=1.23,<2' .
+      - name: Verify the standalone proof and isolated Vercel bundle
+        run: |
+          python -m mcp_server.proof
+          python deploy/vercel/build.py sellable-mcp.vercel.app dist/check
+          cd dist/check
+          python -I -c "import sys; sys.path.insert(0,'.'); from api.index import handler; from mcp_server.proof import check; assert check()['passed']"
+      - name: Exercise the CSV adapter over stdio
+        run: python examples/check_shop.py
+      - name: Verify the documented PyPI release separately
+        run: |
+          python -m pip install --force-reinstall --no-deps --only-binary=:all: sellable-mcp==2.1.0
+          python examples/check_shop.py

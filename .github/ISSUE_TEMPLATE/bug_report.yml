@@ -28,7 +28,7 @@ body:
       label: Where
       options:
         - MCP server, local (stdio / uvx / pip)
-        - MCP server, remote sandbox (sellable-mcp.onrender.com)
+        - MCP server, remote sandbox (sellable-mcp.vercel.app)
         - Full app (python run.py)
         - Tests / CI
         - Docs

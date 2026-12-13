@@ -62,6 +62,9 @@ jobs:
           /tmp/smoke/bin/pip install dist/*.whl
           cd /tmp
           /tmp/smoke/bin/sellable-mcp --help
+          /tmp/smoke/bin/sellable-merchant --help
+          /tmp/smoke/bin/python -m mcp_server.proof
+          /tmp/smoke/bin/python -c "from importlib.resources import files; assert files('mcp_server').joinpath('review.html').is_file()"
           /tmp/smoke/bin/python -c "import mcp_server.server as s; print(s.SERVER_INFO)"
 
       - uses: actions/upload-artifact@v4

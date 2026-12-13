@@ -153,12 +153,35 @@ class IntentMandate:
     expires_at: int          # unix seconds
     currency: str = "INR"
     version: int = MANDATE_VERSION
+    # Trading-mandate limits (v2). Units are explicit; do not mix them:
+    #   max_order_inr / max_position_inr / max_daily_loss_inr are whole
+    #     INR rupees (1 INR = 100 paise). Executors convert them to paise
+    #     before comparing with paise amounts. 0 means no limit.
+    #   max_leverage is a dimensionless ratio: prospective position value
+    #     (paise) divided by ceiling_paise (paise).
+    #   max_orders_per_day is a count. 0 means no limit.
+    # Signed shopping mandates issued before these fields existed carry
+    # none of them; verification (over the payload as signed) accepts
+    # them unchanged, and executors treat absent fields as no limit.
+    mode: str = "paper"
+    instruments: tuple[str, ...] = ()
+    max_order_inr: int = 0
+    max_position_inr: int = 0
+    max_leverage: float = 1.0
+    max_orders_per_day: int = 0
+    max_daily_loss_inr: int = 0
 
     def payload(self) -> dict[str, Any]:
         return {"type": "intent_mandate", "version": self.version,
                 "mission_id": self.mission_id, "user_id": self.user_id,
                 "ceiling_paise": self.ceiling_paise, "expires_at": self.expires_at,
-                "currency": self.currency}
+                "currency": self.currency, "mode": self.mode,
+                "instruments": self.instruments,
+                "max_order_inr": self.max_order_inr,
+                "max_position_inr": self.max_position_inr,
+                "max_leverage": self.max_leverage,
+                "max_orders_per_day": self.max_orders_per_day,
+                "max_daily_loss_inr": self.max_daily_loss_inr}
 
 
 @dataclass(frozen=True)

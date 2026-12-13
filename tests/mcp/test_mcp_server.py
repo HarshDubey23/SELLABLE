@@ -104,6 +104,26 @@ def test_unknown_category_lists_valid_ones(setup):
     assert "books" in r["hint"] and "books" in r["valid_categories"]
 
 
+def test_search_plural_queries(setup):
+    c, _, _ = setup
+    for singular, plural in (("novel", "novels"), ("laptop", "laptops"),
+                             ("notebook", "notebooks"), ("cricket bat", "cricket bats"),
+                             ("glass", "glasses")):
+        expected = c.tool("search_catalog", query=singular, max_results=25)
+        assert expected["count"] or singular == "glass"
+        assert c.tool("search_catalog", query=plural, max_results=25) == expected
+
+
+def test_search_category_help(setup):
+    c, _, _ = setup
+    books = c.tool("search_catalog", category="books")
+    assert books["count"] > 0
+    assert c.tool("search_catalog", category="Books") == books
+    missing = c.tool("search_catalog", category="book")
+    assert missing["count"] == 0 and missing["results"] == []
+    assert "books" in missing["hint"]
+
+
 def test_happy_path_and_single_use(setup):
     c, mid, _ = setup
     sku = cheapest(c, "books")
@@ -118,6 +138,13 @@ def test_happy_path_and_single_use(setup):
 
 def test_scope_budget_and_unknown_inputs_rejected(setup):
     c, mid, _ = setup
+    valid = {"sku": cheapest(c, "books"), "qty": 1}
+    for invalid in ([], [valid, valid], [valid] * 21, [dict(valid, qty=True)],
+                    [dict(valid, qty=1.5)], [dict(valid, qty=0)], [dict(valid, qty=51)],
+                    [dict(valid, amount=1)], [{"sku": valid["sku"]}]):
+        result = c.tool("propose_purchase", mission_id=mid, items=invalid)
+        assert result["decision"] == "REJECT" and result["rule_id"] == "INVALID_BASKET"
+        assert "approval_id" not in result
     assert c.tool("propose_purchase", mission_id=mid,
                   items=[{"sku": cheapest(c, "cricket"), "qty": 1}])["decision"] == "REJECT"
     assert c.tool("propose_purchase", mission_id=mid,
@@ -312,3 +339,50 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
     r = cli(tmp_path, "mission", "new", *args)
     assert r.returncode == 2 and message in r.stderr
     assert not (tmp_path / "missions.json").exists()
+
+
+@pytest.mark.parametrize("damage", [b'{"body":', b'\xff', b'null'])
+@pytest.mark.parametrize("index", [1, 2])
+def test_damaged_audit_keeps_verified_prefix_and_blocks_writes(setup, damage, index):
+    c, mid, home = setup
+    proposal = {"mission_id": mid, "items": [{"sku": cheapest(c, "books"), "qty": 1}]}
+    approval = c.tool("propose_purchase", **proposal)["approval_id"]
+    log = home / "audit.jsonl"
+    intact = json.loads(cli(home, "audit", "verify").stdout)
+    assert intact["ok"] and intact["entries"] == 2
+    lines = log.read_bytes().splitlines()
+    lines.insert(index, damage)
+    log.write_bytes(b"\n".join(lines))
+
+    def snapshot():
+        return {f.name: f.read_bytes() for f in home.iterdir() if f.is_file()}
+
+    before = snapshot()
+    result = cli(home, "audit", "verify")
+    assert result.returncode == 2 and "Traceback" not in result.stderr
+    report = json.loads(result.stdout)
+    assert report == c.tool("verify_audit_log")
+    assert not report["ok"] and report["first_bad_seq"] == index
+    assert report["entries"] == len(lines) and f"line {index + 1}" in report["error"]
+    result = cli(home, "audit", "log")
+    assert result.returncode == 2 and report["error"] in result.stderr
+    assert [row["seq"] for row in json.loads(result.stdout)] == list(range(index))
+    for args in [("new", "--budget", "100", "--category", "books"), ("revoke", mid)]:
+        result = cli(home, "mission", *args)
+        assert result.returncode == 2 and len(result.stderr.splitlines()) == 1
+        assert "audit.jsonl" in result.stderr and "sellable-mcp audit verify" in result.stderr
+    for name, args in [("propose_purchase", proposal), ("place_order", {"approval_id": approval})]:
+        result = c.call("tools/call", {"name": name, "arguments": args})["result"]
+        assert result["isError"] and "sellable-mcp audit verify" in result["content"][0]["text"]
+    assert snapshot() == before
+
+
+def test_append_refuses_to_extend_a_damaged_log(tmp_path, monkeypatch):
+    from mcp_server import store
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    log = tmp_path / "audit.jsonl"
+    log.write_bytes(b'{"broken":')
+    with pytest.raises(store.AuditError, match="sellable-mcp audit verify"):
+        store.append_audit({"type": "PROPOSAL"})
+    assert log.read_bytes() == b'{"broken":'

@@ -918,7 +918,7 @@ def render_judge_page() -> str:
 <div class="strip"><div class="strip-in" id="strip"></div></div>
 
 <header class="wrap hero">
-  <div class="kicker">Razorpay AI Buildathon &middot; Track 01 &middot; evidence cockpit</div>
+  <div class="kicker">Evidence cockpit</div>
   <h1>The AI decides <span class="a">what to recommend</span>.<br>
       It cannot decide <span class="b">what money moves</span>.</h1>
   <p>Eight scenes. Each one runs the production code path in front of you &mdash; the

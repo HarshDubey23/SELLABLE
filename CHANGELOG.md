@@ -8,7 +8,27 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13
+
 ### Added
+- Run `python -m mcp_server.proof` to test budget enforcement, category refusal, a simulated order, replay refusal and audit integrity without credentials.
+- Start `sellable-merchant` for a private browser approval queue, SQLite history and separate agent and reviewer tokens.
+- Import read-only INR inventory snapshots from CSV, WooCommerce or a Shopify development store. Shopify has fixture coverage, live verification pending.
+- Use the Python client or optional LangChain, CrewAI and OpenAI Agents adapters. The TypeScript client is available in the repository.
+- Explore the redesigned public playground with a one-request proof and inspectable JSON. No real payment or merchant order is created.
+
+### Fixed
+- Reject malformed baskets and duplicate SKUs, recheck stock before execution, and generate a portable PyPI-based client configuration.
+- Catalog search handles simple plurals and case-insensitive categories (#70).
+- Clarified local MCP client verification and documented the PyPI quickstart (#68).
+
+## [2.1.0] - 2026-12-13
+
+The first version on PyPI.
+
+### Added
+- `CHALLENGE.md`: the Overspend Challenge, with an issue form for attack
+  ideas that needs no API key (#64).
 - `examples/langchain_agent.py`: load SELLABLE's MCP tools through LangChain's
   MCP adapter and shop inside a signed mission. LangChain is optional; the
   script prints an install hint when it is missing.
@@ -17,16 +37,18 @@ on PyPI as `sellable-mcp`.
 - `sellable-mcp audit log [--limit N] [--mission ID]`: readable audit events (#19).
 - `sellable-mcp config --client claude|cursor|vscode|windsurf` (#20).
 - `sellable-mcp catalog search/get` (#17) and `sellable-mcp mission inspect` (#18).
-- MCP setup snippets for Zed, Cline and Continue (#10, untested).
+- MCP setup snippets for Zed, Cline and Continue (see [client verification](mcp_server/README.md#client-verification)).
 
 ### Changed
 - Keyword planner matches simple plurals ("laptops" finds a laptop) (#7).
 - CI lints `mcp_server/` and `examples/` with ruff (#12).
+- Removed the buildathon branding from the README and the web pages (#65).
 
 ### Fixed
 - MCP `catalog search` folds simple plurals ("novels" finds a novel) and matches
   category names case-insensitively; an unknown category now lists the valid
   ones (#36).
+- Report damaged MCP audit logs and refuse writes before changing local state (#41).
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).
 - `sellable-mcp mission new` refuses unknown categories, a budget that is not a
@@ -35,7 +57,7 @@ on PyPI as `sellable-mcp`.
 
 ## [2.0.0] - 2026-11-03
 
-First release published to PyPI. The code is the MCP server line that the
+Packaged for PyPI but never uploaded there. The code is the MCP server line that the
 `v1.0.0` GitHub release (2026-10-26) shipped from source; this release adds
 packaging and maintenance tooling around it.
 
@@ -66,5 +88,5 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.0.0
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.1.0
