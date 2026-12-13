@@ -148,6 +148,7 @@ def test_landing_bundles_game_and_client_without_external_build(sandbox):
 
     page = landing("localhost:8765", sandbox)
     assert page.count("data:font/woff2;base64,") == 2
+    assert 'id="cart"' in page and "sellable/cart-v1" in page and 'id="exportCase"' in page
     assert 'id="proof"' in page and 'id="share"' in page
     assert 'class="runner"' in page and 'id="lab"' in page
     assert "http://localhost:8765/mcp" in page

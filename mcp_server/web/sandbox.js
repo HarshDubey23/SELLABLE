@@ -23,6 +23,7 @@
   });
   tabs[0].click();
   if (location.hash === '#try') $('#try').scrollIntoView({behavior:'instant'});
+  {{CART_JS}}
   {{GAME}}
   const money = paise => '₹' + (paise / 100).toLocaleString('en-IN',{minimumFractionDigits:2});
   function draw() {

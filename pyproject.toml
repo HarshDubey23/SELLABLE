@@ -53,6 +53,7 @@ Changelog = "https://github.com/HarshDubey23/SELLABLE/blob/main/CHANGELOG.md"
 [project.scripts]
 sellable-mcp = "mcp_server.server:main"
 sellable-merchant = "mcp_server.merchant:main"
+sellable-replay = "mcp_server.replay:main"
 
 [tool.setuptools.packages.find]
 include = ["mcp_server*", "apps", "apps.api", "apps.api.gateway", "apps.api.negotiation"]

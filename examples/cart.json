@@ -1,0 +1,12 @@
+{
+  "schema": "sellable/cart-v1",
+  "budget_inr": 1000,
+  "allowed": "office",
+  "catalog": [
+    {"sku":"PAD-21","category":"office","price_paise":27500,"stock":10},
+    {"sku":"INK-11","category":"office","price_paise":9000,"stock":1}
+  ],
+  "items": [{"sku":"PAD-21","qty":4},{"sku":"INK-11","qty":1}],
+  "expected": "R1_BUDGET",
+  "total_paise": 119000
+}

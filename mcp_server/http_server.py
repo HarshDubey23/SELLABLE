@@ -265,7 +265,10 @@ def landing(host: str, sandbox: bool) -> str:
     for font in ("anton", "dm"):
         encoded = base64.b64encode((web / (font + ".woff2")).read_bytes()).decode("ascii")
         style = style.replace("{{" + font + "}}", encoded)
+    style += (web / "cart.css").read_text(encoding="utf-8")
+    page = page.replace("{{CART}}", (web / "cart.html").read_text(encoding="utf-8"))
     script = (web / "sandbox.js").read_text(encoding="utf-8")
+    script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
     page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
     page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))

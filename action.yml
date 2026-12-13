@@ -1,0 +1,29 @@
+name: SELLABLE cart replay
+description: Check a local INR basket against the signed merchant policy. No payment or API key.
+inputs:
+  fixture:
+    description: Repository-relative path to a cart-v1 JSON file
+    required: true
+  proposal:
+    description: Optional repository-relative agent output JSON array
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Check policy, total and audit trail
+      shell: bash
+      env:
+        CART_OUTPUT: ${{ inputs.proposal }}
+        CART_CASE: ${{ inputs.fixture }}
+      run: |
+        set -euo pipefail
+        file="$GITHUB_WORKSPACE/$CART_CASE"
+        cd "$GITHUB_ACTION_PATH"
+        args=("$file")
+        if [[ -n "$CART_OUTPUT" ]]; then
+          args+=(--proposal "$GITHUB_WORKSPACE/$CART_OUTPUT")
+        fi
+        python -m mcp_server.replay "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+branding:
+  icon: shopping-cart
+  color: yellow

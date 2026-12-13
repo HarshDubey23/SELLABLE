@@ -12,6 +12,7 @@ hero.onpointermove = e => {
 };
 hero.onpointerleave = () => $('.art').style.transform = '';
 if (!{{SANDBOX}}) {
+  $('.links a[href="#proof"]').hidden = true;
   $('#demo').hidden = $('#proof').hidden = true;
   $('.play').href = '#connect'; $('.play').textContent = 'Connect privately';
   $('.intro p').textContent = $('#try .lead').textContent = 'Private server. Use your client with the operator’s bearer token.';
