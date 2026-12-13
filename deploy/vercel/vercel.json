@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/proof",
+      "destination": "/api/index?route=proof"
+    },
+    {
       "source": "/",
       "destination": "/api/index?route=index.html"
     },

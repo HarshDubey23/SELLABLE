@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import shutil
 import sys
 import time
 
@@ -67,10 +66,7 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
 
 
 def _client_config(client: str | None) -> dict:
-    # shortcut: git fallback while sellable-mcp is not on PyPI; use plain `uvx sellable-mcp` once it is (#20).
-    cmd = "sellable-mcp" if shutil.which("sellable-mcp") else "uvx"
-    args = [] if cmd == "sellable-mcp" else [
-        "--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
+    cmd, args = "uvx", ["sellable-mcp"]
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
         return {"servers": {"sellable": {"type": "stdio", "command": cmd, "args": args}}}
     return {"mcpServers": {"sellable": {"command": cmd, "args": args}}}

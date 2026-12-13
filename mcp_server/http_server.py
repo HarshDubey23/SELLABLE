@@ -171,6 +171,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
+        if url.path == "/proof" and self.sandbox:
+            if self._allowed_origin() is None or _limited(self._ip()):
+                return self._send(429, json.dumps({"error": "try again later"}))
+            from mcp_server.proof import check
+            with _lock:
+                result = check()
+            return self._send(200, json.dumps(result))
         if url.path != "/mcp":
             return self._send(404, json.dumps({"error": "not found"}))
         if self._allowed_origin() is None:
@@ -181,7 +188,10 @@ class Handler(BaseHTTPRequestHandler):
         if _limited(self._ip()):
             return self._send(429, json.dumps({"error": "slow down: too many requests"}),
                               headers={"Retry-After": "30"})
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, json.dumps({"error": "invalid body size"}))
         if length <= 0 or length > MAX_BODY:
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:

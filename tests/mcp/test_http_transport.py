@@ -100,6 +100,9 @@ def test_sandbox_session_buys_once_inside_its_signed_mission(sandbox):
 
 def test_sessions_are_isolated(sandbox):
     a, b = _init(sandbox), _init(sandbox)
+    status, _, proof = sandbox.post({}, path="/proof")
+    assert status == 200 and proof["passed"] and proof["orders"] == 1
+    assert sandbox.tool(a, "list_orders")["orders"] == []
     ma = sandbox.tool(a, "list_missions")["missions"][0]
     book = sandbox.tool(a, "search_catalog", category="books", max_results=1)["results"][0]
     v = sandbox.tool(a, "propose_purchase", mission_id=ma["mission_id"],

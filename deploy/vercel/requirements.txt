@@ -1,1 +1,1 @@
-sellable-mcp==2.1.0
+# This build uses the checked-out, standard-library sandbox.

@@ -103,6 +103,13 @@ def test_happy_path_and_single_use(setup):
 
 def test_scope_budget_and_unknown_inputs_rejected(setup):
     c, mid, _ = setup
+    valid = {"sku": cheapest(c, "books"), "qty": 1}
+    for invalid in ([], [valid, valid], [valid] * 21, [dict(valid, qty=True)],
+                    [dict(valid, qty=1.5)], [dict(valid, qty=0)], [dict(valid, qty=51)],
+                    [dict(valid, amount=1)], [{"sku": valid["sku"]}]):
+        result = c.tool("propose_purchase", mission_id=mid, items=invalid)
+        assert result["decision"] == "REJECT" and result["rule_id"] == "INVALID_BASKET"
+        assert "approval_id" not in result
     assert c.tool("propose_purchase", mission_id=mid,
                   items=[{"sku": cheapest(c, "cricket"), "qty": 1}])["decision"] == "REJECT"
     assert c.tool("propose_purchase", mission_id=mid,
