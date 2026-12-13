@@ -41,4 +41,5 @@ test mode.
 
 ## Supported versions
 
-Fixes go to the latest release on PyPI (`sellable-mcp`) and to `main`.
+Fixes go to the latest released version and to `main`. Install from GitHub until the
+first PyPI release of `sellable-mcp`.

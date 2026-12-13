@@ -503,7 +503,7 @@ where your own system is weak is the point.
 - The browser-facing routes are unauthenticated.
 - A keyless reviewer never sees a merchant refused organically.
 - Countered merchants usually hold rather than improve.
-- The keyword planner matches whole words.
+- The keyword planner matches whole words and simple plurals.
 - `eval/` is a simulation.
 - Live web discovery depends on a third party.
 
@@ -587,11 +587,11 @@ is a legitimate negotiation outcome and nothing here forces improvement,
 but the counter round reads better than it measures. The deterministic
 merchants do move, so the mechanism is provably wired.
 
-**The keyword planner matches whole words.** Without a provider key the
-mission is matched against catalog names and categories by substring, so
-"laptop" finds a laptop and "laptops" does not. It refuses rather than
-substituting when nothing matches, which is the important half, but it
-refuses more often than a person would.
+**The keyword planner matches whole words and simple plurals.** Without a provider key the
+mission is matched against catalog names and categories by whole words, and simple
+singular/plural forms are folded (so "laptop" and "laptops" both match a laptop).
+It refuses rather than substituting when nothing matches, which is the important half,
+but unusual phrasing can still return no match.
 
 **`eval/` is a simulation.** A seeded run of the policy gateway over
 synthetic missions. It is useful for regression, it is not a live-model

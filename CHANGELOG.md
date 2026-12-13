@@ -3,8 +3,8 @@
 All notable changes to SELLABLE are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). The version number is the one the
-MCP server reports to clients (`mcp_server/server.py`) and the one published
-on PyPI as `sellable-mcp`.
+MCP server reports to clients (`mcp_server/server.py`) and the one intended for
+PyPI as `sellable-mcp`. Install from GitHub until the first PyPI release.
 
 ## [Unreleased]
 
@@ -17,7 +17,7 @@ on PyPI as `sellable-mcp`.
 - `sellable-mcp audit log [--limit N] [--mission ID]`: readable audit events (#19).
 - `sellable-mcp config --client claude|cursor|vscode|windsurf` (#20).
 - `sellable-mcp catalog search/get` (#17) and `sellable-mcp mission inspect` (#18).
-- MCP setup snippets for Zed, Cline and Continue (#10, untested).
+- MCP setup snippets for Zed, Cline and Continue (#10).
 
 ### Changed
 - Keyword planner matches simple plurals ("laptops" finds a laptop) (#7).
@@ -29,12 +29,12 @@ on PyPI as `sellable-mcp`.
 
 ## [2.0.0] - 2026-11-03
 
-First release published to PyPI. The code is the MCP server line that the
+First packaged release (install from GitHub until the first PyPI release). The code is the MCP server line that the
 `v1.0.0` GitHub release (2026-10-26) shipped from source; this release adds
 packaging and maintenance tooling around it.
 
 ### Added
-- `pip install sellable-mcp` / `uvx sellable-mcp`: published package with
+- Packaging for `sellable-mcp` (`pip install` / `uvx` once published to PyPI) with
   project metadata, classifiers and links.
 - Release workflow: a version tag builds the package, checks that the tag,
   `pyproject.toml`, the server and this changelog agree, installs the wheel in
