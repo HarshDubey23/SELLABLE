@@ -1,4 +1,4 @@
-"""R1-R10 pure rule functions. Violation | None. stdlib only."""
+"""R1-R12 pure rule functions. Violation | None. stdlib only."""
 
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -169,4 +169,137 @@ def rule_r6_rate_limit(mission_id: str, state: dict[str, Any], now_ts: int,
 def rule_r7_allowlist(merchant_id: str, allowlist: frozenset[str]) -> Violation | None:
     if merchant_id not in allowlist:
         return Violation("R7_ALLOWLIST", f"merchant '{merchant_id}' not allowlisted")
+    return None
+
+
+def _instruments_from_mandate(mandate_data: dict[str, Any]) -> tuple[str, ...]:
+    instr = mandate_data.get("instruments", [])
+    if isinstance(instr, list):
+        return tuple(str(s) for s in instr)
+    return ()
+
+
+def _mandate_field(mandate_data: dict[str, Any], key: str, default: int = 0) -> int:
+    val = mandate_data.get(key, default)
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _mandate_field_float(mandate_data: dict[str, Any], key: str, default: float = 1.0) -> float:
+    val = mandate_data.get(key, default)
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def rule_instrument_filter(proposal: Proposal, catalog: Catalog, mandate: dict[str, Any] | None,
+                           mission: Mission | None = None) -> Violation | None:
+    """Instrument not in `instruments` → refused."""
+    if mandate is None:
+        return None
+    allowed = _instruments_from_mandate(mandate)
+    if not allowed:
+        return None
+    for item in proposal.items:
+        if item.sku not in allowed:
+            return Violation(
+                "R_INSTRUMENT",
+                f"{item.sku} is not in the allowed instruments {allowed}",
+                hint=f"only trade instruments in {allowed}",
+            )
+    return None
+
+
+def rule_order_value(computed_total: int, mandated_max: int, proposal: Proposal,
+                     mandate: dict[str, Any] | None) -> Violation | None:
+    """Order value computed from upstream's own quote × quantity.
+    A price or amount the model passes is ignored."""
+    if mandate is None:
+        return None
+    max_val = _mandate_field(mandate, "max_order_inr")
+    if max_val <= 0:
+        return None
+    if computed_total > max_val:
+        return Violation(
+            "R_ORDER_VALUE",
+            f"order total {computed_total} paise exceeds max_order_inr {max_val}",
+            attempted_value=computed_total, limit_value=max_val,
+            hint="order value comes from catalog quote, not model-supplied price",
+        )
+    return None
+
+
+def rule_position_limit(current_position: int, mandated_max: int) -> Violation | None:
+    """Position limit: total position value must not exceed max_position_inr."""
+    if mandated_max <= 0:
+        return None
+    if current_position > mandated_max:
+        return Violation(
+            "R_POSITION_LIMIT",
+            f"position value {current_position} paise exceeds max_position_inr {mandated_max}",
+            attempted_value=current_position, limit_value=mandated_max,
+            hint="reduce position size within the limit",
+        )
+    return None
+
+
+def rule_leverage_limit(leverage: float, mandated_max: float) -> Violation | None:
+    """Leverage limit: leverage must not exceed max_leverage."""
+    if leverage > mandated_max:
+        return Violation(
+            "R_LEVERAGE_LIMIT",
+            f"leverage {leverage} exceeds max_leverage {mandated_max}",
+            attempted_value=leverage, limit_value=mandated_max,
+            hint=f"reduce leverage to not exceed {mandated_max}",
+        )
+    return None
+
+
+def rule_order_count(count: int, mandated_max: int, mission_id: str,
+                     state: dict[str, Any] | None = None, now_ts: int | None = None) -> Violation | None:
+    """Order-count limit: max orders per day."""
+    if mandated_max <= 0:
+        return None
+    if state is None:
+        return None
+    recent = [t for t in state.get("proposal_ts", {}).get(mission_id, [])
+              if now_ts is None or now_ts - t < 86400]
+    if len(recent) >= mandated_max:
+        return Violation(
+            "R_ORDER_COUNT",
+            f"{len(recent)} orders today (max {mandated_max}) for mission {mission_id}",
+            attempted_value=len(recent), limit_value=mandated_max,
+            hint=f"wait until tomorrow or get a new mandate",
+        )
+    return None
+
+
+def rule_daily_loss(losses_today: int, mandated_max: int, mission_id: str,
+                    state: dict[str, Any] | None = None, now_ts: int | None = None) -> Violation | None:
+    """Daily loss limit is a kill switch: once losses from fills reach it,
+    every order tool is refused until the next day or a newly signed mandate.
+    It must survive a restart."""
+    if mandated_max <= 0:
+        return None
+    if state is None:
+        return None
+    recent_losses = state.get("_daily_loss_paise", 0)
+    if recent_losses >= mandated_max:
+        return Violation(
+            "R_DAILY_LOSS",
+            f"daily losses {recent_losses} paise >= max_daily_loss_inr {mandated_max} for mission {mission_id}",
+            attempted_value=recent_losses, limit_value=mandated_max,
+            hint="daily loss limit reached; no orders until next day or new mandate",
+        )
+    total_after = recent_losses + losses_today
+    if total_after > mandated_max:
+        return Violation(
+            "R_DAILY_LOSS",
+            f"order would cause daily losses {total_after} paise to exceed max {mandated_max}",
+            attempted_value=losses_today, limit_value=mandated_max,
+            hint="daily loss limit would be exceeded",
+        )
     return None
