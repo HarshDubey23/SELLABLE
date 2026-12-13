@@ -1,14 +1,29 @@
 # SELLABLE
 
-**Test whether an AI shopping agent can overspend before you connect it to checkout.**
+**Catch shopping agent mistakes before checkout. Turn a bad basket into a test that runs on every pull request.**
 
-[Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+[Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Watch the demo](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
+[![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
 [![Merchant integration](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[![Predict three checkout decisions in the SELLABLE challenge](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#proof)
+[![Check a shopping cart with SELLABLE](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#cart)
+
+## Try it with your own data
+
+Open [Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [sample CSV](examples/shop.csv) or your own inventory, and paste [agent output](examples/agent-cart.json). Adjust quantities, check the receipt and download the expected result. The browser preview keeps the file in the tab.
+
+From a checkout with Python 3.10+, compare the saved basket against the next agent run. No model key or package install needed.
+
+```sh
+python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json
+```
+
+[![Cart Lab with an over-budget basket and a suggested smaller quantity](docs/assets/cart-lab.jpg)](docs/cart-lab.md)
+
+[Use the GitHub Action](docs/cart-lab.md#run-on-pull-requests) to flag changes to SKUs, quantities, policy results or totals. Keep private store files out of public repos. The replay CLI requires the linked source revision or a current checkout.
 
 The agent chooses SKUs and quantities. The server looks up prices, checks the signed budget and product rules, and binds a single-use approval to that basket. The [private merchant workspace](docs/merchant.md) also requires a human decision.
 
@@ -16,7 +31,7 @@ The agent chooses SKUs and quantities. The server looks up prices, checks the si
 
 Browse tools on [Glama](https://glama.ai/mcp/servers/HarshDubey23/SELLABLE) or inspect the [official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.HarshDubey23%2Fsellable/versions/latest).
 
-## 60-second start
+## Play the checkout challenge
 
 Open the [checkout challenge](https://sellable-mcp.vercel.app/#proof). Predict three decisions, expand **Server evidence** and copy your score to challenge a friend. Or get the raw result without an account, API key or model:
 

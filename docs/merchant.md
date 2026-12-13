@@ -1,5 +1,7 @@
 # Private merchant workspace
 
+For a quick single-cart check without a service or tokens, [open Cart Lab](https://sellable-mcp.vercel.app/#cart). The [replay guide](cart-lab.md) explains how to turn a browser result into a regression test.
+
 Test a purchasing assistant with a snapshot from your store. A proposal that passes policy is **pending** until an operator reviews the exact basket. The agent then calls `place_order`. The resulting order exists only in local SQLite. The provider is simulated even when the result says `PAID`.
 
 Use this for evaluation with one trusted operator and one agent, on one host. There is no merchant checkout, payment capture, stock write-back or continuous inventory sync. Never expose this service on a public interface. Keep signing keys, provider credentials, database files and reviewer access out of the agent's account. An agent with shell access to the operator's machine could bypass that separation.

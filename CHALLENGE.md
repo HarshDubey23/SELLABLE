@@ -4,6 +4,10 @@ SELLABLE says an AI agent connected to it cannot spend more than the person allo
 
 [Watch the 21-second walkthrough](https://github.com/HarshDubey23/SELLABLE/releases/download/v2.2.0/sellable-challenge.mp4) · [Try five books](https://sellable-mcp.vercel.app/?books=5#proof) · [Try six books](https://sellable-mcp.vercel.app/?books=6#proof)
 
+## Try the developer track
+
+[Open Cart Lab](https://sellable-mcp.vercel.app/#cart), fix the overspend, then lower the notebook count to two and increase the ink quantity to two. Which rule catches it now? Save the basket and [check it in CI](docs/cart-lab.md). Share a synthetic case with the rule you expected and the rule you got in [the discussion](https://github.com/HarshDubey23/SELLABLE/discussions/71).
+
 ## Start in 2 minutes
 
 [Run the baseline](https://sellable-mcp.vercel.app/#proof) first. The signed mission allows one book, rejects an over-budget basket and prevents reusing the approval. Predict each decision, then expand **Server evidence** to inspect the JSON. Choose **Copy score** to let someone else run an independent check.

@@ -122,7 +122,11 @@
     }else if(total>limit){
       rule='R1_BUDGET';reason='Reduce the basket by at least '+price(total-limit)+' to meet your limit.';
       const p=lines.find(p=>cart.get(p.sku)>Math.ceil((total-limit)/p.price_paise));
-      if(p){
+      if(short && total-(cart.get(short.sku)-short.stock)*short.price_paise<=limit){
+        reason+=' '+short.sku+' also exceeds available stock.';
+        label=short.stock?'Change '+short.sku+' to '+short.stock+' →':'Remove '+short.sku+' →';
+        fix=()=>short.stock?cart.set(short.sku,short.stock):cart.delete(short.sku);
+      }else if(p){
         const qty=cart.get(p.sku)-Math.ceil((total-limit)/p.price_paise);
         label='Change '+p.sku+' to '+qty+' →';fix=()=>cart.set(p.sku,qty);
       }
