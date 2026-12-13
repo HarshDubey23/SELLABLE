@@ -24,6 +24,9 @@ on PyPI as `sellable-mcp`.
 - CI lints `mcp_server/` and `examples/` with ruff (#12).
 
 ### Fixed
+- MCP `catalog search` folds simple plurals ("novels" finds a novel) and matches
+  category names case-insensitively; an unknown category now lists the valid
+  ones (#36).
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).
 - `sellable-mcp mission new` refuses unknown categories, a budget that is not a

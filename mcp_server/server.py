@@ -186,18 +186,41 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 
 # ---- tools --------------------------------------------------------------------------------------
 
+def _singular(word: str) -> str:
+    """Fold simple English plurals so "laptops" meets "laptop".
+
+    The same rules as the buyer's planner, kept local because the MCP server
+    is standard library only. Applied to the query only; catalog text is
+    matched as written. Words ending -ss/-us/-is ("glass", "bus") stay put.
+    """
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
+        return word[:-1]
+    return word
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8) -> dict[str, Any]:
+    categories = sorted({p["category"] for p in CATALOG.values()})
+    cat = (category or "").strip().lower()
+    if cat and cat not in categories:
+        return {"count": 0, "results": [], "valid_categories": categories,
+                "hint": f"unknown category {category!r}; valid categories: "
+                        f"{', '.join(categories)}"}
     q = (query or "").strip().lower()
+    words = [_singular(w) for w in q.split()]
     hits = []
     for sku, p in CATALOG.items():
-        if category and p["category"] != category:
+        if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
         text = f"{sku} {p['name']} {p['category']} {p.get('description', '')} " \
                f"{json.dumps(p.get('attributes', {}))}".lower()
-        if q and not all(w in text for w in q.split()):
+        if words and not all(w in text for w in words):
             continue
         hits.append((sku, p))
     hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"]))

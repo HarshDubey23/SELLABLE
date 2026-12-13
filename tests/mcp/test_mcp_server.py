@@ -69,6 +69,41 @@ def test_search_returns_real_skus(setup):
     assert c.tool("get_product", sku=res[0]["sku"])["sku"] == res[0]["sku"]
 
 
+@pytest.mark.parametrize("singular,plural", [
+    ("novel", "novels"),
+    ("laptop", "laptops"),
+    ("notebook", "notebooks"),
+    ("cricket bat", "cricket bats"),
+])
+def test_plural_query_matches_singular(setup, singular, plural):
+    c, _, _ = setup
+    one = [r["sku"] for r in c.tool("search_catalog", query=singular, max_results=25)["results"]]
+    many = [r["sku"] for r in c.tool("search_catalog", query=plural, max_results=25)["results"]]
+    assert one and one == many
+
+
+def test_glass_and_glasses_are_not_over_stemmed(setup):
+    c, _, _ = setup
+    glass = [r["sku"] for r in c.tool("search_catalog", query="glass", max_results=25)["results"]]
+    glasses = [r["sku"] for r in c.tool("search_catalog", query="glasses",
+                                       max_results=25)["results"]]
+    assert glass and glass == glasses
+
+
+def test_category_is_case_insensitive(setup):
+    c, _, _ = setup
+    lower = c.tool("search_catalog", category="books")["count"]
+    upper = c.tool("search_catalog", category="Books")["count"]
+    assert lower == upper == 38
+
+
+def test_unknown_category_lists_valid_ones(setup):
+    c, _, _ = setup
+    r = c.tool("search_catalog", category="book")
+    assert r["count"] == 0 and r["results"] == []
+    assert "books" in r["hint"] and "books" in r["valid_categories"]
+
+
 def test_happy_path_and_single_use(setup):
     c, mid, _ = setup
     sku = cheapest(c, "books")
