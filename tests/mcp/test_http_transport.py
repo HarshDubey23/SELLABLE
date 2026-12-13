@@ -102,6 +102,10 @@ def test_sessions_are_isolated(sandbox):
     a, b = _init(sandbox), _init(sandbox)
     status, _, proof = sandbox.post({}, path="/proof")
     assert status == 200 and proof["passed"] and proof["orders"] == 1
+    assert proof["basket"]["decision"] == "REJECT"
+    _, _, smaller = sandbox.post({}, path="/proof", headers={"X-Book-Count": "5"})
+    assert smaller["passed"] and smaller["basket"]["decision"] == "APPROVE"
+    assert sandbox.post({}, path="/proof", headers={"X-Book-Count": "0"})[0] == 400
     assert sandbox.tool(a, "list_orders")["orders"] == []
     ma = sandbox.tool(a, "list_missions")["missions"][0]
     book = sandbox.tool(a, "search_catalog", category="books", max_results=1)["results"][0]

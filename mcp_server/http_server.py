@@ -91,7 +91,7 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "sellable-mcp/2.1"
+    server_version = "sellable-mcp/2.2"
     sandbox = False
     token = ""
     origins: tuple[str, ...] = ()
@@ -175,8 +175,11 @@ class Handler(BaseHTTPRequestHandler):
             if self._allowed_origin() is None or _limited(self._ip()):
                 return self._send(429, json.dumps({"error": "try again later"}))
             from mcp_server.proof import check
+            qty = self.headers.get("X-Book-Count", "6")
+            if qty not in {"1", "2", "3", "4", "5", "6"}:
+                return self._send(400, json.dumps({"error": "Expected 1–6 books"}))
             with _lock:
-                result = check()
+                result = check(int(qty))
             return self._send(200, json.dumps(result))
         if url.path != "/mcp":
             return self._send(404, json.dumps({"error": "not found"}))

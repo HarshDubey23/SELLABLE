@@ -1,6 +1,15 @@
+<!-- mcp-name: io.github.HarshDubey23/sellable -->
+
 # SELLABLE MCP server
 
-For human review, persistent SQLite storage, read-only Shopify development or WooCommerce imports and SDK examples, see the [private merchant workspace](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md). Install the GitHub checkout for these features.
+Run a signed shopping mission locally. From version 2.2.0 the package includes the private merchant dashboard, SQLite storage, Python client, optional framework adapters and read-only inventory imports. See the [merchant setup](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md).
+
+```sh
+python -m pip install --upgrade sellable-mcp
+python -m mcp_server.proof
+```
+
+The proof runs offline with a temporary signing key. Look for one simulated order, a refused replay and a verified audit. No model, card or merchant credentials are needed.
 
 **Let an AI agent shop within a signed budget.**
 

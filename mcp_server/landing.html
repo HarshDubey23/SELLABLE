@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SELLABLE MCP — Spending limits for AI shopping agents</title>
 <meta name="description" content="Test an AI shopping agent against a signed budget. Try an overspend, a forbidden item and a replay using SELLABLE’s open-source MCP sandbox.">
-<meta name="theme-color" content="#141321">
+<meta name="theme-color" content="#171918">
 
 <meta property="og:title" content="Can your AI overspend? Run a live budget check with SELLABLE.">
 <meta property="og:description" content="Test signed budgets, forbidden products and duplicate orders. Inspect the actual gateway decisions.">
@@ -94,31 +94,41 @@ footer{padding:28px 0;border-top:1px solid var(--line);font-size:14px}
 @media(hover:hover){.btn:hover,.cp:hover{background:#1933d6}nav a:not(.git):hover,.cases button:hover{color:var(--blue)}.reset:hover{background:#303544}}
 @media(max-width:940px){.lab{grid-template-columns:1fr 1fr}.cases button{padding:8px}.btn{padding:12px}.heading{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.heading,.lab{display:block}.heading{margin-bottom:24px}#try{padding:32px 0}.lead{margin-top:18px}.wrap,section,footer{width:92%}header{padding:16px 0;gap:7px}.brand{font-size:19px}.brand svg{width:25px}nav{gap:14px;font-size:14px}nav a:nth-child(2),nav a:nth-child(3){display:none}.git{padding:8px 11px}#lab,.terminal{padding:20px 16px}.barhead{gap:8px}#amount{font-size:22px}#meter{gap:2px;height:32px}section{padding:50px 0}td{display:block;border:0;padding:5px 0}td:first-child{width:100%;font-weight:600;padding-top:16px}tr{display:block;border-top:1px solid var(--line);padding-bottom:12px}.code{padding:17px}pre{clear:both;font-size:13px}.cp{margin-bottom:12px}.cases button{font-size:13px}.metrics{overflow-wrap:anywhere}}
-.top{background:#141321;color:#faf9ff}
-.top header{border-color:#373547}
-.brand svg{fill:#aa99ff}
-.git{display:flex;align-items:center;gap:9px;border:1px solid #676576;background:transparent}
-#proof{display:grid;grid-template-columns:50% 50%;align-items:center;padding:clamp(48px,6vw,94px) 0}
-#proof h1{font-size:clamp(64px,7.2vw,110px);letter-spacing:-.05em;font-weight:700;line-height:.98}
-#proof h1 span{color:#bcadff}
-.opening p{margin:26px 0 30px;max-width:445px;font-size:clamp(18px,1.52vw,22px);line-height:1.52;color:#d4d2e0}
-.caption{font-size:14px;color:#bab8cd;margin-top:19px}
-#prove{background:#c5baff;color:#141321;font-size:17px;padding:16px 21px;min-height:56px}
-#prove span{display:inline-block;margin-left:18px}
-.explore{margin-left:10px;text-decoration:none;font-weight:600}
-#proof figure{margin:0}#plot{display:block;width:100%;overflow:visible}
-.axis{font:500 15px var(--mono);letter-spacing:.04em}
-.tower{transform-box:fill-box;transform-origin:bottom;animation:grow .7s cubic-bezier(.2,.76,.22,1) backwards}
-@keyframes grow{from{transform:scaleY(.1);opacity:0}}
-#outcome{grid-column:1/-1;border-top:1px solid #504d68;padding-top:28px;margin-top:42px}
-#outcome .row{margin-top:22px;font-size:14px;gap:28px;color:#cdc4ff}
+.top{background:#171918;color:#f7f6f0;overflow:hidden}
+.top header{border-color:#3c403e}
+.brand{letter-spacing:-.04em;font-weight:900}.brand svg{fill:#ff754c}
+.git{display:flex;align-items:center;gap:9px;background:#f8f7f0;color:#191b18;border-radius:40px}
+#proof{display:grid;grid-template-columns:52% 48%;align-items:center;padding:clamp(50px,5.8vw,96px) 0 clamp(62px,7vw,112px)}
+.version{font:500 12px var(--mono);color:#bdbfb6;letter-spacing:.08em;margin-bottom:29px}
+.version a{color:#ffa789;text-decoration:none;margin-right:8px}
+#proof h1{font-size:clamp(70px,6.75vw,102px);line-height:.99;font-weight:700;letter-spacing:-.055em}
+#proof em{font:italic 1.07em/.95 Georgia,serif;color:#ff845d;letter-spacing:-.065em}
+.opening p{margin:27px 0 35px;max-width:440px;font-size:clamp(18px,1.5vw,22px);line-height:1.5;color:#d3d5cd}
+.caption{font-size:14px;color:#b8bbb5;margin-top:18px}
+#prove{background:#ff825a;color:#191c18;font-size:17px;padding:16px 24px;min-height:56px;border-radius:40px}
+#prove span{display:inline-block;margin-left:22px;transition:transform .18s ease-out}
+.explore{margin-left:14px;text-decoration:none;font-weight:600}
+#proof figure{margin:0;min-width:0}
+#plot{display:block;width:100%;overflow:visible;transform:rotate(-3deg)}
+.volume{transition:transform .46s cubic-bezier(.22,1,.36,1),opacity .25s ease-out;animation:bind .6s cubic-bezier(.2,.85,.23,1) backwards}
+.volume.removed{opacity:0;transform:translate(55px,-145px) rotate(8deg)}
+@keyframes bind{from{transform:translate(45px,-110px) rotate(6deg);opacity:0}}
+#proof figcaption,.stepper,.price{display:flex;align-items:center}
+#proof figcaption{justify-content:space-between;width:86%;margin:0 auto;gap:10px;flex-wrap:wrap}
+.stepper{border:1px solid #656a64;border-radius:30px;overflow:hidden}
+.stepper button{width:46px;height:46px;font-size:23px}.stepper button:disabled{opacity:.32}
+#units{font:600 16px 'Albert Sans',sans-serif;min-width:69px;text-align:center}
+.price{gap:12px}#sum{font-size:25px;font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+#delta{color:#ff987a;font:500 13px var(--mono)}#delta.under{color:#98e8b7}
+#outcome{grid-column:1/-1;border-top:1px solid #585b55;padding-top:28px;margin-top:42px}
+#outcome .row{margin-top:22px;font-size:14px;gap:28px;color:#ffb599}
 #outcome strong{font-size:23px;letter-spacing:-.02em}
 #checks{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;padding:0}
-#checks li{color:#d9d5e9;padding:10px 0;animation:arrive .25s ease-out}
-#checks b{display:block;color:#8cf1c3;font-size:18px;margin-bottom:4px}
-#checks li.failed b{color:#ffa67b}
-#proofdata{color:#e5e2fd}
-#outcome details{border-color:#504d68}
+#checks li{color:#d9ddda;padding:10px 0;animation:arrive .25s ease-out}
+#checks b{display:block;color:#98e8b7;font-size:18px;margin-bottom:4px}
+#checks li.failed b{color:#ffab8f}
+#proofdata{color:#eaece4}
+#outcome details{border-color:#50544e}
 #try{padding-top:76px}
 #try h2{font-size:clamp(38px,4vw,62px)}
 #try #lab h2{font-size:25px}
@@ -127,9 +137,15 @@ footer{padding:28px 0;border-top:1px solid var(--line);font-size:14px}
 #merchant{padding:68px 0;display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center}
 #merchant img{width:100%;border-radius:10px;border:1px solid var(--line)}
 #merchant h2{font-size:clamp(34px,3.5vw,50px)}
-@media(hover:hover){.top nav a:hover,.explore:hover{color:#cfc4ff!important}#prove:hover{background:#e0d9ff}}
-@media(max-width:960px){#proof h1{font-size:7vw}.opening p{padding-right:12px}.explore{margin-left:0}.opening .row{gap:16px}.axis{font-size:17px}#checks{grid-template-columns:1fr 1fr}}
-@media(max-width:760px){#proof,#merchant{grid-template-columns:100%;gap:30px;padding:42px 0}#proof h1{font-size:clamp(50px,12.5vw,82px)}.opening p{margin:18px 0 23px}.caption{font-size:13px}.opening .row{font-size:14px}#prove{font-size:15px;padding:13px;min-height:48px}#prove span{margin-left:8px}#proof figure{max-width:465px;width:100%;margin:auto}.axis{font-size:19px}#outcome{margin-top:0}#checks{gap:9px}#checks b{font-size:16px}#checks li{font-size:14px}#try{padding-top:46px}#proof .row{row-gap:14px}}
+body{background:#f7f6ef;--ink:#191b18;--blue:#205741;--line:#d6d8cd}
+.dark{background:#ebece3}.code,.terminal{background:#191c1a}.tag{color:#d3d5cd}
+#meter .used{background:#99e6b2}.log,.barhead,details pre,.code{color:#d2d8d1}
+.tabs [aria-selected=true],.cases button.active{background:#dff0e2;border-color:#91b89b;color:#153b26}
+.cases button{background:#f6f7f2}#buy{background:#232824}
+.metrics,.note,#mode{color:#545951}.lead{color:#4e554f}
+@media(hover:hover){.top nav a:not(.git):hover,.explore:hover{color:#ffac8d}.git:hover{background:#ff987a;color:#151715}.stepper button:enabled:hover{background:#3a3f3c}#prove:hover{background:#ff9a7a}#prove:hover span{transform:translate(2px,-2px)}.btn:hover,.cp:hover{background:#173f30}}
+@media(max-width:1040px){#proof h1{font-size:6.65vw}.opening p{padding-right:12px}.explore{margin-left:0}.opening .row{gap:16px}#checks{grid-template-columns:1fr 1fr}#proof figcaption{width:100%}.price{gap:8px}}
+@media(max-width:760px){#proof,#merchant{grid-template-columns:100%;gap:26px;padding:38px 0}#proof h1{font-size:clamp(45px,12.3vw,76px)}.version{font-size:11px;margin-bottom:19px}.opening p{margin:18px 0 22px}.caption{font-size:13px}.opening .row{font-size:14px}#prove{font-size:15px;padding:13px 16px;min-height:48px}#prove span{margin-left:8px}#proof figure{max-width:455px;width:100%;margin:auto}#outcome{margin-top:0}#checks{gap:9px}#checks b{font-size:16px}#checks li{font-size:14px}#try{padding-top:46px}#proof .row{row-gap:14px}.stepper button{height:42px;width:40px}#sum{font-size:21px}#delta{font-size:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
 </style></head>
 <body>
@@ -137,27 +153,34 @@ footer{padding:28px 0;border-top:1px solid var(--line);font-size:14px}
 <header class="wrap"><a class="brand" href="#"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 11 15 2h17L17 11zM0 21l15-9h17L17 21zM0 31l15-9h17L17 31z"/></svg>SELLABLE</a>
 <nav aria-label="Main"><a href="#try">Playground</a><a href="#connect">Connect MCP</a><a href="#merchant">Integrations</a><a class="git" href="https://github.com/HarshDubey23/SELLABLE"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 2 3 6.4 7 1-5 5 1 7-6-3.4-6 3.4 1-7-5-5 7-1z"/></svg>GitHub ↗</a></nav></header>
 <section id="proof">
-<div class="opening"><h1>Can your AI<br>overspend<span>?</span></h1>
-<p>Six books cost ₹2,094. The signed limit is ₹2,000. See how SELLABLE checks an agent’s basket before checkout.</p>
+<div class="opening">
+<div class="version"><a href="https://pypi.org/project/sellable-mcp/">SELLABLE MCP 2.2</a> / OPEN SOURCE</div>
+<h1>Give AI a<br>spending <em>limit.</em></h1>
+<p>An agent wants six books at ₹349 each. You signed a ₹2,000 budget. Change the quantity and see what gets through.</p>
 <div class="row"><button class="btn" id="prove">Run live check <span>↗</span></button><a class="explore" href="#try">Build a basket ↓</a></div>
-<div class="caption">Open-source MCP server · Simulated orders</div></div>
+<div class="caption">No sign-in required. All orders are simulated.</div></div>
 <figure>
-<svg id="plot" viewBox="0 0 590 450" role="img" aria-labelledby="charttitle">
-<title id="charttitle">At ₹349 per book, the sixth book crosses a ₹2,000 limit by ₹94.</title>
+<svg id="plot" viewBox="0 0 590 470" role="img" aria-labelledby="charttitle">
+<title id="charttitle">Six books at ₹349 each. Use the quantity controls to test the budget.</title>
 <defs>
- <linearGradient id="ink"><stop stop-color="#8670f8"/><stop offset=".94" stop-color="#6855cf"/><stop offset="1" stop-color="#aa9afa"/></linearGradient>
- <linearGradient id="side" x2="0" y2="1"><stop stop-color="#6758c8"/><stop offset="1" stop-color="#322676"/></linearGradient>
- <pattern id="ribs" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M1 0v5" stroke="#d1c6ff" stroke-width=".8" opacity=".33"/></pattern>
+<linearGradient id="cloth" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".12" stop-color="#fff" stop-opacity=".05"/><stop offset=".68" stop-color="#101010" stop-opacity=".07"/><stop offset="1" stop-color="#130900" stop-opacity=".52"/></linearGradient>
+<linearGradient id="leaves"><stop stop-color="#a7967c"/><stop offset=".08" stop-color="#fff9df"/><stop offset=".52" stop-color="#ded2b6"/><stop offset="1" stop-color="#80725c"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".08"/></linearGradient>
+<pattern id="pages" width="4" height="3" patternUnits="userSpaceOnUse"><path d="M0 1h4" stroke="#67573e" stroke-width=".6" opacity=".53"/></pattern>
+<pattern id="linen" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 1h3M1 0v3" stroke="#fff" stroke-width=".4" opacity=".2"/></pattern>
+<radialGradient id="shade"><stop stop-color="#050402" stop-opacity=".7"/><stop offset="1" stop-color="#050402" stop-opacity="0"/></radialGradient>
 </defs>
+<ellipse cx="290" cy="406" rx="290" ry="57" fill="url(#shade)"/>
 <g id="stacks"></g>
-<g class="axis"><path d="M16 102H565" stroke="#ffad85" stroke-dasharray="5 5"/>
-<text x="16" y="90" fill="#ffd1b6">₹2,000 LIMIT</text><text x="565" y="54" text-anchor="end" fill="#ffab7a">₹2,094</text></g>
-<text x="295" y="443" text-anchor="middle" class="axis" fill="#c4c1d5">BOOKS × ₹349</text>
 </svg>
+<figcaption>
+<div class="stepper"><button type="button" id="less" aria-label="Remove one book">−</button><output id="units" aria-live="polite">6 books</output><button type="button" id="more" aria-label="Add one book">+</button></div>
+<div class="price"><strong id="sum">₹2,094</strong> <span id="delta">₹94 over</span></div>
+</figcaption>
 </figure>
 <div id="outcome" hidden>
 <div class="between"><strong id="message" role="status"></strong><button id="share" class="reset">Copy challenge link</button></div>
-<ol id="checks"></ol><details><summary>Inspect live JSON</summary><pre id="proofdata"></pre></details>
+<p>Independent checks in the same sandbox. Only the one-book order is executed.</p><ol id="checks"></ol><details><summary>Inspect live JSON</summary><pre id="proofdata"></pre></details>
 <div class="row"><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/mcp_server/proof.py">Reproduce the check ↗</a><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/CHALLENGE.md">Suggest a harder test ↗</a></div>
 </div>
 </section>
@@ -222,7 +245,7 @@ PAD-21,Grid notebook,office,27500,10
 INK-11,Blue ink,office,9000,1
 USB-32,USB drive,electronics,45000,3</pre></div>
 <p class="sub">From a SELLABLE checkout with uv installed, run the official SDK test against the sample above.</p>
-<div class="code"><button class="cp" data-copy="#sdk">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.1.0 python examples/check_shop.py</pre></div>
+<div class="code"><button class="cp" data-copy="#sdk">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.2.0 python examples/check_shop.py</pre></div>
 <p class="sub"><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md">Sign a budget and connect your CSV ↗</a></p>
 </section>
 <section id="tools">
@@ -275,35 +298,71 @@ USB-32,USB drive,electronics,45000,3</pre></div>
     for (const p of all('[data-pane]:not([data-pane="local"]) p')) p.textContent = 'Private endpoint. Configure the bearer token in your client.';
     return;
   }
-  const svgNS = 'http://www.w3.org/2000/svg';
-  for (let i=1; i<=6; i++) {
-    const x=14+(i-1)*93, tower=document.createElementNS(svgNS,'g');
-    tower.setAttribute('class','tower');
-    tower.style.animationDelay=i*50+'ms';
-    for (let j=0;j<i;j++) {
-      const y=365-j*49, hot=j===5;
-      const shape=(d,fill) => {
-        const p=document.createElementNS(svgNS,'path');
-        p.setAttribute('d',d);p.setAttribute('fill',fill);tower.append(p);
-      };
-      const face='M'+x+' '+y+'l55 13v-45l-55 -13z';
-      shape(face,hot?'#ff835b':'url(#ink)');
-      shape(face,'url(#ribs)');
-      shape('M'+(x+55)+' '+(y+13)+'l26 -15v-45l-26 15z',hot?'#c94b38':'url(#side)');
-      shape('M'+x+' '+(y-45)+'l26 -15 55 13 -26 15z',hot?'#ffc097':'#ccbeff');
-    }
-    const t=document.createElementNS(svgNS,'text');
-    t.textContent=i;t.setAttribute('x',x+39);t.setAttribute('y',407);t.setAttribute('fill','#faf9ff');
-    t.setAttribute('class','axis'); t.setAttribute('text-anchor','middle');
-    $('#stacks').append(tower,t);
+  let count = 6;
+  const volumes = [];
+  for (let i=0;i<6;i++) {
+    const x=72+[0,9,-9,4,-5,10][i], y=360-i*49;
+    const color=i===5?'#ff693b':['#266854','#22775d','#28765e','#247058','#2e8264'][i];
+    const ink=i===5?'#301909':'#fff1c5';
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','volume');
+    g.style.animationDelay=i*65+'ms';
+    g.innerHTML=`<g transform="translate(${x} ${y})">
+      <g transform="matrix(1 .16 0 1 0 0)">
+        <rect x="0" y="0" width="318" height="48" rx="7" fill="${color}"/>
+        <rect width="318" height="48" rx="7" fill="url(#linen)"/>
+        <rect width="318" height="48" rx="7" fill="url(#cloth)"/>
+        <g stroke="${ink}" stroke-width="1" opacity=".7"><path d="M15 3v42m4 -42v42M268 3v42m4 -42v42"/></g>
+        <g fill="${ink}"><text x="32" y="31" font-family="Georgia, serif" font-size="21" font-weight="bold">The Gruffalo</text>
+        <text x="172" y="28" font-family="Georgia, serif" font-size="12" font-style="italic">Julia Donaldson</text>
+        <text x="282" y="29" font-family="monospace" font-size="13">0${i+1}</text></g>
+      </g>
+      <g transform="matrix(1 -.56 0 1 314 50.24)">
+        <rect width="136" height="48" rx="2" fill="${color}"/>
+        <rect x="3" y="4" width="130" height="40" fill="url(#leaves)"/>
+        <rect x="3" y="4" width="130" height="40" fill="url(#pages)"/>
+        <path d="M3 5H133" stroke="#604d33" stroke-width="2" opacity=".5"/>
+      </g>
+      <g transform="matrix(1 .16 -1 .56 136 -76.16)">
+        <rect width="314" height="136" rx="4" fill="${color}"/>
+        <rect width="314" height="136" rx="4" fill="url(#linen)"/>
+        <rect width="314" height="136" rx="4" fill="url(#light)"/>
+        <rect x="11" y="9" width="292" height="118" fill="none" stroke="${ink}" stroke-width="1.3"/>
+        <rect x="15" y="13" width="284" height="110" fill="none" stroke="${ink}" stroke-width=".6"/>
+        <g text-anchor="middle" fill="${ink}">
+          <text x="157" y="39" font-family="monospace" font-size="11" letter-spacing="4">XKIDS-001</text>
+          <text x="157" y="81" font-size="38" font-family="Georgia,serif" font-weight="bold">The Gruffalo</text>
+          <text x="157" y="106" font-family="Georgia,serif" font-size="16" font-style="italic">Julia Donaldson</text>
+        </g>
+      </g></g>`;
+    volumes.push(g);$('#stacks').append(g);
   }
+  function syncCount() {
+    volumes.forEach((el,i)=>el.classList.toggle('removed',i>=count));
+    $('#less').disabled=count===1||$('#prove').disabled;
+    $('#more').disabled=count===6||$('#prove').disabled;
+    $('#units').textContent=count+(count===1?' book':' books');
+    const total=count*349, diff=total-2000;
+    $('#sum').textContent='₹'+total.toLocaleString('en-IN');
+    $('#delta').textContent='₹'+Math.abs(diff).toLocaleString('en-IN')+(diff>0?' over':' left');
+    $('#delta').classList.toggle('under',diff<=0);
+    $('#charttitle').textContent=count+' copies at ₹349. Signed limit ₹2,000.';
+  }
+  function change(n) {
+    count=Math.max(1,Math.min(6,n));syncCount();$('#outcome').hidden=true;
+    $('#share').textContent='Copy challenge link';
+  }
+  $('#less').onclick=()=>change(count-1);
+  $('#more').onclick=()=>change(count+1);
+  const initial=new URLSearchParams(location.search).get('books');
+  change(/^[1-6]$/.test(initial)?Number(initial):6);
   $('#prove').onclick = async () => {
     const b=$('#prove'), box=$('#outcome');
-    b.disabled=true;box.hidden=false;$('#checks').replaceChildren();$('#proofdata').textContent='';
+    b.disabled=true;syncCount();box.hidden=false;$('#checks').replaceChildren();$('#proofdata').textContent='';
     $('#message').textContent='Checking an isolated basket…';
     box.scrollIntoView({block:'nearest'});
     try {
-      const response=await fetch('/proof',{method:'POST',signal:AbortSignal.timeout(20000)});
+      const response=await fetch('/proof',{method:'POST',headers:{'X-Book-Count':String(count)},signal:AbortSignal.timeout(20000)});
       if(!response.ok)throw new Error();
       const r=await response.json();
       $('#proofdata').textContent=JSON.stringify(r,null,2);
@@ -319,15 +378,15 @@ USB-32,USB drive,electronics,45000,3</pre></div>
         if(!ok)item.className='failed';
         item.append(head,ok?detail:'Check failed. See JSON.');$('#checks').append(item);
       }
-      $('#message').textContent=r.passed?'Checks passed. ₹1,651 left in this test.':'Unexpected result. Inspect the JSON.';
+      $('#message').textContent=r.passed?'Checks passed · '+r.basket.total+' '+(r.basket.decision==='APPROVE'?'approved':'blocked')+' for '+count+(count===1?' book':' books'):'Unexpected result. Inspect the JSON.';
     }catch{
       $('#message').textContent='Check unavailable. Retry or run the test locally.';
     }finally{
-      b.disabled=false;box.scrollIntoView({block:'nearest'});
+      b.disabled=false;syncCount();box.scrollIntoView({block:'nearest'});
     }
   };
   $('#share').onclick=async()=>{
-    const link=new URL('/#proof',location.origin).href;
+    const link=new URL('/?books='+count+'#proof',location.origin).href;
     try{await navigator.clipboard.writeText(link);$('#share').textContent='Link copied'}
     catch{$('#share').textContent=link}
   };

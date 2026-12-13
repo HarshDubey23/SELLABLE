@@ -8,7 +8,17 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13
+
+### Added
+- Run `python -m mcp_server.proof` to test budget enforcement, category refusal, a simulated order, replay refusal and audit integrity without credentials.
+- Start `sellable-merchant` for a private browser approval queue, SQLite history and separate agent and reviewer tokens.
+- Import read-only INR inventory snapshots from CSV, WooCommerce or a Shopify development store. Shopify has fixture coverage, live verification pending.
+- Use the Python client or optional LangChain, CrewAI and OpenAI Agents adapters. The TypeScript client is available in the repository.
+- Explore the redesigned public playground with a one-request proof and inspectable JSON. No real payment or merchant order is created.
+
 ### Fixed
+- Reject malformed baskets and duplicate SKUs, recheck stock before execution, and generate a portable PyPI-based client configuration.
 - Catalog search handles simple plurals and case-insensitive categories (#70).
 - Clarified local MCP client verification and documented the PyPI quickstart (#68).
 

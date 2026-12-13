@@ -40,7 +40,7 @@ Read the [actual check](mcp_server/proof.py) or reproduce it offline from a chec
 | Import WooCommerce or Shopify dev inventory, review a basket and persist orders | [Merchant setup](docs/merchant.md) · [Dashboard screenshot](docs/assets/merchant-review.png) |
 | Build an agent | [Python](mcp_server/client.py) · [TypeScript](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) |
 
-The merchant service and SDKs require the [GitHub checkout](https://github.com/HarshDubey23/SELLABLE). The published 2.1.0 package covers the original MCP server. Public playground sessions can reset on serverless instance changes. For longer tests use a private local instance.
+Install the merchant service and Python client with `python -m pip install --upgrade sellable-mcp` (2.2.0 or newer). The TypeScript client and sample inventory live in the [GitHub checkout](https://github.com/HarshDubey23/SELLABLE). Public playground sessions can reset on serverless instance changes. For longer tests use a private local instance.
 
 ## Evidence
 
