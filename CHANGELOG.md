@@ -45,6 +45,9 @@ The first version on PyPI.
 - Removed the buildathon branding from the README and the web pages (#65).
 
 ### Fixed
+- MCP `catalog search` folds simple plurals ("novels" finds a novel) and matches
+  category names case-insensitively; an unknown category now lists the valid
+  ones (#36).
 - Report damaged MCP audit logs and refuse writes before changing local state (#41).
 - The stdio server answers a request line that is valid JSON but not an object
   (a batch array, a bare string) with `-32600` instead of exiting (#27).

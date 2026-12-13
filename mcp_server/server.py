@@ -187,7 +187,12 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 # ---- tools --------------------------------------------------------------------------------------
 
 def _singular(word: str) -> str:
-    """Mirror the buyer planner's plural rules without importing its dependencies."""
+    """Fold simple English plurals so "laptops" meets "laptop".
+
+    The same rules as the buyer's planner, kept local because the MCP server
+    is standard library only. Applied to the query only; catalog text is
+    matched as written. Words ending -ss/-us/-is ("glass", "bus") stay put.
+    """
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
     if word.endswith(("sses", "shes", "ches", "xes", "zes")):
@@ -200,14 +205,16 @@ def _singular(word: str) -> str:
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8) -> dict[str, Any]:
     words = [_singular(w) for w in (query or "").lower().split()]
-    if category:
+    cat = (category or "").strip()
+    if cat:
         categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
-        if category.casefold() not in categories:
-            return {"count": 0, "results": [], "hint": sorted(categories.values())}
-        category = categories[category.casefold()]
+        if cat.casefold() not in categories:
+            valid = sorted(categories.values())
+            return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
+        cat = categories[cat.casefold()]
     hits = []
     for sku, p in CATALOG.items():
-        if category and p["category"] != category:
+        if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
