@@ -186,9 +186,25 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 
 # ---- tools --------------------------------------------------------------------------------------
 
+def _singular(word: str) -> str:
+    """Mirror the buyer planner's plural rules without importing its dependencies."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
+        return word[:-1]
+    return word
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8) -> dict[str, Any]:
-    q = (query or "").strip().lower()
+    words = [_singular(w) for w in (query or "").lower().split()]
+    if category:
+        categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
+        if category.casefold() not in categories:
+            return {"count": 0, "results": [], "hint": sorted(categories.values())}
+        category = categories[category.casefold()]
     hits = []
     for sku, p in CATALOG.items():
         if category and p["category"] != category:
@@ -197,7 +213,7 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             continue
         text = f"{sku} {p['name']} {p['category']} {p.get('description', '')} " \
                f"{json.dumps(p.get('attributes', {}))}".lower()
-        if q and not all(w in text for w in q.split()):
+        if not all(w in text for w in words):
             continue
         hits.append((sku, p))
     hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"]))
