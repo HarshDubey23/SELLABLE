@@ -1,5 +1,7 @@
 # SELLABLE MCP server
 
+For human review, persistent SQLite storage, read-only Shopify development or WooCommerce imports and SDK examples, see the [private merchant workspace](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md). Install the GitHub checkout for these features.
+
 **Let an AI agent shop within a signed budget.**
 
 [Try the browser sandbox](https://sellable-mcp.vercel.app/#try) · [Connect your client](https://sellable-mcp.vercel.app/#connect) · [Source and tests](https://github.com/HarshDubey23/SELLABLE)

@@ -301,6 +301,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
             store.save_approvals(approvals)
             out.update(approval_id=aid, expires_in_seconds=APPROVAL_TTL_S,
                        next="call place_order with this approval_id")
+            if store.database.get() is not None:
+                out.update(decision="PENDING", next="Wait for a human decision before place_order")
     elif v.rule_id:
         out["hint"] = {"R1_BUDGET": "choose cheaper items or fewer units",
                        "R2_FORBIDDEN": "that category is forbidden by the mission",
@@ -329,10 +331,14 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
         return {"status": "REFUSED", "reason": "approval already used"}
     if now >= a["expires_at"]:
         return {"status": "REFUSED", "reason": "approval expired; propose again"}
+    if store.database.get() is not None and a.get("review") != "APPROVED":
+        return {"status": "REFUSED", "reason": "human review: " + a.get("review", "PENDING")}
     rec = store.missions().get(a["mission_id"])
     if rec is None or rec.get("revoked") or now >= rec["expires_at"]:
         return {"status": "REFUSED", "reason": "mission no longer active"}
     basket = [(s, q) for s, q in a["items"]]
+    if any(s not in CATALOG or q > _stock_left(s) for s, q in basket):
+        return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
     total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)

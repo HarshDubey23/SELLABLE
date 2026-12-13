@@ -1,0 +1,4 @@
+langchain-core==1.9.4
+crewai==1.15.52
+openai-agents==0.20.0
+mcp==1.30.0

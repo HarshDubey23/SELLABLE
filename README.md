@@ -18,6 +18,17 @@ An AI agent picks products and quantities. SELLABLE looks up the prices, checks 
 
 ## Can my agent use this?
 
+**[Set up the private merchant workspace](docs/merchant.md)** to import a Shopify dev store, WooCommerce store or CSV snapshot. The agent proposes a basket, a human approves or denies it in a browser, and SQLite records the simulated order and audit trail. This feature requires the GitHub checkout.
+
+[Python client](mcp_server/client.py) · [TypeScript client](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) · [Integration checks](.github/workflows/merchant.yml)
+
+<details>
+<summary>See a real local WooCommerce review</summary>
+
+![Operator reviewing a simulated notebook order imported from a local WooCommerce test store](docs/assets/merchant-review.png)
+
+</details>
+
 Use SELLABLE to test a purchasing assistant before giving it access to checkout. Export your SKU, price and stock data, sign a budget outside the agent, then inspect the orders it would have placed. The CSV adapter runs locally. It does not sync inventory, create merchant orders or charge a card.
 
 **Run the integration test** from this checkout with [uv](https://docs.astral.sh/uv/). It starts a private server with a temporary signing key, calls it through the official MCP Python SDK and checks the resulting order, balance and audit chain.
