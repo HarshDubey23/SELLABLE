@@ -116,6 +116,31 @@ def test_bad_signature_rejected():
 # were missing.
 # ─────────────────────────────────────────────────────────────────────
 
+def test_legacy_intent_without_trading_fields_still_verifies():
+    """A shopping mandate signed before the v2 trading fields existed
+    (payload without them) verifies unchanged."""
+    import base64
+    import hashlib
+    import hmac
+    import json
+
+    now = int(time.time())
+    payload = {"type": "intent_mandate", "version": 1, "mission_id": "m1",
+               "user_id": "u1", "ceiling_paise": 100000,
+               "expires_at": now + 3600, "currency": "INR"}
+    canonical = json.dumps(payload, sort_keys=True,
+                           separators=(",", ":")).encode()
+    mac = hmac.new(_key().encode(), canonical, hashlib.sha256).digest()
+    blob = {"payload": payload,
+            "sig": base64.urlsafe_b64encode(mac).decode().rstrip("=")}
+    result = verify_intent(blob, now=now, order_total_paise=50000,
+                           expected_mission_id="m1")
+    assert result["mission_id"] == "m1"
+    # Absent trading fields stay absent — executors read that as no limit.
+    assert "max_leverage" not in result
+    assert "max_position_inr" not in result
+
+
 def test_an_unsupported_mandate_version_is_refused():
     """Version is checked before the signature, and fails closed.
 

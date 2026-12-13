@@ -16,7 +16,7 @@ import hmac
 import json
 import os
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
@@ -133,6 +133,66 @@ def _load_persisted_state() -> None:
 
 
 _load_persisted_state()
+
+
+# Module-level daily-loss store (keyed by mission_id), initialised at import.
+_daily_loss: dict[str, int] = {}
+_daily_loss_restarted: bool = False
+
+
+def _init_daily_loss_state() -> None:
+    """Reload daily-loss totals from SQLite at process start so the kill
+    switch survives a restart."""
+    global _daily_loss, _daily_loss_restarted
+    try:
+        rows = store.query(
+            "SELECT mission_id, loss_paise FROM daily_loss")
+        for row in rows:
+            _daily_loss[row["mission_id"]] = int(row["loss_paise"])
+        _daily_loss_restarted = True
+    except Exception:
+        _daily_loss_restarted = False
+
+
+# Run once at module import (the store is already loaded at module level
+# in tools.py via _load_persisted_state(), but daily-loss is separate).
+_init_daily_loss_state()
+
+
+def _current_position_paise(mission_id: str) -> int:
+    """Filled position value for a mission, in paise.
+
+    Position accounting is deliberately separate from loss accounting:
+    this sums the amounts of orders already filled for the mission
+    (the `orders` ledger, reloaded from SQLite at boot by
+    _load_persisted_state and appended on every fill by
+    _persist_order), never `_daily_loss`. A mission can hold a large
+    position with zero recorded loss, and the position limit must
+    still see it.
+    """
+    return sum(
+        int(o.get("amount_paise") or 0)
+        for o in orders.values()
+        if o.get("mission_id") == mission_id
+    )
+
+
+def _mandate_field(mandate_blob: dict[str, Any], key: str, default: int = 0) -> int:
+    """Extract an int field from a mandate dict, with a default fallback."""
+    val = mandate_blob.get(key, default)
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _mandate_field_float(mandate_blob: dict[str, Any], key: str, default: float = 1.0) -> float:
+    """Extract a float field from a mandate dict, with a default fallback."""
+    val = mandate_blob.get(key, default)
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
 
 
 class QuoteReq(BaseModel):
@@ -638,8 +698,12 @@ async def tool_create_order(req: CreateOrderReq,
             "error": "MANDATE_REQUIRED", "code": "MANDATE_MISSING",
             "detail": "INV-3: user-signed intent + cart mandates required"})
     try:
-        verify_intent(intent_blob, order_total_paise=total_paise,
-                      expected_mission_id=q["mission_id"])
+        # The verified payload — not the outer {payload, sig} blob — is
+        # what carries the trading limits parsed below. Anything read
+        # from the blob itself would silently miss every signed field.
+        intent_payload = verify_intent(
+            intent_blob, order_total_paise=total_paise,
+            expected_mission_id=q["mission_id"])
         verify_cart(cart_blob, proposal_hash=req.proposal_hash,
                     amount_paise=total_paise,
                     expected_mission_id=q["mission_id"],
@@ -656,6 +720,133 @@ async def tool_create_order(req: CreateOrderReq,
                   "cart_hash": req.proposal_hash,
                   "amount_paise": total_paise},
                  review_state="verified")
+
+    # ---- STEP 2c: mandate-enforced limits (outside the model) ----
+    # -------------------------------------------------------------------
+    # Limits are read from the VERIFIED intent payload. Units: the
+    # mandate's *_inr fields are whole INR rupees and are converted to
+    # paise here (1 INR = 100 paise) before any comparison with paise
+    # amounts; max_leverage is a dimensionless ratio; counts are counts.
+    # A field absent from the signed payload (a pre-v2 shopping mandate)
+    # means no limit — never a default invented by the executor — so
+    # existing signed mandates keep executing exactly as they did.
+    instruments = intent_payload.get("instruments", [])
+    max_order_inr = _mandate_field(intent_payload, "max_order_inr")
+    max_order_paise = max_order_inr * 100
+    max_position_inr = _mandate_field(intent_payload, "max_position_inr")
+    max_position_paise = max_position_inr * 100
+    max_leverage = (
+        _mandate_field_float(intent_payload, "max_leverage")
+        if "max_leverage" in intent_payload else None)
+    max_orders_per_day = _mandate_field(intent_payload, "max_orders_per_day")
+    max_daily_loss_inr = _mandate_field(intent_payload, "max_daily_loss_inr")
+    max_daily_loss_paise = max_daily_loss_inr * 100
+
+    # 1. Instrument filter: instrument not in instruments -> refused.
+    quote_skus = [(item["sku"], int(item["qty"])) for item in q["items"]]
+    if instruments:
+        allowed = tuple(str(s) for s in instruments)
+        for sku, qty in quote_skus:
+            if sku not in allowed:
+                chain.append("executor", "instrument_filter_refused",
+                             {"mission_id": q["mission_id"], "sku": sku,
+                              "allowed": allowed},
+                             error_code="INSTRUMENT_NOT_ALLOWED",
+                             review_state="blocked_instrument")
+                raise HTTPException(403, detail={
+                    "ok": False,
+                    "error": {"error_code": "INSTRUMENT_NOT_ALLOWED",
+                              "rule_id": "R_INSTRUMENT",
+                              "message": f"{sku} is not in the allowed instruments {allowed}"},
+                    "retryable": False,
+                    "hint": f"only trade instruments in {allowed}"})
+
+    # 2. Order value: computed from upstream's own quote x quantity.
+    # Model-supplied price is ignored (same principle as server-side pricing):
+    # q["total_paise"] is server-computed from CATALOG. The mandate cap is
+    # enforced independently of the mission budget/ceiling — an order can
+    # be within both and still exceed max_order_inr.
+    if max_order_paise > 0 and total_paise > max_order_paise:
+        chain.append("executor", "order_value_exceeded",
+                     {"mission_id": q["mission_id"], "amount_paise": total_paise,
+                      "max_order_paise": max_order_paise},
+                     error_code="ORDER_VALUE_EXCEEDED",
+                     review_state="blocked_order_value")
+        raise HTTPException(403, detail={
+            "ok": False,
+            "error": {"error_code": "ORDER_VALUE_EXCEEDED",
+                      "rule_id": "R_ORDER_VALUE",
+                      "message": f"order value {total_paise} paise exceeds "
+                                 f"max_order_inr {max_order_inr} INR "
+                                 f"({max_order_paise} paise)"},
+            "retryable": False,
+            "hint": "reduce order size within the mandate limit"})
+
+    # 3. Position limit: prospective position must not exceed
+    # max_position_inr. Position is the sum of FILLED order amounts for
+    # this mission (_current_position_paise) — a ledger kept entirely
+    # separate from the _daily_loss counter below, so a position held
+    # at zero loss still counts, and losses never inflate a position.
+    current_position_paise = _current_position_paise(q["mission_id"])
+    prospective_position_paise = current_position_paise + total_paise
+    if max_position_paise > 0 and prospective_position_paise > max_position_paise:
+        chain.append("executor", "position_limit_exceeded",
+                     {"mission_id": q["mission_id"],
+                      "current_position_paise": current_position_paise,
+                      "prospective_position_paise": prospective_position_paise,
+                      "max_position_paise": max_position_paise},
+                     error_code="POSITION_LIMIT_EXCEEDED",
+                     review_state="blocked_position")
+        raise HTTPException(403, detail={
+            "ok": False,
+            "error": {"error_code": "POSITION_LIMIT_EXCEEDED",
+                      "rule_id": "R_POSITION_LIMIT",
+                      "message": f"prospective position value "
+                                 f"{prospective_position_paise} paise exceeds "
+                                 f"max_position_inr {max_position_inr} INR "
+                                 f"({max_position_paise} paise)"},
+            "retryable": False,
+            "hint": "reduce position size within the limit"})
+
+    # 4. Order-count limit: max orders per day.
+    now_ts = int(time.time())
+    recent_orders_count = len([
+        oid for oid, o in orders.items()
+        if o.get("mission_id") == q["mission_id"]
+        and now_ts - o.get("created_at", now_ts) < 86400
+    ])
+    if max_orders_per_day > 0 and recent_orders_count >= max_orders_per_day:
+        chain.append("executor", "order_count_exceeded",
+                     {"mission_id": q["mission_id"], "count": recent_orders_count,
+                      "max": max_orders_per_day},
+                     error_code="ORDER_COUNT_EXCEEDED",
+                     review_state="blocked_order_count")
+        raise HTTPException(403, detail={
+            "ok": False,
+            "error": {"error_code": "ORDER_COUNT_EXCEEDED",
+                      "rule_id": "R_ORDER_COUNT",
+                      "message": f"{recent_orders_count} orders today (max {max_orders_per_day}) for mission {q['mission_id']}"},
+            "retryable": False,
+            "hint": f"wait until tomorrow or get a new mandate (max {max_orders_per_day} orders per day)"})
+
+    # 5. Daily loss limit: kill switch. This reads ONLY the loss counter
+    # (_daily_loss, paise, reloaded from SQLite at import) — the position
+    # ledger above never feeds it. Once losses reach max_daily_loss_inr
+    # (converted from whole INR to paise), refuse all orders until the
+    # next day or a newly signed mandate.
+    if max_daily_loss_paise > 0 and _daily_loss.get(q["mission_id"], 0) >= max_daily_loss_paise:
+        chain.append("executor", "daily_loss_kill_switch",
+                     {"mission_id": q["mission_id"], "losses": _daily_loss.get(q["mission_id"], 0),
+                      "max_daily_loss_paise": max_daily_loss_paise},
+                     error_code="DAILY_LOSS_KILL_SWITCH",
+                     review_state="blocked_daily_loss")
+        raise HTTPException(403, detail={
+            "ok": False,
+            "error": {"error_code": "DAILY_LOSS_KILL_SWITCH",
+                      "rule_id": "R_DAILY_LOSS",
+                      "message": f"daily losses {_daily_loss.get(q['mission_id'], 0)} paise >= max_daily_loss_inr {max_daily_loss_inr} INR ({max_daily_loss_paise} paise); kill switch activated"},
+            "retryable": False,
+            "hint": "daily loss limit reached; no orders until next day or new mandate"})
 
     # ---- STEP 2b: mission-level conditions, re-checked at execution ----
     # An approval is evidence about the moment it was issued. Revocation
@@ -677,6 +868,40 @@ async def tool_create_order(req: CreateOrderReq,
         committed = ex.committed_spend(q["mission_id"])
         if committed + total_paise > budget_cap:
             raise _budget_refusal(q["mission_id"], committed, total_paise, budget_cap)
+
+    # Leverage limit, enforced independently of R1/budget: leverage is
+    # prospective position (paise) / signed ceiling (paise). An order
+    # within budget and ceiling can still breach a tighter leverage cap,
+    # and cumulative fills count toward it. Absent from the signed
+    # payload (legacy shopping mandate) means no leverage limit. It runs
+    # after the mission-budget refusal above so that refusal keeps its
+    # established error and precedence when both would fire; either way
+    # the approval is not yet consumed, so a refusal never burns it.
+    if max_leverage is not None:
+        ceiling_paise = int(intent_payload.get("ceiling_paise", 0) or 0)
+        leverage = (prospective_position_paise / ceiling_paise
+                    if ceiling_paise > 0 else float("inf"))
+        if leverage > max_leverage:
+            chain.append("executor", "leverage_limit_exceeded",
+                         {"mission_id": q["mission_id"],
+                          "prospective_position_paise": prospective_position_paise,
+                          "ceiling_paise": ceiling_paise,
+                          "leverage": leverage,
+                          "max_leverage": max_leverage},
+                         error_code="LEVERAGE_LIMIT_EXCEEDED",
+                         review_state="blocked_leverage")
+            raise HTTPException(403, detail={
+                "ok": False,
+                "error": {"error_code": "LEVERAGE_LIMIT_EXCEEDED",
+                          "rule_id": "R_LEVERAGE_LIMIT",
+                          "message": f"leverage {leverage:.4f} "
+                                     f"(prospective position "
+                                     f"{prospective_position_paise} paise / "
+                                     f"ceiling {ceiling_paise} paise) exceeds "
+                                     f"max_leverage {max_leverage}"},
+                "retryable": False,
+                "hint": "reduce position size or obtain a mandate with a "
+                        "higher leverage cap"})
 
     # ---- STEP 2c: consume the approval (atomic, single use) -----------
     if not resuming:
