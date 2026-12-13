@@ -141,19 +141,17 @@ Tool discovery was verified in Cline and Continue. An actual tool invocation was
 - [Zed MCP documentation](https://zed.dev/docs/ai/mcp)
 - [Continue MCP documentation](https://docs.continue.dev/customize/deep-dives/mcp)
 
-## Remote demo (currently unavailable)
+## Remote demo
 
-The hosted demo endpoint is `https://sellable-mcp.onrender.com/mcp`.
+[Try the sandbox](https://sellable-mcp.vercel.app/#try) or connect to `https://sellable-mcp.vercel.app/mcp` over Streamable HTTP. Use simulated data only. Session storage and counters are local to a Vercel function instance. If a session expires or moves to another instance, reconnect to start a fresh mission.
 
-Use local STDIO above or run `uvx sellable-mcp serve --http --sandbox` and open [the local demo](http://127.0.0.1:8765/). The following settings are for reference only.
+For longer experiments, use local STDIO or run `uvx sellable-mcp serve --http --sandbox` and open [the local demo](http://127.0.0.1:8765/).
 
-When the hosted sandbox is available, the remote endpoint is the same for every client; only the client config wrapper differs. Remote snippets below are unverified while the hosted sandbox is suspended.
+Cline (`mcpServers`): `{"sellable":{"type":"streamableHttp","url":"https://sellable-mcp.vercel.app/mcp"}}`
 
-Cline (`mcpServers`): `{"sellable":{"type":"streamableHttp","url":"https://sellable-mcp.onrender.com/mcp"}}`
+Zed (`context_servers`): `{"sellable":{"url":"https://sellable-mcp.vercel.app/mcp"}}` (Zed may initiate OAuth; remote not verified.)
 
-Zed (`context_servers`): `{"sellable":{"url":"https://sellable-mcp.onrender.com/mcp"}}` (Zed may initiate OAuth; remote not verified.)
-
-Continue (`.continue/mcpServers/sellable-remote.yaml`): `type: streamable-http`, `url: https://sellable-mcp.onrender.com/mcp`
+Continue (`.continue/mcpServers/sellable-remote.yaml`): `type: streamable-http`, `url: https://sellable-mcp.vercel.app/mcp`
 
 Payments are simulated and the public demo is intended to provide an isolated store and a signed mission (₹2,000, books and stationery, electronics forbidden).
 

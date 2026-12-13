@@ -13,10 +13,10 @@ jobs:
   welcome:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/first-interaction@v1
+      - uses: actions/first-interaction@v3.1.0
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-          issue-message: |
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          issue_message: |
             Thanks for opening your first issue here. A maintainer will reproduce it and reply.
             If it is a way to make an agent move money it shouldn't, please close this and
             report it privately instead: https://github.com/HarshDubey23/SELLABLE/security/advisories/new

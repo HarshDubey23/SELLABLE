@@ -10,9 +10,9 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Overspend Challenge](CHALLENGE.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
+[Live demo](https://sellable-mcp.vercel.app/#try) · [Overspend Challenge](CHALLENGE.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
 
-<a href="#60-second-start"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
+<a href="https://sellable-mcp.vercel.app/#try"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
 
 </div>
 
@@ -39,7 +39,7 @@ uvx sellable-mcp serve --http --sandbox
 
 Open [the local playground](http://127.0.0.1:8765/) while the terminal is running.
 Each connection gets a demo mission. Payments are simulated and no API key is needed.
-Press Ctrl+C to stop. The hosted sandbox is currently unavailable.
+Press Ctrl+C to stop. Or [try the public sandbox](https://sellable-mcp.vercel.app/#try) without installing anything. Serverless sessions may reset, so use local mode for longer experiments.
 
 **Prefer pip?** In an active Python 3.10+ virtual environment, install the package and try a lookup.
 
