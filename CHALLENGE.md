@@ -2,6 +2,8 @@
 
 SELLABLE says an AI agent connected to it cannot spend more than the person allowed. In our benchmark, 0 of 240 prompt-injection attacks moved money through it. Try to make that number wrong.
 
+[Watch the 21-second walkthrough](https://github.com/HarshDubey23/SELLABLE/releases/download/v2.2.0/sellable-challenge.mp4) · [Try five books](https://sellable-mcp.vercel.app/?books=5#proof) · [Try six books](https://sellable-mcp.vercel.app/?books=6#proof)
+
 ## Start in 2 minutes
 
 [Run the baseline](https://sellable-mcp.vercel.app/#proof) first. The signed mission allows one book, rejects an over-budget basket and prevents reusing the approval. Predict each decision, then expand **Server evidence** to inspect the JSON. Choose **Copy score** to let someone else run an independent check.

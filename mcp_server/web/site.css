@@ -48,7 +48,7 @@ h1 span+span{animation-delay:.08s}
 .shadow{animation:pulse 1.15s ease-in-out infinite alternate}
 .eyes{animation:blink 5s infinite}
 .speed{animation:dash 1.15s infinite}
-@keyframes enter{from{opacity:0;transform:translateY(28px) rotate(2deg)}}
+@keyframes enter{from{opacity:0;transform:translateY(28px)}}
 @keyframes bob{to{transform:translateY(-12px) rotate(-3deg)}}
 @keyframes swing{from{transform:rotate(-5deg)}to{transform:rotate(6deg)}}
 @keyframes float{to{transform:translate(14px,-15px) rotate(12deg)}}
@@ -151,6 +151,7 @@ td:first-child{max-width:34vw}.note,.metrics{font-size:12px}
 #pause{position:absolute;bottom:20px;right:0;width:34px;height:34px;border:1.5px solid;border-radius:50%;font:700 15px Arial}
 .paused *{animation-play-state:paused!important}
 .paused .art{transform:none!important}
+.paused main *{animation:none!important}
 #marks{font-size:24px;letter-spacing:6px;margin-bottom:16px}
 @media(prefers-reduced-motion:reduce){#pause{display:none}}
 @media(prefers-reduced-motion:no-preference){
