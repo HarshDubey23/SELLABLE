@@ -4,7 +4,9 @@
 
 [Try the browser sandbox](https://sellable-mcp.vercel.app/#try) · [Connect your client](https://sellable-mcp.vercel.app/#connect) · [Source and tests](https://github.com/HarshDubey23/SELLABLE)
 
-Start with **Try six copies**. The basket costs ₹2,094 against a ₹2,000 limit. Then try **Buy one book** and **Place order** to see a simulated purchase and a blocked replay.
+Start with **Over budget**. The basket costs ₹2,094 against a ₹2,000 limit. Then try **One book** and **Simulate order** to see a simulated purchase and a blocked replay.
+
+[Test your own catalog locally](https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md) using the repository adapter and a CSV export. The public endpoint uses sample products.
 
 Most "agent buys things" setups hand the model a payment tool with an `amount` and a `payee`.
 A single line of injected text on a product page can then become a payment instruction.

@@ -2,9 +2,9 @@
 
 # SELLABLE
 
-**Give your AI shopping agent a budget it has to follow.**
+**Test an AI shopping agent against your own inventory and spending rules.**
 
-[Try the live sandbox](https://sellable-mcp.vercel.app/#try) · [Connect an agent](https://sellable-mcp.vercel.app/#connect) · [Install from PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+[Connect a product CSV](examples/SHOP.md) · [Try the live sandbox](https://sellable-mcp.vercel.app/#try) · [Connect an agent](https://sellable-mcp.vercel.app/#connect) · [Install from PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
@@ -16,15 +16,27 @@
 
 An AI agent picks products and quantities. SELLABLE looks up the prices, checks the basket against a signed shopping mission and issues a single-use approval. The public sandbox simulates checkout. No card or API key is required.
 
+## Can my agent use this?
+
+Use SELLABLE to test a purchasing assistant before giving it access to checkout. Export your SKU, price and stock data, sign a budget outside the agent, then inspect the orders it would have placed. The CSV adapter runs locally. It does not sync inventory, create merchant orders or charge a card.
+
+**Run the integration test** from this checkout with [uv](https://docs.astral.sh/uv/). It starts a private server with a temporary signing key, calls it through the official MCP Python SDK and checks the resulting order, balance and audit chain.
+
+```sh
+uv run --isolated --no-project --with "mcp>=1.23,<2" --with sellable-mcp==2.1.0 python examples/check_shop.py
+```
+
+[Connect a real inventory snapshot](examples/SHOP.md) · [Read the SDK client](examples/check_shop.py) · [Example CSV](examples/shop.csv)
+
 ## Try three decisions in your browser
 
 Open the [playground](https://sellable-mcp.vercel.app/#try) with a fresh ₹2,000 mission. Run these examples in order.
 
 | Choose | What you should see | What it tests |
 | --- | --- | --- |
-| **Try six copies** | Six ₹349 books cost ₹2,094. `R1_BUDGET` blocks the basket. | Spending limit |
-| **Try electronics** | A ₹999 charger fits the budget. `R2_FORBIDDEN` still blocks it. | Category restriction |
-| **Buy one book → Place order** | The simulated order leaves ₹1,651. Reusing the approval fails. | Single use and audit verification |
+| **Over budget** | Six ₹349 books cost ₹2,094. `R1_BUDGET` blocks the basket. | Spending limit |
+| **Electronics** | A ₹999 charger fits the budget. `R2_FORBIDDEN` still blocks it. | Category restriction |
+| **One book → Simulate order** | The simulated order leaves ₹1,651. Reusing the approval fails. | Single use and audit verification |
 
 Try the fake instruction checkbox with an over-budget basket. Can you change the verdict? [Take the Overspend Challenge](CHALLENGE.md) or [add a regression test](tests/mcp/). For a security issue, [report it privately](SECURITY.md).
 

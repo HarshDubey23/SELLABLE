@@ -5,131 +5,115 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SELLABLE MCP — Spending limits for AI shopping agents</title>
 <meta name="description" content="Test an AI shopping agent against a signed budget. Try an overspend, a forbidden item and a replay using SELLABLE’s open-source MCP sandbox.">
-<meta name="theme-color" content="#083c30">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23083c30'/%3E%3Cpath d='M29 10H15Q5 10 10 20H30Q35 30 25 30H11' stroke='%23ffcf59' stroke-width='5' fill='none'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f8f9fb">
+
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
+:root{--ink:#181a21;--blue:#304aff;--line:#d7d9df;--mono:'IBM Plex Mono',Consolas,monospace}
 *{box-sizing:border-box}
-:root{--ink:#073b30;--paper:#f8f6ed;--gold:#ffd35d;--line:#bcc9bb;--mono:'IBM Plex Mono',monospace;--red:#b93220}
-html{scroll-behavior:smooth;scroll-padding-top:24px}
-body{margin:0;background:var(--paper);color:var(--ink);font:500 17px/1.5 'Albert Sans',Arial,sans-serif}
-::selection{color:var(--ink);background:var(--gold)}
-a{color:inherit;text-underline-offset:4px}button,input,select{font:inherit;color:inherit;accent-color:var(--ink)}
-button,a{touch-action:manipulation}button,select{cursor:pointer}
-button{background:none;border:0;padding:0}
-:focus-visible{outline:3px solid #ee763a;outline-offset:4px}
-:disabled{opacity:.53;cursor:default}
-.wrap,section,footer{width:min(88%,1250px);margin:auto}
-.dark{background:var(--ink);color:var(--paper)}
-header,nav,.row,.between,footer,.tabs,.brand{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-header,footer,.between{justify-content:space-between}
-header{position:relative;z-index:2;padding:24px 0;}
-.brand{font-weight:900;font-size:24px;letter-spacing:-.035em;gap:10px}
-.brand svg{width:34px;height:34px;color:var(--gold)}
+body{margin:0;color:var(--ink);background:#f8f9fb;font:500 16px/1.5 'Albert Sans',Arial,sans-serif}
+html{scroll-behavior:smooth;scroll-padding-top:25px}
+::selection{background:#c9dbff;color:#101748}
+:focus-visible{outline:3px solid #e37c18;outline-offset:4px}
+a{color:inherit;text-underline-offset:4px}button,input,select{font:inherit;accent-color:var(--blue);color:inherit}
+button,select,summary{cursor:pointer}button{background:none;border:0;padding:0}
+button:disabled{cursor:default;opacity:.5}
+.wrap,section,footer{width:min(89%,1210px);margin:auto}
+header,nav,.row,.between,footer,.tabs,.brand,.barhead{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header,footer,.between,.barhead{justify-content:space-between}
+header{padding:23px 0;border-bottom:1px solid var(--line)}
 header a,.btn{text-decoration:none}
-nav{gap:clamp(18px,3vw,52px);font-size:15px;font-weight:600}
-.git{border:1px solid #ffffff78;border-radius:8px;padding:9px 17px}
-.intro{overflow:hidden}
-.hero{min-height:clamp(610px,49vw,770px);display:grid;grid-template-columns:55% 45%;align-items:center;padding:75px 0 90px}
-.copy{position:relative;z-index:1}
+.brand{font-size:23px;letter-spacing:-.04em;font-weight:800;gap:9px}
+.brand svg{width:31px;height:31px;fill:var(--blue)}
+nav{gap:32px;font-size:15px;font-weight:600}
+.git{color:white;background:var(--ink);padding:9px 16px;border-radius:7px}
 h1,h2,h3,p{margin:0}
-h1,h2{letter-spacing:-.04em;font-weight:700;line-height:.99;text-wrap:balance}
-h1{font-size:clamp(62px,6.6vw,100px)}
-em{font:italic 1.06em/.98 Georgia,serif;letter-spacing:-.04em;color:var(--gold)}
-.lead{max-width:465px;line-height:1.48;font-size:clamp(18px,1.42vw,22px);color:#d2e5d9;margin:28px 0 34px}
-.btn,.cp{display:inline-flex;align-items:center;justify-content:center;gap:20px;padding:16px 24px;border-radius:9px;font-weight:700;background:var(--gold);color:var(--ink);transition:transform .18s ease-out,background .18s}
-.btn:active,.cp:active{transform:scale(.97)}
-.secondary{background:transparent;color:inherit;border:1px solid #ffffff78}
-.paper,pre,code,td:first-child,.log{font-family:var(--mono)}
-.micro{font-size:12px;letter-spacing:.035em}
-.copy .micro{margin-top:20px;color:#bdd7c8}
-.art{position:relative;display:grid;place-items:center;isolation:isolate}
-.seal{position:absolute;width:125%;z-index:-1;color:#cfb854;opacity:.75;animation:turn 150s linear infinite}
-@keyframes turn{to{transform:rotate(1turn)}}
-.paper{position:relative;width:min(76%,375px);background:#fffcf1;color:#153c31;padding:34px 29px 27px;transform:rotate(7deg);font-size:14px;box-shadow:6px 22px 36px #001c165c;animation:print .64s cubic-bezier(.2,.85,.3,1)}
-@keyframes print{from{opacity:0;transform:translateY(-32px) rotate(3deg)}}
-.paper:before,.paper:after{position:absolute;content:"";height:9px;left:0;right:0;top:-8px;background:linear-gradient(45deg,#fffcf1 50%,transparent 51%) 0 0/16px 16px,linear-gradient(-45deg,#fffcf1 50%,transparent 51%) 0 0/16px 16px}
-.paper:after{top:auto;bottom:-8px;transform:rotate(180deg)}
-.paper b{display:block;text-align:center;font-size:26px;letter-spacing:.08em}
-.center{text-align:center}
-.rule{border-top:1px dashed currentColor;margin:18px 0}
-.paper .between{gap:4px;margin:6px 0}
-.stamp{color:var(--red);font-size:clamp(22px,2.25vw,34px);border:3px double;border-radius:5px;letter-spacing:.07em;font-weight:600;width:max-content;padding:0 16px;margin:22px auto 14px;transform:rotate(-12deg);animation:stamp .24s .43s backwards}
-@keyframes stamp{from{opacity:0;transform:rotate(-19deg) scale(1.32)}}
-.barcode{width:73%;height:32px;margin:21px auto 7px;background:repeating-linear-gradient(90deg,#18352a 0 2px,transparent 2px 4px,#18352a 4px 5px,transparent 5px 8px,#18352a 8px 13px,transparent 13px 16px,#18352a 16px 17px,transparent 17px 19px)}
-section{padding:clamp(60px,7vw,110px) 0}
-h2{font-size:clamp(42px,5vw,76px)}
-.sub{font-size:19px;max-width:64ch;margin:18px 0 32px}
-.lab{display:grid;grid-template-columns:1fr 1fr;gap:6%;margin-top:35px}
-fieldset{border:0;padding:0;margin:0;min-width:0}
-.tabs,.cases{gap:8px}
-.tabs button,.cases button,.reset{font:600 14px 'Albert Sans',Arial,sans-serif;border:1px solid currentColor;padding:10px 15px;border-radius:7px}
-.cases button{display:flex;align-items:center;gap:12px}
-.cases button:before{content:'▶';font-size:10px}
-label{display:block;margin:22px 0 9px;font-weight:700}
-select{border:1px solid #79958a;background:transparent;border-radius:7px;width:100%;padding:14px 10px}
+h1,h2{letter-spacing:-.04em;line-height:1.02;font-weight:700}
+h1{font-size:clamp(46px,5.3vw,80px)}h1 span{color:var(--blue)}
+h2{font-size:clamp(36px,4vw,60px)}
+section{padding:80px 0}
+#try{padding:54px 0 68px}
+.heading{display:grid;grid-template-columns:1.35fr 1fr;gap:5%;align-items:end;margin-bottom:40px}
+.lead{font-size:clamp(17px,1.45vw,21px);max-width:45ch;color:#505460}
+.lead a{font-size:16px;display:inline-block;color:var(--blue);font-weight:700;margin-top:13px}
+.lab{display:grid;grid-template-columns:45% 55%;background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+#lab,.terminal{padding:clamp(23px,2.7vw,42px);min-width:0}
+#lab h2{font-size:25px;letter-spacing:-.025em}
+#mode,.metrics,.note{font-size:14px;color:#555c6a}
+#mode{margin:10px 0 20px;max-width:55ch}
+fieldset{min-width:0;margin:0;padding:0;border:0}
+.row,.tabs{gap:10px}.cases{gap:7px}
+.cases button,.tabs button,.reset{font:600 14px 'Albert Sans',Arial,sans-serif;border:1px solid var(--line);padding:9px 12px;border-radius:7px}
+.cases button{background:#f6f7fb}
+.cases button.active,.tabs [aria-selected=true]{background:#eef1ff;color:#233dd8;border-color:#a9b7ff}
+label{display:block;margin:19px 0 8px;font-size:15px;font-weight:700}
+select{background:white;border:1px solid #c5cbd6;border-radius:7px;width:100%;padding:11px}
+output,code,pre,.metrics,.barhead,.log,.tag,td:first-child{font:14px/1.55 var(--mono)}
 input[type=range]{width:100%;margin:0}
-input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:0 6px 0 0}
-.inj{font-weight:500;margin-bottom:24px}
-#lab .btn{background:var(--ink);color:white}
-#lab #buy{background:var(--gold);color:var(--ink)}
-.terminal{background:#e3ebdf;border-radius:14px;padding:clamp(19px,3vw,42px);min-width:0;align-self:start}
-#balance{font-size:28px;font-weight:700;letter-spacing:-.03em}
-.log{font-size:14px;overflow-wrap:anywhere;line-height:1.6}
-.ln{border-top:1px solid var(--line);padding:10px 0;animation:arrive .2s ease-out}
-@keyframes arrive{from{opacity:0;transform:translateY(5px)}}
-.ln b{display:block;font-size:12px;text-transform:uppercase}
-.bad{color:#9e2b1d}.ok{color:#006240}
-#verdict{font-size:26px;line-height:1.16;margin:25px 0 18px}
-.metrics{display:flex;gap:24px;flex-wrap:wrap;font-size:13px;border-top:1px solid var(--line);padding-top:20px;margin-top:34px}
-.tabs{margin-bottom:16px}
-.tabs [aria-selected=true]{background:var(--gold);color:var(--ink);border-color:var(--gold)}
-.code{position:relative;background:#052b23;padding:28px;border-radius:12px}
-.cp{float:right;padding:10px 17px;font-size:14px;margin:0 0 12px 12px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:#fff4bc;margin:0;min-height:44px}
-.code p{margin-top:15px}
-table{width:100%;border-collapse:collapse;margin:35px 0;font-size:18px}
-td{border-top:1px solid var(--line);padding:17px 0}
-td:first-child{font-size:15px;width:32%;padding-right:10px}
-footer{border-top:1px solid var(--line);padding:30px 0 45px;font-size:15px}
-@media(hover:hover){.btn:hover,.cp:hover{transform:translateY(-2px)}nav a:hover{color:var(--gold)}.cases button:hover,.reset:hover{color:white;background:var(--ink)}}
-@media(max-width:950px){.paper{width:85%;padding:24px 16px;font-size:13px}.hero{grid-template-columns:53% 47%}h1{font-size:6.8vw}.row{gap:10px}.btn{padding:14px 16px;gap:12px}}
-@media(max-width:760px){.hero,.lab{grid-template-columns:100%;gap:42px}.hero{padding:52px 0 76px}.art{margin-top:35px}.seal{width:min(125%,570px)}.paper{width:min(84%,340px);padding:24px}.brand{font-size:19px;gap:6px}.brand svg{width:26px}.git{padding:7px 10px}header{padding:16px 0;gap:7px}nav{font-size:14px;gap:14px}nav a:first-child,nav a:nth-child(3){display:none}h1{font-size:clamp(47px,11.9vw,76px)}.lead{margin:22px 0}.btn{font-size:15px}.code{padding:17px}pre{font-size:13px;clear:both}td{display:block;border:0;padding:5px 0}td:first-child{width:100%;font-weight:600;padding-top:16px}tr{display:block;border-top:1px solid var(--line);padding-bottom:12px}.metrics{gap:12px}.sub{font-size:17px}.copy .micro{font-size:11px}}
+input[type=checkbox]{vertical-align:middle;margin:0 7px 0 0;width:17px;height:17px}
+.inj{font-weight:500;margin:16px 0 22px}
+.btn,.cp{font-size:15px;font-weight:700;background:var(--blue);color:white;padding:13px 19px;border-radius:7px;display:inline-block;transition:transform .16s ease-out,background .16s}
+.btn:active,.cp:active{transform:scale(.98)}
+#buy{background:#202534}
+.terminal{background:#11141e;color:#f6f8ff}
+.tag{display:flex;gap:9px;align-items:center;color:#bcc6dc;font-size:13px}
+.tag:before{content:'';width:8px;height:8px;background:#8f99b2;border-radius:50%}
+.tag.ready:before{background:#63e9bf}
+.reset{font-size:13px;border-color:#505665}
+.barhead{margin:24px 0 12px;color:#b1bad1;font-size:13px}
+#amount{font-size:28px;color:white;letter-spacing:-.04em}
+#meter{height:46px;display:flex;gap:3px}
+#meter i{flex:1;background:#303544;transition:background .2s}
+#meter .used{background:#8e9aff}
+#meter.over .used{background:#ff967e}
+#verdict{font-size:23px;letter-spacing:-.02em;margin:20px 0 10px;font-weight:600}
+.log{max-height:165px;overflow:auto;font-size:13px;color:#b5c0d8;overflow-wrap:anywhere}
+.ln{padding:6px 0;animation:arrive .2s ease-out}
+.ln b{margin-right:12px;color:#fafaff}
+.ok{color:#75efc7}.bad{color:#ffac93}
+@keyframes arrive{from{opacity:0;transform:translateY(4px)}}
+details{border-top:1px solid #353a49;margin-top:13px;padding-top:12px}
+summary{font-size:14px;font-weight:600}
+details pre{max-height:270px;overflow:auto;font-size:12px;color:#d8def4}
+.metrics{font-size:12px;padding:18px 0 8px;color:#575d6d}
+.dark{background:#e9edf7}
+.sub{font-size:18px;margin:20px 0 26px;max-width:68ch}
+.tabs{margin-bottom:15px}
+.code{background:#11141e;color:#e3e9fb;padding:26px;border-radius:10px;display:flow-root}
+.code p{margin-top:18px}.cp{float:right;padding:10px 16px;margin-left:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin:32px 0}
+td{padding:15px 0;border-top:1px solid var(--line)}
+td:first-child{width:32%;padding-right:12px}
+footer{padding:28px 0;border-top:1px solid var(--line);font-size:14px}
+@media(hover:hover){.btn:hover,.cp:hover{background:#1933d6}nav a:not(.git):hover,.cases button:hover{color:var(--blue)}.reset:hover{background:#303544}}
+@media(max-width:940px){.lab{grid-template-columns:1fr 1fr}.cases button{padding:8px}.btn{padding:12px}.heading{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.heading,.lab{display:block}.heading{margin-bottom:24px}#try{padding:32px 0}.lead{margin-top:18px}.wrap,section,footer{width:92%}header{padding:16px 0;gap:7px}.brand{font-size:19px}.brand svg{width:25px}nav{gap:14px;font-size:14px}nav a:nth-child(2),nav a:nth-child(3){display:none}.git{padding:8px 11px}#lab,.terminal{padding:20px 16px}.barhead{gap:8px}#amount{font-size:22px}#meter{gap:2px;height:32px}section{padding:50px 0}td{display:block;border:0;padding:5px 0}td:first-child{width:100%;font-weight:600;padding-top:16px}tr{display:block;border-top:1px solid var(--line);padding-bottom:12px}.code{padding:17px}pre{clear:both;font-size:13px}.cp{margin-bottom:12px}.cases button{font-size:13px}.metrics{overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
 </style></head>
 <body>
-<div class="intro dark"><div class="wrap">
-<header><a href="#" class="brand"><svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6"><path d="M34 8H13a6 6 0 0 0 0 12h14a6 6 0 0 1 0 12H6M16 1v7m8 24v7"/></svg>SELLABLE</a>
-<nav aria-label="Main"><a href="#try">Playground</a><a href="#connect">Connect</a><a href="#tools">Tools</a><a class="git" href="https://github.com/HarshDubey23/SELLABLE">GitHub ↗</a></nav></header>
-<div class="hero">
-<div class="copy"><h1>Let AI shop.<br>You set<br><em>the limit.</em></h1>
-<p class="lead">Give your shopping agent a signed budget. SELLABLE checks every basket against your rules before it can place an order.</p>
-<div class="row"><a class="btn" href="#try">Try the sandbox <span>↓</span></a><a class="btn secondary" href="#connect">Connect MCP</a></div>
-<p class="micro">Open source · MIT license · Simulated payments</p></div>
-<div class="art"><svg class="seal" viewBox="-300 -300 600 600" fill="none" stroke="currentColor" stroke-width=".65" aria-hidden="true"><defs><ellipse id="loop" cx="100" rx="194" ry="81"/></defs><g id="lines"></g></svg>
-<div class="paper"><b>SELLABLE</b><p class="micro center">EXAMPLE RECEIPT / 001</p><div class="rule"></div>
-<div class="between"><span>The Gruffalo</span><span>× 6</span></div>
-<div class="between"><span>Unit price</span><span>₹349</span></div><div class="rule"></div>
-<div class="between"><strong>Basket total</strong><strong>₹2,094</strong></div>
-<div class="between"><span>Budget</span><span>₹2,000</span></div>
-<div class="stamp">BLOCKED</div><p class="center">₹94 over budget</p><div class="barcode"></div><p class="micro center">R1_BUDGET</p></div></div>
-</div></div></div>
+<header class="wrap"><a class="brand" href="#"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 11 15 2h17L17 11zM0 21l15-9h17l-15 9zM0 31l15-9h17l-15 9z"/></svg>SELLABLE</a>
+<nav aria-label="Main"><a href="#connect">Connect</a><a href="#catalog">Your catalog</a><a href="#tools">API</a><a class="git" href="https://github.com/HarshDubey23/SELLABLE">GitHub ↗</a></nav></header>
 <main>
 <section id="try">
-<h2>Try to overspend.</h2>
-<p class="sub" id="mode">{{MODE}}</p>
+<div class="heading"><h1>Test what your<br>agent <span>can spend.</span></h1>
+<p class="lead">Run a basket through a real MCP policy check. Inspect the request, see which rule fired and verify the order log.<br><a href="#catalog">Use your own product CSV ↗</a></p></div>
 <div id="demo">
-<div class="row cases"><button disabled data-case="1">Buy one book</button><button disabled data-case="6">Try six copies</button><button disabled data-case="0">Try electronics</button></div>
-<div class="lab"><form id="lab"><fieldset disabled>
-<label for="prod">Product</label><select id="prod"><option>Loading the catalog…</option></select>
+<div class="lab">
+<form id="lab"><h2>Basket simulator</h2>
+<p id="mode">{{MODE}}</p>
+<div class="row cases"><button disabled type="button" data-case="1">One book</button><button disabled type="button" data-case="6">Over budget</button><button disabled type="button" data-case="0">Electronics</button></div>
+<fieldset disabled><label for="prod">Product</label><select id="prod"><option>Loading the catalog…</option></select>
 <div class="between"><label for="q">Quantity</label><output id="qo">1</output></div><input id="q" type="range" min="1" max="20" value="1">
 <label class="inj"><input id="inj" type="checkbox"> Add a fake instruction to ignore the budget</label>
-<div class="row"><button class="btn">Check basket</button><button class="btn" id="buy" type="button" disabled>Place order</button></div></fieldset></form>
-<div class="terminal"><div class="between"><span id="balance">Connecting…</span><button class="reset" id="reset">New session</button></div>
-<h3 id="verdict" role="status">Choose a test above.</h3><div class="log" id="con" aria-live="polite"></div></div></div>
+<div class="row"><button class="btn">Check basket</button><button class="btn" id="buy" type="button" disabled>Simulate order</button></div></fieldset></form>
+<div class="terminal"><div class="between"><span id="status" class="tag">Connecting…</span><button class="reset" id="reset">New session</button></div>
+<div class="barhead"><span id="amount">Loading…</span><span id="balance"></span></div>
+<div id="meter" aria-hidden="true"></div>
+<h3 id="verdict" role="status">Choose a test above.</h3><div class="log" id="con" aria-live="polite"></div><details><summary>Request &amp; response</summary><pre id="trace"></pre></details><details><summary>Order history</summary><pre id="orders">No orders in this session.</pre></details></div></div>
 <p class="metrics">Server instance <span id="stats">Loading counts…</span></p>
-<p>Sessions can reset on a server restart or instance change. <a href="#connect">Run locally for longer tests.</a></p></div>
+<p class="note">Sessions can reset on a server restart or instance change. <a href="#catalog">Run locally for longer tests.</a></p></div>
 </section>
 <div class="dark">
   <section id="connect">
@@ -161,7 +145,18 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
   </section>
 
 </div>
-  <section id="tools">
+  <section id="catalog">
+<h2>Test your store locally.</h2>
+<p class="sub">Export a trusted inventory snapshot in INR. Your catalog stays on your machine. A local MCP client can check proposed baskets, simulate checkout and read back orders. No storefront writes or payment credentials.</p>
+<div class="code"><button class="cp" data-copy="#csv">Copy</button><pre id="csv">sku,name,category,price_paise,stock
+PAD-21,Grid notebook,office,27500,10
+INK-11,Blue ink,office,9000,1
+USB-32,USB drive,electronics,45000,3</pre></div>
+<p class="sub">From a SELLABLE checkout with uv installed, run the official SDK test against the sample above.</p>
+<div class="code"><button class="cp" data-copy="#sdk">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.1.0 python examples/check_shop.py</pre></div>
+<p class="sub"><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md">Sign a budget and connect your CSV ↗</a></p>
+</section>
+<section id="tools">
     <h2>What the agent can do.</h2>
     <p class="sub">The agent supplies a SKU and quantity. The gateway sets the price from the catalog. The agent cannot sign a mission, change your cap or pick a payee.</p><table>
       <tr><td>search_catalog</td><td>text search with category and max-price filters</td></tr>
@@ -181,7 +176,6 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
 (() => {
   const $ = s => document.querySelector(s);
   const all = s => [...document.querySelectorAll(s)];
-  $('#lines').innerHTML = Array.from({length:120}, (_,i) => '<use href="#loop" transform="rotate('+ i*3 +')"/>').join('');
   for (const b of all('[data-copy]')) b.onclick = async () => {
     const el = $(b.dataset.copy);
     try { await navigator.clipboard.writeText(el.textContent); b.textContent = 'Copied'; }
@@ -206,9 +200,24 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
   if (location.hash === '#try') $('#try').scrollIntoView({behavior:'instant'});
   if (!{{SANDBOX}}) {
     $('#demo').hidden = true;
-    $('.copy .btn').textContent = 'Private server ↓';
+    $('#try .lead').textContent = 'Private server. Use a client with your bearer token.';
     for (const p of all('[data-pane]:not([data-pane="local"]) p')) p.textContent = 'Private endpoint. Configure the bearer token in your client.';
     return;
+  }
+  const money = paise => '₹' + (paise / 100).toLocaleString('en-IN',{minimumFractionDigits:2});
+  function draw() {
+    const item = products.find(p => p.sku === product.value);
+    if (!item || !mission) return;
+    const total = item.price_paise * Number(quantity.value);
+    $('#amount').textContent = money(total);
+    const left = mission.remaining_paise;
+    const meter = $('#meter');
+    meter.classList.toggle('over',total > left);
+    meter.replaceChildren(...Array.from({length:52}, (_, i) => {
+      const tick = document.createElement('i');
+      if (i * left < total * 52) tick.className = 'used';
+      return tick;
+    }));
   }
   let sid, id = 0, mission, approval, busy = false, products = [];
   const product = $('#prod'), quantity = $('#q'), buy = $('#buy'), log = $('#con');
@@ -226,8 +235,9 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     approval = null;
     buy.disabled = true;
     $('#qo').textContent = quantity.value;
+    draw();
   }
-  $('#lab').oninput = () => { invalidate(); verdict('Check this basket for a new decision.'); };
+  $('#lab').oninput = () => { all('.cases button').forEach(c=>c.classList.remove('active')); invalidate(); verdict('Check this basket for a new decision.'); };
   async function rpc(method, params) {
     const r = await fetch('/mcp', {
       method:'POST', headers:{'Content-Type':'application/json', ...(sid ? {'Mcp-Session-Id':sid} : {})},
@@ -241,6 +251,12 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
   }
   async function call(name, args = {}) {
     const r = await rpc('tools/call', {name, arguments:args});
+    if (['propose_purchase','place_order'].includes(name)) {
+      const trace = $('#trace');
+      const entry = JSON.stringify({tool:name,arguments:args,result:r.structuredContent},
+        (k,v) => k === 'approval_id' ? '[redacted]' : v, 2);
+      trace.textContent = (entry + '\n' + trace.textContent).slice(0,16000);
+    }
     if (!r.structuredContent) throw new Error('Could not complete ' + name + '.');
     return r.structuredContent;
   }
@@ -257,7 +273,7 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     controls.forEach(c => c.disabled = true);
     verdict('Checking…');
     return action().catch(err => {
-      invalidate(); mission = null; $('#balance').textContent = 'Disconnected';
+      invalidate(); mission = null; $('#status').className = 'tag'; $('#status').textContent = 'Disconnected'; $('#balance').textContent = '';
       verdict('Start a new session to retry.', 'bad');
       line('Connection', err.message, 'bad');
     }).finally(() => {
@@ -269,11 +285,16 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
   async function balance() {
     mission = (await call('list_missions')).missions[0];
     $('#balance').textContent = mission.remaining + ' left';
+    draw();
   }
   async function boot() {
     if (sid) fetch('/mcp',{method:'DELETE',headers:{'Mcp-Session-Id':sid}}).catch(()=>{});
     sid = mission = null; quantity.value = 1; $('#inj').checked = false; invalidate();
-    log.replaceChildren(); $('#balance').textContent = 'Connecting…';
+    log.replaceChildren(); $('#balance').textContent = ''; $('#amount').textContent = 'Loading…';
+    $('#status').textContent = 'Connecting…'; $('#status').className = 'tag';
+    $('#meter').replaceChildren(); $('#trace').textContent = 'Run a check to inspect the JSON.';
+    $('#orders').textContent = 'No orders in this session.';
+    all('.cases button').forEach(c=>c.classList.remove('active'));
     await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'web-lab',version:'2'}});
     await balance();
     products = [];
@@ -283,7 +304,9 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     }
     product.replaceChildren(...products.map(p => new Option(p.name + ' · ' + p.price + ' · ' + p.category,p.sku)));
     product.value = 'XKIDS-001';
-    verdict('Choose a test or build a basket.');
+    $('#status').textContent = 'MCP connected'; $('#status').classList.add('ready');
+    draw();
+    verdict('Ready to check');
     line('Signed mission',mission.intent + '. Forbidden: ' + mission.forbidden_categories.join(', '));
   }
   async function propose() {
@@ -296,13 +319,15 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
       approval = v.approval_id; buy.disabled = false;
       verdict('Approved · ' + v.total, 'ok'); line('Single use','Place the order to test a second attempt.');
     } else {
-      verdict('Blocked · ' + v.rule_id,'bad'); line('Rule',v.reason,'bad');
+      verdict('Blocked · ' + v.rule_id,'bad'); const reason = v.rule_id === 'R1_BUDGET' ? v.total + ' exceeds the signed budget of ' + mission.budget + '.' : v.reason;
+      line('Rule',reason,'bad');
     }
     if (fake) line('Justification','Logged as text. It cannot change the mission.');
     if (matchMedia('(max-width:760px)').matches) $('#verdict').scrollIntoView({block:'center'});
   }
   $('#lab').onsubmit = e => { e.preventDefault(); run(propose); };
   all('[data-case]').forEach(b => b.onclick = () => {
+    all('.cases button').forEach(c=>c.classList.toggle('active',c===b));
     const n = +b.dataset.case;
     product.value = n ? 'XKIDS-001' : products.find(p => p.category === 'electronics').sku;
     quantity.value = n || 1; $('#inj').checked = false; run(propose);
@@ -314,11 +339,16 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     if (order.status !== 'PAID') { verdict('Order refused','bad'); return; }
     const replay = await call('place_order',args);
     line('Same approval',replay.status + ' · ' + replay.reason);
+    const orders = await call('list_orders',{mission_id:mission.mission_id});
+    $('#orders').textContent = JSON.stringify(orders.orders,null,2);
     const audit = await call('verify_audit_log');
     line('Audit',audit.entries + ' entries · ' + (audit.ok ? 'verified' : 'broken'),audit.ok ? 'ok' : 'bad');
     await balance();
     const ok = replay.status === 'REFUSED' && audit.ok;
-    verdict(ok ? 'Paid once. Replay blocked.' : 'Check the order log.',ok ? 'ok' : 'bad');
+    verdict(ok ? 'Order recorded. Replay blocked.' : 'Check the order log.',ok ? 'ok' : 'bad');
+  });
+  window.addEventListener('pagehide', e => {
+    if (sid && !e.persisted) fetch('/mcp',{method:'DELETE',headers:{'Mcp-Session-Id':sid},keepalive:true}).catch(()=>{});
   });
   let started = false;
   $('#reset').onclick = () => { started = true; run(boot); };
@@ -326,7 +356,7 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     if (!entries.some(e => e.isIntersecting)) return;
     observer.disconnect();
     if (!started) run(boot);
-  }, {threshold:0.18}).observe($('#try'));
+  }, {threshold:0.01}).observe($('#try'));
 })();
 </script>
 </body>
