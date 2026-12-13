@@ -1,29 +1,7 @@
-money-path:
-  - changed-files:
-      - any-glob-to-any-file:
-          - apps/api/gateway/**
-          - apps/api/approval.py
-          - apps/api/execution*.py
-          - apps/api/razorpay_client.py
-          - apps/api/webhook/**
-          - apps/api/mandates/**
-          - apps/api/audit/**
-          - mcp_server/store.py
-
-mcp-server:
-  - changed-files:
-      - any-glob-to-any-file: mcp_server/**
-
-docs:
-  - changed-files:
-      - any-glob-to-any-file:
-          - docs/**
-          - '*.md'
-
-tests:
-  - changed-files:
-      - any-glob-to-any-file: tests/**
-
-ci:
-  - changed-files:
-      - any-glob-to-any-file: .github/**
+{
+  "money-path": ["apps/api/gateway/**", "apps/api/approval.py", "apps/api/execution*.py", "apps/api/razorpay_client.py", "apps/api/webhook/**", "apps/api/mandates/**", "apps/api/audit/**", "mcp_server/store.py"],
+  "mcp-server": ["mcp_server/**"],
+  "docs": ["docs/**", "**/*.md"],
+  "tests": ["tests/**"],
+  "ci": [".github/**"]
+}

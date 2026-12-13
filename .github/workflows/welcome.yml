@@ -1,18 +1,13 @@
 name: Welcome
 
-# Greets someone on their first issue or pull request here. Uses
-# pull_request_target so it also runs for forks; it never checks out
-# their code.
-
+# Pull requests are handled by labeler.yml from the default branch.
 on:
   issues:
-    types: [opened]
-  pull_request_target:
     types: [opened]
 
 permissions:
   issues: write
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   welcome:
@@ -25,7 +20,3 @@ jobs:
             Thanks for opening your first issue here. A maintainer will reproduce it and reply.
             If it is a way to make an agent move money it shouldn't, please close this and
             report it privately instead: https://github.com/HarshDubey23/SELLABLE/security/advisories/new
-          pr-message: |
-            Thanks for your first pull request. Before review, please check that `make ci` passes
-            locally and that any change near money comes with a test for the refusal path
-            (see CONTRIBUTING.md). Questions are welcome in Discussions.

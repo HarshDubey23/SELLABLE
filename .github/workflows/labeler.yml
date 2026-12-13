@@ -1,18 +1,31 @@
 name: Label pull requests
 
-# Labels a pull request by the area it touches, so changes on the money
-# path are easy to spot. Rules live in .github/labeler.yml.
-
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/labeler.yml', '.github/labeler.yml', '.github/triage.cjs']
 
 permissions:
   contents: read
   pull-requests: write
+  issues: write
+
+concurrency: community-triage
 
 jobs:
-  label:
+  triage:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/labeler@v5
+      # Only read trusted scripts from main. Fork contents never run here.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@v8
+        with:
+          script: await require('./.github/triage.cjs')({github, context})
