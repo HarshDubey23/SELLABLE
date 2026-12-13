@@ -16,5 +16,10 @@
       "source": "/mcp",
       "destination": "/api/index?route=mcp"
     }
-  ]
+  ],
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "index.html"
+    }
+  }
 }

@@ -2,21 +2,33 @@
 
 # SELLABLE
 
-### Autonomous commerce without autonomous money
+**Give your AI shopping agent a budget it has to follow.**
 
-**An AI agent that can shop for you, and structurally cannot spend your money.**
+[Try the live sandbox](https://sellable-mcp.vercel.app/#try) · [Connect an agent](https://sellable-mcp.vercel.app/#connect) · [Install from PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Live demo](https://sellable-mcp.vercel.app/#try) · [Overspend Challenge](CHALLENGE.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
-
-<a href="https://sellable-mcp.vercel.app/#try"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
+<a href="https://sellable-mcp.vercel.app/#try"><img src="docs/assets/sellable-home.jpg" width="960" alt="SELLABLE blocks a ₹2,094 basket because the signed budget is ₹2,000. Open the interactive sandbox."></a>
 
 </div>
 
----
+An AI agent picks products and quantities. SELLABLE looks up the prices, checks the basket against a signed shopping mission and issues a single-use approval. The public sandbox simulates checkout. No card or API key is required.
+
+## Try three decisions in your browser
+
+Open the [playground](https://sellable-mcp.vercel.app/#try) with a fresh ₹2,000 mission. Run these examples in order.
+
+| Choose | What you should see | What it tests |
+| --- | --- | --- |
+| **Try six copies** | Six ₹349 books cost ₹2,094. `R1_BUDGET` blocks the basket. | Spending limit |
+| **Try electronics** | A ₹999 charger fits the budget. `R2_FORBIDDEN` still blocks it. | Category restriction |
+| **Buy one book → Place order** | The simulated order leaves ₹1,651. Reusing the approval fails. | Single use and audit verification |
+
+Try the fake instruction checkbox with an over-budget basket. Can you change the verdict? [Take the Overspend Challenge](CHALLENGE.md) or [add a regression test](tests/mcp/). For a security issue, [report it privately](SECURITY.md).
+
+[Run locally](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations)
 
 ## At a glance
 
@@ -278,7 +290,9 @@ make truth                           # regenerate the evidence file
 
 ## Deploy
 
-Two services, both described in [`render.yaml`](render.yaml):
+The [public playground](https://sellable-mcp.vercel.app/) uses a static page and a Vercel Python function pinned to the published package. [Deployment instructions](deploy/vercel/README.md) cover the build and session limits.
+
+For a persistent process, [`render.yaml`](render.yaml) describes two services.
 
 | Service | Start command | Needs |
 |---|---|---|
