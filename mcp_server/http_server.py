@@ -257,7 +257,18 @@ def landing(host: str, sandbox: bool) -> str:
     mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
             "stationery, with electronics forbidden. Payments are simulated; nothing is charged."
             if sandbox else "Private server. Requests need the bearer token the operator set.")
-    page = (Path(__file__).with_name("landing.html")).read_text(encoding="utf-8")
+    import base64
+
+    web = Path(__file__).with_name("web")
+    page = (web.parent / "landing.html").read_text(encoding="utf-8")
+    style = (web / "site.css").read_text(encoding="utf-8")
+    for font in ("anton", "dm"):
+        encoded = base64.b64encode((web / (font + ".woff2")).read_bytes()).decode("ascii")
+        style = style.replace("{{" + font + "}}", encoded)
+    script = (web / "sandbox.js").read_text(encoding="utf-8")
+    script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
+    page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
+    page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))
     return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
                 .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
 

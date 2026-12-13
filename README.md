@@ -2,21 +2,23 @@
 
 **Test whether an AI shopping agent can overspend before you connect it to checkout.**
 
-[Run the live check](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+[Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Merchant integration](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[![Run a live check of six books against a signed ₹2,000 limit](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#proof)
+[![Predict three checkout decisions in the SELLABLE challenge](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#proof)
 
 The agent chooses SKUs and quantities. The server looks up prices, checks the signed budget and product rules, and binds a single-use approval to that basket. The [private merchant workspace](docs/merchant.md) also requires a human decision.
 
 **All orders in these examples are simulated.** The store connectors read inventory snapshots. They never charge a card or create a merchant order.
 
+Browse tools on [Glama](https://glama.ai/mcp/servers/HarshDubey23/SELLABLE) or inspect the [official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.HarshDubey23%2Fsellable/versions/latest).
+
 ## 60-second start
 
-Open the [live check](https://sellable-mcp.vercel.app/#proof) and select **Run live check**. Or get the raw result without an account, API key or model:
+Open the [checkout challenge](https://sellable-mcp.vercel.app/#proof). Predict three decisions, expand **Server evidence** and copy your score to challenge a friend. Or get the raw result without an account, API key or model:
 
 ```sh
 curl -sS -X POST https://sellable-mcp.vercel.app/proof

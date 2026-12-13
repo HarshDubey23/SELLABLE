@@ -61,4 +61,4 @@ include = ["mcp_server*", "apps", "apps.api", "apps.api.gateway", "apps.api.nego
 py-modules = []
 
 [tool.setuptools.package-data]
-mcp_server = ["landing.html", "review.html"]
+mcp_server = ["landing.html", "review.html", "web/*"]

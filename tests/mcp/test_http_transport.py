@@ -140,3 +140,16 @@ def test_private_mode_requires_the_token(tmp_path):
         assert st == 200 and headers.get("Mcp-Session-Id")
     finally:
         s.close()
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_landing_bundles_game_and_client_without_external_build(sandbox):
+    from mcp_server.http_server import landing
+
+    page = landing("localhost:8765", sandbox)
+    assert page.count("data:font/woff2;base64,") == 2
+    assert 'id="proof"' in page and 'id="share"' in page
+    assert 'class="runner"' in page and 'id="lab"' in page
+    assert "http://localhost:8765/mcp" in page
+    assert "if (!" + str(sandbox).lower() + ")" in page
+    assert "{{" not in page
