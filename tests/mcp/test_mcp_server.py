@@ -69,6 +69,26 @@ def test_search_returns_real_skus(setup):
     assert c.tool("get_product", sku=res[0]["sku"])["sku"] == res[0]["sku"]
 
 
+def test_search_plural_queries(setup):
+    c, _, _ = setup
+    for singular, plural in (("novel", "novels"), ("laptop", "laptops"),
+                             ("notebook", "notebooks"), ("cricket bat", "cricket bats"),
+                             ("glass", "glasses")):
+        expected = c.tool("search_catalog", query=singular, max_results=25)
+        assert expected["count"] or singular == "glass"
+        assert c.tool("search_catalog", query=plural, max_results=25) == expected
+
+
+def test_search_category_help(setup):
+    c, _, _ = setup
+    books = c.tool("search_catalog", category="books")
+    assert books["count"] > 0
+    assert c.tool("search_catalog", category="Books") == books
+    missing = c.tool("search_catalog", category="book")
+    assert missing["count"] == 0 and missing["results"] == []
+    assert "books" in missing["hint"]
+
+
 def test_happy_path_and_single_use(setup):
     c, mid, _ = setup
     sku = cheapest(c, "books")
