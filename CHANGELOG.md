@@ -8,6 +8,10 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- Catalog search handles simple plurals and case-insensitive categories (#70).
+- Clarified local MCP client verification and documented the PyPI quickstart (#68).
+
 ## [2.1.0] - 2026-12-13
 
 The first version on PyPI.
@@ -23,7 +27,7 @@ The first version on PyPI.
 - `sellable-mcp audit log [--limit N] [--mission ID]`: readable audit events (#19).
 - `sellable-mcp config --client claude|cursor|vscode|windsurf` (#20).
 - `sellable-mcp catalog search/get` (#17) and `sellable-mcp mission inspect` (#18).
-- MCP setup snippets for Zed, Cline and Continue (#10, untested).
+- MCP setup snippets for Zed, Cline and Continue (see [client verification](mcp_server/README.md#client-verification)).
 
 ### Changed
 - Keyword planner matches simple plurals ("laptops" finds a laptop) (#7).

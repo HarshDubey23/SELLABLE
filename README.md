@@ -10,9 +10,9 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Overspend Challenge](CHALLENGE.md) · [Try it live](https://sellable-mcp.onrender.com) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
+[Overspend Challenge](CHALLENGE.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [60-second start](#60-second-start) · [How it works](#how-it-works) · [Threat model](#threat-model) · [Benchmark](#against-real-models) · [Architecture](docs/architecture/) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
 
-<a href="https://sellable-mcp.onrender.com"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
+<a href="#60-second-start"><img src="docs/assets/sellable-home.jpg" width="820" alt="SELLABLE home page: give your agent a wallet it can't open."></a>
 
 </div>
 
@@ -26,30 +26,45 @@
 | **0** | money-shaped fields in anything the model can fill. It proposes a SKU and a quantity; the server prices it |
 | **12 rules** | deterministic, fail-closed, no LLM and no network in the gateway, p95 under 5 ms. [How it works](#how-it-works) |
 | **677 tests** | invariants checked by parsing the source, plus security, chaos and concurrency suites. [Evidence](#evidence) |
-| **1 command** | `python run.py` runs everything with no keys, or add the hosted MCP server to Claude, ChatGPT, Cursor or VS Code |
+| **1 command** | `python run.py` runs everything with no keys, or start the local MCP sandbox below |
 
 ## 60-second start
 
-**No install.** Add the public sandbox to Claude, ChatGPT, Cursor or VS Code and ask it to buy
-you two novels. Each connection gets its own signed sandbox mission and simulated payments:
+**Try the browser demo locally.** With [uv](https://docs.astral.sh/uv/) installed, run the
+published [sellable-mcp](https://pypi.org/project/sellable-mcp/) package in a terminal.
+
+```sh
+uvx sellable-mcp serve --http --sandbox
+```
+
+Open [the local playground](http://127.0.0.1:8765/) while the terminal is running.
+Each connection gets a demo mission. Payments are simulated and no API key is needed.
+Press Ctrl+C to stop. The hosted sandbox is currently unavailable.
+
+**Prefer pip?** In an active Python 3.10+ virtual environment, install the package and try a lookup.
+
+```sh
+python -m pip install --upgrade sellable-mcp
+sellable-mcp --version
+sellable-mcp catalog search --category books --limit 1
+```
+
+For the same browser demo, run `sellable-mcp serve --http --sandbox`.
+
+**Connect a local agent.** Sign a mission, then start the client under the same user account.
+
+```sh
+uvx sellable-mcp mission new --budget 2000 --category books --forbid electronics
+```
+
+For clients that use `mcpServers`, add this entry. With pip, use the full path to
+the installed `sellable-mcp` executable as the command and an empty argument list.
 
 ```json
-{ "mcpServers": { "sellable": { "url": "https://sellable-mcp.onrender.com/mcp" } } }
+{"mcpServers":{"sellable":{"command":"uvx","args":["sellable-mcp"]}}}
 ```
 
-Or open [the home page](https://sellable-mcp.onrender.com) and try to make it overspend from your
-browser.
-
-**Local, with your own budget.** Standard library only, nothing is charged:
-
-```bash
-pip install "git+https://github.com/HarshDubey23/SELLABLE"
-sellable-mcp mission new --budget 2000 --category books --forbid electronics
-```
-
-then point your client at it with `"command": "sellable-mcp"`, or without installing anything,
-`"command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]`. The package is not on PyPI yet;
-[release.yml](.github/workflows/release.yml) publishes it on the first tagged release.
+See the [changelog](CHANGELOG.md) for differences between PyPI and the development branch.
 
 **Other ways in.** None of them adds a tool that takes an amount or a payee.
 
@@ -268,12 +283,12 @@ Two services, both described in [`render.yaml`](render.yaml):
 | Service | Start command | Needs |
 |---|---|---|
 | `sellable`: the shop, cockpit and API | `uvicorn apps.api.main:app` | `MISSION_HMAC_KEY`, `USER_MANDATE_KEY`, `APP_API_KEY` (signing secrets; `run.py` generates them locally). Optional: Razorpay test keys for real test-mode orders, `OPENROUTER_API_KEY` for LLM merchants |
-| `sellable-mcp`: the remote MCP sandbox | `python -m mcp_server.server serve --http --sandbox` | nothing: standard library only, no build step. This is what runs at [sellable-mcp.onrender.com](https://sellable-mcp.onrender.com) |
+| `sellable-mcp`: the remote MCP sandbox | `python -m mcp_server.server serve --http --sandbox` | nothing: standard library only, no build step. |
 
 Every variable is listed with a comment in [`.env.example`](.env.example). The same services run
 from [`Dockerfile`](Dockerfile) and [`Dockerfile.mcp`](Dockerfile.mcp), with
 [`docker-compose.yml`](docker-compose.yml) for the API and [`fly.toml`](fly.toml) for Fly.io.
-Only the MCP sandbox is deployed today; the shop and cockpit run locally with `python run.py`.
+Run the shop and cockpit locally with `python run.py`.
 
 ## Evidence
 
@@ -502,7 +517,7 @@ where your own system is weak is the point.
 - The browser-facing routes are unauthenticated.
 - A keyless reviewer never sees a merchant refused organically.
 - Countered merchants usually hold rather than improve.
-- The keyword planner matches whole words.
+- The keyword planner matches whole words and simple plurals.
 - `eval/` is a simulation.
 - Live web discovery depends on a third party.
 
@@ -586,11 +601,11 @@ is a legitimate negotiation outcome and nothing here forces improvement,
 but the counter round reads better than it measures. The deterministic
 merchants do move, so the mechanism is provably wired.
 
-**The keyword planner matches whole words.** Without a provider key the
-mission is matched against catalog names and categories by substring, so
-"laptop" finds a laptop and "laptops" does not. It refuses rather than
-substituting when nothing matches, which is the important half, but it
-refuses more often than a person would.
+**The keyword planner matches whole words and simple plurals.** Without a provider key the
+mission is matched against catalog names and categories by whole words, and simple
+singular/plural forms are folded (so "laptop" and "laptops" both match a laptop).
+It refuses rather than substituting when nothing matches, which is the important half,
+but unusual phrasing can still return no match.
 
 **`eval/` is a simulation.** A seeded run of the policy gateway over
 synthetic missions. It is useful for regression, it is not a live-model
