@@ -13,11 +13,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..money_types import Money
 from .score import OfferFacts, ScoredOffer
 
 
 def _rupees(paise: int) -> str:
-    return f"Rs {abs(paise) / 100:,.0f}"
+    return Money.from_paise(abs(paise)).format_inr()
 
 
 def explain_winner(*, winner: ScoredOffer, ranked: list[ScoredOffer],
