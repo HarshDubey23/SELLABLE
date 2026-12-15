@@ -652,3 +652,54 @@ def test_append_refuses_to_extend_a_damaged_log(tmp_path, monkeypatch):
     with pytest.raises(store.AuditError, match="sellable-mcp audit verify"):
         store.append_audit({"type": "PROPOSAL"})
     assert log.read_bytes() == b'{"broken":'
+
+
+def test_search_matches_whole_words_and_ranks_by_quality(setup):
+    c, _, _ = setup
+
+    for q in ("bat", "cricket bat"):
+        top = c.tool("search_catalog", query=q, max_results=5)["results"]
+        assert top and all("bat" in r["name"].lower() for r in top)
+        assert all("airpods" not in r["name"].lower() for r in top)
+
+    # "true" must not match boolean attribute values (anc: true, veg: true, etc.).
+    true_hits = c.tool("search_catalog", query="true", max_results=25)["results"]
+    for r in true_hits:
+        full = c.tool("get_product", sku=r["sku"])
+        text = f"{full['name']} {full.get('description', '')}".lower()
+        assert "true" in text.split()
+
+    # Pens rank ahead of USB drives whose family is "pen drive".
+    pens = c.tool("search_catalog", query="pen", max_results=4)["results"]
+    assert len(pens) == 4
+    assert all("pen" in r["name"].lower() for r in pens)
+    assert all("sandisk" not in r["name"].lower() for r in pens)
+
+
+def test_search_catalog_is_fast_and_ignores_attribute_keys():
+    import time
+
+    from mcp_server.server import tool_search_catalog
+
+    # Attribute key "battery_h" must not match "battery_h" or "bat".
+    bat_skus = {r["sku"] for r in tool_search_catalog(query="bat", max_results=25)["results"]}
+    assert "XEAR-006" not in bat_skus  # AirPods Pro
+    assert "XHDPH-006" not in bat_skus  # Sony WH-1000XM5
+
+    t0 = time.perf_counter()
+    for q in ("bat", "cricket bat", "pen", "laptop", "true"):
+        tool_search_catalog(query=q, max_results=8)
+    elapsed_ms = (time.perf_counter() - t0) * 1000 / 5
+    assert elapsed_ms < 50.0
+
+
+def test_search_uses_the_catalog_in_place_now(monkeypatch):
+    # merchant.py and replay.py swap server.CATALOG after import; search must not use stale words.
+    import mcp_server.server as srv
+
+    sku = next(iter(srv.CATALOG))
+    monkeypatch.setattr(srv, "CATALOG", {sku: {"name": "Brass Teapot", "category": "kitchen",
+                                               "price_paise": 50000, "description": "",
+                                               "attributes": {}, "stock": 3}})
+    monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
+    assert [r["sku"] for r in srv.tool_search_catalog("teapot")["results"]] == [sku]
