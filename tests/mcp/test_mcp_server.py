@@ -314,6 +314,34 @@ def test_cli_audit_log(setup):
     assert [x["type"] for x in last] == ["ORDER"]
 
 
+@pytest.mark.parametrize("on_path", [True, False])
+def test_config_uses_running_entry_point(tmp_path, monkeypatch, on_path):
+    from mcp_server.cli import _client_config
+
+    scripts = tmp_path / "with spaces"
+    scripts.mkdir()
+    executable = scripts / ("sellable-mcp.exe" if os.name == "nt" else "sellable-mcp")
+    executable.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(scripts) if on_path else "")
+    monkeypatch.setattr(sys, "argv", [str(executable), "config"])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SELLABLE_HOME", "missions")
+    expected = {"command": str(executable), "args": [],
+                "env": {"SELLABLE_HOME": str(tmp_path / "missions")}}
+    assert _client_config("windsurf")["mcpServers"]["sellable"] == expected
+    assert _client_config("vscode")["servers"]["sellable"] == {"type": "stdio", **expected}
+
+
+def test_config_without_installed_entry_point(monkeypatch):
+    from mcp_server.cli import _client_config
+
+    monkeypatch.setattr(sys, "argv", ["server.py", "config"])
+    monkeypatch.delenv("SELLABLE_HOME", raising=False)
+    assert _client_config("claude")["mcpServers"]["sellable"] == {
+        "command": "uvx", "args": ["sellable-mcp"]
+    }
+
+
 def test_cli_config_client(tmp_path):
     default = json.loads(cli(tmp_path, "config").stdout)
     assert set(default) == {"mcpServers"} and "sellable" in default["mcpServers"]

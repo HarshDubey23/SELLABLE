@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- `sellable-mcp config` now points desktop clients to the running installation and carries over a custom `SELLABLE_HOME`.
+
 ### Added
 - Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
 

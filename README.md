@@ -72,7 +72,7 @@ These figures are from [generated evidence](docs/generated/truth.json) at commit
 
 | Measure | Recorded result |
 |---|---|
-| Tests | **677 passed**, 10 skipped |
+| Tests | **757 passed**, 10 skipped |
 | Adversarial scenarios | **8 of 8 blocked** |
 | Policy rules | 12, in one canonical registry |
 | Gateway latency | p95 under 5 ms for in-process evaluation |
