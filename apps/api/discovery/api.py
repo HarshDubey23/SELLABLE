@@ -371,7 +371,12 @@ async def api_discovery_payment_status(order_id: str) -> dict[str, Any]:
         "SELECT * FROM payment_executions WHERE remote_order_id = ?", (order_id,))
     ledger_entry = payment_ledger.get(order_id)
 
-    if ledger_entry and ledger_entry.get("status") == "captured":
+    if (ledger_entry and ledger_entry.get("status") == "captured"
+            and ledger_entry.get("amount_paise") != order["amount_paise"]):
+        # A capture for a different amount is not a payment of this order;
+        # the webhook parked it as NEEDS_RECONCILIATION, so say the same.
+        settlement = "CAPTURED_AMOUNT_MISMATCH_NEEDS_RECONCILIATION"
+    elif ledger_entry and ledger_entry.get("status") == "captured":
         settlement = "CAPTURED_CONFIRMED_BY_SIGNED_WEBHOOK"
     elif ledger_entry:
         settlement = f"WEBHOOK_REPORTED_{ledger_entry['status'].upper()}"

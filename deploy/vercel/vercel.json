@@ -1,0 +1,29 @@
+{
+  "rewrites": [
+    {
+      "source": "/proof",
+      "destination": "/api/index?route=proof"
+    },
+    {
+      "source": "/",
+      "destination": "/api/index?route=index.html"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/index?route=health"
+    },
+    {
+      "source": "/stats",
+      "destination": "/api/index?route=stats"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/index?route=mcp"
+    }
+  ],
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "index.html"
+    }
+  }
+}

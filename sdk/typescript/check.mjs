@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {Sellable} from './dist/index.js';
+const client = await Sellable.connect(process.env.SELLABLE_AGENT_TOKEN, process.env.MERCHANT_URL);
+const [mission] = await client.missions();
+assert.equal((await client.search('notebook'))[0].sku,'PAD-21');
+const p = await client.propose(mission.mission_id, 'PAD-21', 1);
+assert.equal(p.decision, 'PENDING');
+assert.equal((await client.place(p.approval_id)).status, 'REFUSED');
+assert.equal((await client.audit()).ok,true);
+console.log(p.approval_id);

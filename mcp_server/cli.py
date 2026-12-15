@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import math
+import sys
 import time
 
 from mcp_server import store
@@ -50,9 +51,9 @@ def _inspect(mission_id: str) -> dict | None:
             "order_ids": [o["order_id"] for o in orders], "approval_ids": list(apvs)}
 
 
-def _audit_rows(limit: int, mission: str | None) -> list[dict]:
+def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[dict]:
     rows = []
-    for e in store.audit_entries():
+    for e in entries:
         b = e["body"]
         if mission and b.get("mission_id") != mission:
             continue
@@ -66,16 +67,21 @@ def _audit_rows(limit: int, mission: str | None) -> list[dict]:
 
 
 def _client_config(client: str | None) -> dict:
-    # shortcut: git fallback while sellable-mcp is not on PyPI; use plain `uvx sellable-mcp` once it is (#20).
-    cmd = "sellable-mcp" if shutil.which("sellable-mcp") else "uvx"
-    args = [] if cmd == "sellable-mcp" else [
-        "--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
+    cmd, args = "uvx", ["sellable-mcp"]
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
         return {"servers": {"sellable": {"type": "stdio", "command": cmd, "args": args}}}
     return {"mcpServers": {"sellable": {"command": cmd, "args": args}}}
 
 
 def main(argv: list[str]) -> int:
+    try:
+        return _run(argv)
+    except store.AuditError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+
+def _run(argv: list[str]) -> int:
     from mcp_server.server import SERVER_INFO  # single source of truth for the version
     ap = argparse.ArgumentParser(prog="sellable-mcp")
     ap.add_argument("--version", action="version",
@@ -112,6 +118,16 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "mission" and a.action == "new":
+        # Refuse missions that could never buy anything instead of signing them.
+        from apps.api.products import CATALOG
+        known = sorted({p["category"] for p in CATALOG.values()})
+        unknown = sorted(set(a.category + a.forbid) - set(known))
+        if unknown:
+            ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
+        if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
+            ap.error("--budget must be a positive number of rupees")
+        if not math.isfinite(a.hours) or a.hours <= 0:
+            ap.error("--hours must be a positive number")
         intent = a.intent or f"Buy {', '.join(a.category)} items within ₹{a.budget:,.0f}"
         rec = store.new_mission(intent=intent, budget_paise=int(round(a.budget * 100)),
                                 allowed=a.category, forbidden=a.forbid, hours=a.hours)
@@ -126,6 +142,7 @@ def main(argv: list[str]) -> int:
         if a.mission_id not in ms:
             print(f"unknown mission {a.mission_id}")
             return 1
+        store.audit_entries()
         ms[a.mission_id]["revoked"] = True
         store.save_missions(ms)
         store.append_audit({"type": "MISSION_REVOKED", "mission_id": a.mission_id, "by": "user-cli"})
@@ -147,7 +164,12 @@ def main(argv: list[str]) -> int:
     elif a.cmd == "orders":
         _print(list(store.orders().values()))
     elif a.cmd == "audit" and a.action == "log":
-        _print(_audit_rows(a.limit, a.mission))
+        entries, report = store.inspect_audit()
+        _print(_audit_rows(entries, a.limit, a.mission))
+        if not report["ok"]:
+            detail = report.get("error", f"broken chain at sequence {report['first_bad_seq']}")
+            print(f"audit.jsonl: {detail}", file=sys.stderr)
+            return 2
     elif a.cmd == "audit":
         res = store.verify_audit()
         _print(res)

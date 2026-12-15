@@ -1,0 +1,165 @@
+"""Single-merchant, loopback-only approval service. Run in its own process."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import time
+from contextlib import closing, contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from mcp_server import server, sources, store
+
+
+@contextmanager
+def transaction():
+    with closing(sqlite3.connect(store.home() / "merchant.sqlite3", timeout=10)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        token = store.database.set(db)
+        try:
+            yield db
+            db.commit()
+        finally:
+            store.database.reset(token)
+
+
+def initialize(products, budget, allowed, forbidden, hours):
+    categories = {p["category"] for p in products.values()}
+    if (not products or not 0 < budget <= 10**9 or not 0 < hours <= 720 or not allowed
+            or not set(allowed + forbidden) <= categories or set(allowed) & set(forbidden)):
+        raise ValueError("Check catalog, categories, budget and lifetime")
+    config = json.dumps([products, budget, sorted(allowed), sorted(forbidden), hours], sort_keys=True)
+    fingerprint = hashlib.sha256(config.encode()).hexdigest()
+    with transaction() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id))")
+        db.execute("CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,body TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS snapshot(hash TEXT PRIMARY KEY)")
+        saved = db.execute("SELECT hash FROM snapshot").fetchone()
+        if saved:
+            if saved[0] != fingerprint or not store.key() or not store.missions():
+                raise ValueError("Snapshot or policy changed, or state missing. Use a new private data directory.")
+            store.audit_entries()
+        else:
+            db.execute("INSERT INTO snapshot VALUES(?)", (fingerprint,))
+            store.new_mission(intent="Merchant review: " + ", ".join(allowed),
+                              budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
+    server.CATALOG = products
+
+
+def reviews():
+    rows = []
+    for aid, a in store.approvals().items():
+        state = a.get("review", "PENDING")
+        if a["used"]:
+            state = "ORDERED"
+        elif time.time() >= a["expires_at"] and state != "DENIED":
+            state = "EXPIRED"
+        items = [{"sku": s, "name": server.CATALOG[s]["name"], "qty": q} for s, q in a["items"]]
+        rows.append(dict(id=aid, state=state, items=items, amount=a["amount_paise"],
+                         mission=a["mission_id"], expires=a["expires_at"]))
+    return {"reviews": rows[::-1], "orders": list(store.orders().values()), "audit": store.verify_audit()}
+
+
+def decide(aid, decision):
+    records = store.approvals()
+    rec = records.get(aid)
+    if decision not in ("APPROVED", "DENIED") or not rec or rec.get("review") or rec["used"]:
+        raise ValueError("Invalid or already reviewed")
+    if time.time() >= rec["expires_at"]:
+        raise ValueError("Expired")
+    rec["review"] = decision
+    store.save_approvals(records)
+    store.append_audit({"type": "HUMAN_REVIEW", "approval_id": aid,
+                        "decision": decision, "proposal_hash": rec["proposal_hash"]})
+    return {"state": decision}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, value=None, html=False):
+        body = value if html else b"" if value is None else json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8" if html else "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; "
+                         "style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self):
+        address = f"127.0.0.1:{self.server.server_port}"
+        return self.headers.get("Host") == address and self.headers.get("Origin") in (None, "http://" + address)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(403)
+        if self.path == "/":
+            return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
+        self.reply(405 if self.path == "/mcp" else 404)
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.reply(403)
+        if self.path not in ("/mcp", "/reviews", "/decide"):
+            return self.reply(404)
+        key = self.server.agent if self.path == "/mcp" else self.server.operator
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
+            return self.reply(401)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 65536 or self.headers.get_content_type() != "application/json":
+                return self.reply(400)
+            msg = json.loads(self.rfile.read(size))
+            if not isinstance(msg, dict):
+                return self.reply(400)
+            with transaction():
+                if self.path == "/reviews":
+                    result = reviews()
+                elif self.path == "/decide":
+                    result = decide(msg["id"], msg["decision"])
+                else:
+                    raw = server.handle_message(msg)
+                    result = json.loads(raw) if raw else None
+                    if result and result.get("result", {}).get("isError"):
+                        store.database.get().rollback()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return self.reply(400, {"error": "Invalid, expired or already decided request"})
+        except (OSError, sqlite3.Error):
+            return self.reply(503, {"error": "Storage unavailable"})
+        self.reply(202 if result is None else 200, result)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", choices=["csv", "shopify", "woo"])
+    parser.add_argument("location")
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--budget", type=int, required=True, help="whole INR")
+    parser.add_argument("--allow", action="append", required=True)
+    parser.add_argument("--forbid", action="append", default=[])
+    parser.add_argument("--hours", type=int, default=24)
+    parser.add_argument("--port", type=int, default=8795)
+    args = parser.parse_args()
+    agent = os.environ.get("SELLABLE_AGENT_TOKEN", "")
+    operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")
+    if not agent.isascii() or not operator.isascii() or min(len(agent), len(operator)) < 32 or agent == operator:
+        parser.error("Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN (32+ ASCII characters)")
+    args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.environ["SELLABLE_HOME"] = str(args.data.resolve())
+    products = sources.load(args.source, args.location)
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as http:
+        http.agent, http.operator = agent, operator
+        initialize(products, args.budget, args.allow, args.forbid, args.hours)
+        print(f"Review at http://127.0.0.1:{http.server_port}/ | {len(products)} products", flush=True)
+        http.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

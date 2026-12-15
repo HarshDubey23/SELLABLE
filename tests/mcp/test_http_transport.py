@@ -100,6 +100,13 @@ def test_sandbox_session_buys_once_inside_its_signed_mission(sandbox):
 
 def test_sessions_are_isolated(sandbox):
     a, b = _init(sandbox), _init(sandbox)
+    status, _, proof = sandbox.post({}, path="/proof")
+    assert status == 200 and proof["passed"] and proof["orders"] == 1
+    assert proof["basket"]["decision"] == "REJECT"
+    _, _, smaller = sandbox.post({}, path="/proof", headers={"X-Book-Count": "5"})
+    assert smaller["passed"] and smaller["basket"]["decision"] == "APPROVE"
+    assert sandbox.post({}, path="/proof", headers={"X-Book-Count": "0"})[0] == 400
+    assert sandbox.tool(a, "list_orders")["orders"] == []
     ma = sandbox.tool(a, "list_missions")["missions"][0]
     book = sandbox.tool(a, "search_catalog", category="books", max_results=1)["results"][0]
     v = sandbox.tool(a, "propose_purchase", mission_id=ma["mission_id"],
@@ -133,3 +140,17 @@ def test_private_mode_requires_the_token(tmp_path):
         assert st == 200 and headers.get("Mcp-Session-Id")
     finally:
         s.close()
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_landing_bundles_game_and_client_without_external_build(sandbox):
+    from mcp_server.http_server import landing
+
+    page = landing("localhost:8765", sandbox)
+    assert page.count("data:font/woff2;base64,") == 2
+    assert 'id="cart"' in page and "sellable/cart-v1" in page and 'id="exportCase"' in page
+    assert 'id="proof"' in page and 'id="share"' in page
+    assert 'class="runner"' in page and 'id="lab"' in page
+    assert "http://localhost:8765/mcp" in page
+    assert "if (!" + str(sandbox).lower() + ")" in page
+    assert "{{" not in page

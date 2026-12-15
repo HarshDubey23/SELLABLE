@@ -1,0 +1,41 @@
+<section id="cart" class="wrap">
+<div class="cart-title"><div><div class="label">01 / Private cart lab</div>
+<h2>CHECK A CART.</h2></div>
+<p>Use a sample or open an INR catalog. See what needs fixing before your agent asks for approval.</p></div>
+<div class="workbench">
+<div class="builder">
+<div class="between source"><strong id="source">Sample store</strong>
+<div class="row"><button id="resetCart" class="under">Reset</button><button id="importCsv" class="pill">↑ Open CSV</button></div></div>
+<input type="file" id="file" accept=".csv,text/csv" hidden>
+<p id="csvError" role="alert"></p>
+<div class="fields"><label>Budget in ₹<input id="cap" inputmode="numeric" type="number" min="1" max="1000000000" step="1" value="1000"></label>
+<label>Allowed category<select id="scope"></select></label></div>
+<details class="format" id="agentEntry"><summary>Paste an agent’s proposed cart</summary>
+<p>Paste an array of SKUs and quantities. Prices always come from the open catalog.</p>
+<textarea id="proposed" aria-label="Agent cart JSON" rows="4" spellcheck="false" maxlength="16000" placeholder='[{"sku":"PAD-21","qty":2}]'></textarea>
+<div class="row"><button class="pill" id="applyCart">Check proposal</button><button id="copyItems" class="under">Copy current items</button></div>
+<p role="status" id="proposalFeedback"></p></details>
+<div class="between item-head"><strong>Proposed items</strong><span class="fine">Unit price · stock</span></div>
+<a class="cartjump" href="#receipt"></a><div id="basket"></div>
+<div class="add-line"><input id="lookup" type="search" autocomplete="off" spellcheck="false" placeholder="Find by SKU or name" aria-label="Filter catalog"><select id="pick" aria-label="Select product"></select><button class="pill" id="add">+ Add</button></div>
+<details class="format"><summary>CSV format &amp; privacy</summary>
+<p>UTF-8, up to 1 MB or 5,000 products. Use unique SKUs, whole stock counts and prices in paise. ₹275 = 27500 paise. For rupee prices like 275.50, change the price_paise header to price_inr. Your file stays in this tab. Opening a new file replaces the cart.</p><button id="template" class="under">Download sample CSV ↓</button></details>
+</div>
+<aside class="till" id="receipt">
+<div class="tape"><span>SELLABLE</span><span>INR / PREVIEW</span></div>
+<div class="lineprint" id="printed"></div>
+<div class="grand"><span>Total</span><output id="gross"></output></div>
+<div class="gauge"><div id="fill"></div></div>
+<div class="between balance"><span id="balanceText"></span><span id="limit"></span></div>
+<div class="stamp" id="state" role="status"></div>
+<p id="reason"></p><button id="repair" class="under"></button>
+<button id="exportCase" class="btn">Download test case <span>↓</span></button>
+<p class="disclaimer">Local estimate only. The JSON contains SKUs, categories, prices and stock, including one allowed item if needed. Keep real data private.</p>
+<div class="barcode"></div>
+</aside>
+</div>
+<details class="replay" id="replay"><summary>Run this test in Python or GitHub Actions <span>↗</span></summary>
+<div><p>Save the download as <code>cart.json</code> in a SELLABLE checkout. Run the signed merchant check offline with Python 3.10+. A different rule or total fails the test.</p>
+<div class="code"><button class="cp" data-copy="#replayCmd">Copy</button><pre id="replayCmd">python -m mcp_server.replay cart.json</pre></div>
+<a class="under" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/cart-lab.md">Add the GitHub Action ↗</a></div></details>
+</section>

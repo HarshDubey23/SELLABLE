@@ -1,0 +1,78 @@
+# Turn a shopping agent mistake into a regression test
+
+A model update changes an assistant's order from three notebooks to four. The extra notebook takes the cart over the purchasing limit. Save the intended output once, then compare the next model's output before deploying it.
+
+[Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Video walkthrough](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Sample inventory](../examples/shop.csv) · [Example agent output](../examples/agent-cart.json) · [Example test](../examples/cart.json)
+
+## Run the example without a login
+
+1. The sample cart costs ₹1,190 against a ₹1,000 office budget. Select **Change PAD-21 to 3**. The total drops to ₹915.
+2. Select **Paste an agent’s proposed cart**. Try the JSON below. It requests two ink bottles when only one is in stock.
+3. Select **Use available stock** and check the new total. Download the test case when the result matches your intended baseline. A rejected basket can also be a valid baseline.
+
+```json
+[{"sku":"PAD-21","qty":2},{"sku":"INK-11","qty":2}]
+```
+
+The browser previews a fresh mission with one allowed category. It checks budget, category and stock in that order. The agent supplies only SKU and quantity. If an item exceeds stock and removing its excess also fixes an overspend, the receipt suggests that change first. There is no account, payment or live inventory sync. The browser cannot sign a mission or authorize a purchase.
+
+## Use a private catalog
+
+Open a UTF-8 CSV with the exact header shown below. Use `price_inr` for rupee amounts with at most two decimals, or `price_paise` for integer paise. For the separate [merchant service](merchant.md), use the paise format. Convert store exports to this schema first.
+
+```csv
+sku,name,category,price_inr,stock
+PAD-21,Grid notebook,office,275.00,10
+INK-11,Blue ink,office,90.00,1
+USB-32,USB drive,electronics,450.00,3
+```
+
+Limits are 1 MB, 5,000 products, 20 distinct lines and 1–50 units per line. Use uppercase SKU identifiers. Set a whole INR budget, choose the allowed category and replace the proposed items. A new CSV starts with one unit of its first product.
+
+The cart editor reads the CSV in the tab. The public MCP sandbox is separate and uses its own catalog. Downloads include the selected SKUs, categories, prices, stock, quantities, policy and expected result. When every item is forbidden, one reference product from the allowed category is included. Keep real fixtures and output private. Use synthetic data in public repositories. CI logs include totals and rule names.
+
+## Check the saved result against the merchant engine
+
+From the repository root with Python 3.10 or later, run the example or replace the paths with your files.
+
+```sh
+python -m mcp_server.replay examples/cart.json
+python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json
+```
+
+Without a checkout, run the pinned source with [uv](https://docs.astral.sh/uv/). This first installation requires network access.
+
+```sh
+uvx --from git+https://github.com/HarshDubey23/SELLABLE.git@6388ee638f80fbb4ab95c047dac8df4e7ba997da sellable-replay cart.json
+```
+
+The CLI creates a temporary signed mission, evaluates the proposal through the merchant engine, verifies the audit trail and checks that no orders were written. A valid basket stops at `PENDING`. Every invocation starts fresh. It does not test cumulative spend across orders.
+
+Exit 0 means the rule, total and SKU quantities match the saved expectation. Exit 1 means a mismatch or audit failure. Exit 2 means invalid inputs, including unknown SKUs. The optional proposal is a JSON array of SKU and quantity objects, in any order. Use trusted baseline files and keep model output separate. Never let the model supply the baseline.
+
+## Run on pull requests
+
+Save the following as `.github/workflows/shopping.yml` in your project. Replace the output path with the file your agent evaluation generates. Without an agent, omit the proposal line to test policy behavior alone. The action runs on a Linux runner with Python installed.
+
+```yaml
+name: Shopping regression
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  cart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: HarshDubey23/SELLABLE@6388ee638f80fbb4ab95c047dac8df4e7ba997da
+        with:
+          fixture: examples/cart.json
+          proposal: examples/agent-cart.json
+```
+
+For review of actual proposals by an operator, continue to [the merchant workspace](merchant.md). For a public example, share only the steps to reproduce a synthetic case in [the discussion](https://github.com/HarshDubey23/SELLABLE/discussions/71).

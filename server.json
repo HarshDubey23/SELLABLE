@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HarshDubey23/sellable",
+  "title": "SELLABLE",
+  "description": "Test AI shopping agents against signed budgets and product restrictions in simulated checkout.",
+  "repository": {
+    "url": "https://github.com/HarshDubey23/SELLABLE",
+    "source": "github"
+  },
+  "version": "2.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "sellable-mcp",
+      "version": "2.2.0",
+      "transport": {"type": "stdio"}
+    }
+  ],
+  "websiteUrl": "https://sellable-mcp.vercel.app/",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://sellable-mcp.vercel.app/mcp"
+    }
+  ]
+}

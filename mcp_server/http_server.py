@@ -91,7 +91,7 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "sellable-mcp/2.1"
+    server_version = "sellable-mcp/2.2"
     sandbox = False
     token = ""
     origins: tuple[str, ...] = ()
@@ -171,6 +171,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
+        if url.path == "/proof" and self.sandbox:
+            if self._allowed_origin() is None or _limited(self._ip()):
+                return self._send(429, json.dumps({"error": "try again later"}))
+            from mcp_server.proof import check
+            qty = self.headers.get("X-Book-Count", "6")
+            if qty not in {"1", "2", "3", "4", "5", "6"}:
+                return self._send(400, json.dumps({"error": "Expected 1–6 books"}))
+            with _lock:
+                result = check(int(qty))
+            return self._send(200, json.dumps(result))
         if url.path != "/mcp":
             return self._send(404, json.dumps({"error": "not found"}))
         if self._allowed_origin() is None:
@@ -181,7 +191,10 @@ class Handler(BaseHTTPRequestHandler):
         if _limited(self._ip()):
             return self._send(429, json.dumps({"error": "slow down: too many requests"}),
                               headers={"Retry-After": "30"})
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, json.dumps({"error": "invalid body size"}))
         if length <= 0 or length > MAX_BODY:
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
@@ -244,7 +257,21 @@ def landing(host: str, sandbox: bool) -> str:
     mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
             "stationery, with electronics forbidden. Payments are simulated; nothing is charged."
             if sandbox else "Private server. Requests need the bearer token the operator set.")
-    page = (Path(__file__).with_name("landing.html")).read_text(encoding="utf-8")
+    import base64
+
+    web = Path(__file__).with_name("web")
+    page = (web.parent / "landing.html").read_text(encoding="utf-8")
+    style = (web / "site.css").read_text(encoding="utf-8")
+    for font in ("anton", "dm"):
+        encoded = base64.b64encode((web / (font + ".woff2")).read_bytes()).decode("ascii")
+        style = style.replace("{{" + font + "}}", encoded)
+    style += (web / "cart.css").read_text(encoding="utf-8")
+    page = page.replace("{{CART}}", (web / "cart.html").read_text(encoding="utf-8"))
+    script = (web / "sandbox.js").read_text(encoding="utf-8")
+    script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
+    script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
+    page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
+    page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))
     return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
                 .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
 

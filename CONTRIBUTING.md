@@ -7,6 +7,10 @@ examples for other agent frameworks and bug reports are all welcome.
 
 ## Start here
 
+Try [the live check](https://sellable-mcp.vercel.app/#proof) before setting up a development environment.
+For the same scenario offline, run `python -m mcp_server.proof` at the repository root.
+Look for `"passed": true` and one simulated order. [First-run feedback](https://github.com/HarshDubey23/SELLABLE/issues/63) is welcome even if you never write code.
+
 - Issues labelled [`good first issue`](https://github.com/HarshDubey23/SELLABLE/labels/good%20first%20issue)
   are scoped to one area and avoid the money path.
 - Found a way to make the agent move money it shouldn't? That is a security

@@ -1,0 +1,37 @@
+name: Publish MCP Registry listing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check package ownership and version on PyPI
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          manifest = json.load(open('server.json'))
+          package = manifest['packages'][0]
+          version = manifest['version']
+          assert package['identifier'] == 'sellable-mcp' and package['version'] == version
+          with urllib.request.urlopen('https://pypi.org/pypi/sellable-mcp/' + version + '/json', timeout=20) as r:
+              info = json.load(r)['info']
+          assert info['version'] == version
+          assert 'mcp-name: ' + manifest['name'] in info['description']
+          PY
+      - name: Verify publisher and submit via GitHub OIDC
+        run: |
+          curl -fsSL --retry 3 https://github.com/modelcontextprotocol/registry/releases/download/v1.8.26/mcp-publisher_linux_amd64.tar.gz -o publisher.tgz
+          echo "0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6  publisher.tgz" | sha256sum --check
+          tar -xzf publisher.tgz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

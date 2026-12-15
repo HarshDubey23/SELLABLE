@@ -147,3 +147,81 @@ def test_pending_endpoint_exposes_the_crash_window(client):
     assert body["pending_count"] == 1
     assert body["pending"][0]["event_id"] == "evt-pend"
     assert body["lifecycle"] == ["RECEIVED", "APPLIED"]
+
+
+def _seed_order(order_id: str, amount_paise: int) -> None:
+    store.execute(
+        "INSERT INTO orders (order_id, idempotency_key, amount_paise, status, "
+        "created_at) VALUES (?, ?, ?, ?, ?)",
+        (order_id, f"idem-{order_id}", amount_paise, "created", 0))
+
+
+def test_capture_for_wrong_amount_is_not_marked_captured(client):
+    _seed_order("ord_short", 149900)
+    resp = _post(client, _event(order_id="ord_short", amount=100), "evt-short")
+    assert resp.status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_short",))
+    assert row["status"] == "NEEDS_RECONCILIATION"
+
+
+def test_capture_for_exact_amount_is_marked_captured(client):
+    _seed_order("ord_exact", 149900)
+    resp = _post(client, _event(order_id="ord_exact", amount=149900), "evt-exact")
+    assert resp.status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_exact",))
+    assert row["status"] == "captured"
+
+
+def _refund_event(order_id: str, amount=149900):
+    return json.dumps({
+        "event": "payment.refunded",
+        "payload": {"payment": {"entity": {
+            "id": "pay_" + order_id, "order_id": order_id,
+            "status": "refunded", "amount": amount}}},
+    }).encode("utf-8")
+
+
+def test_refund_reaches_the_order_row(client):
+    _seed_order("ord_refund", 149900)
+    _post(client, _event(order_id="ord_refund"), "evt-refund-cap")
+    assert _post(client, _refund_event("ord_refund"), "evt-refund").status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_refund",))
+    assert row["status"] == "refunded"
+
+
+def test_late_capture_does_not_undo_a_refund(client):
+    _seed_order("ord_late", 149900)
+    _post(client, _refund_event("ord_late"), "evt-late-refund")
+    assert _post(client, _event(order_id="ord_late"), "evt-late-cap").status_code == 200
+    row = store.query_one("SELECT status FROM orders WHERE order_id = ?", ("ord_late",))
+    assert row["status"] == "refunded"
+
+
+def _settlement(client, order_id: str) -> dict:
+    resp = client.get(f"/discovery/payment-status/{order_id}")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_payment_status_does_not_confirm_a_short_capture(client):
+    _seed_order("ord_status_short", 149900)
+    _post(client, _event(order_id="ord_status_short", amount=100), "evt-status-short")
+    body = _settlement(client, "ord_status_short")
+    assert body["local_order_status"] == "NEEDS_RECONCILIATION"
+    assert body["settlement"] == "CAPTURED_AMOUNT_MISMATCH_NEEDS_RECONCILIATION"
+
+
+def test_payment_status_confirms_an_exact_capture(client):
+    _seed_order("ord_status_exact", 149900)
+    _post(client, _event(order_id="ord_status_exact", amount=149900), "evt-status-exact")
+    body = _settlement(client, "ord_status_exact")
+    assert body["local_order_status"] == "captured"
+    assert body["settlement"] == "CAPTURED_CONFIRMED_BY_SIGNED_WEBHOOK"
+
+
+def test_payment_status_mismatch_survives_a_restart(client):
+    _seed_order("ord_status_boot", 149900)
+    _post(client, _event(order_id="ord_status_boot", amount=100), "evt-status-boot")
+    _simulate_restart()
+    body = _settlement(client, "ord_status_boot")
+    assert body["settlement"] == "CAPTURED_AMOUNT_MISMATCH_NEEDS_RECONCILIATION"

@@ -1,0 +1,156 @@
+"""Read-only INR snapshots. No provider credentials are passed to MCP clients."""
+import base64
+import csv
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def request(url, headers, data=None):
+    req = Request(url, headers=headers, data=json.dumps(data).encode() if data else None)
+    try:
+        with build_opener(NoRedirect).open(req, timeout=20) as response:
+            return json.load(response), response.headers
+    except HTTPError as error:
+        raise ValueError(f"Store returned HTTP {error.code}") from None
+
+
+def add(products, sku, name, category, price, stock):
+    sku = str(sku or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku) or sku in products:
+        raise ValueError("Missing, invalid or duplicate SKU")
+    if type(stock) is not int or stock < 0:
+        raise ValueError(f"{sku}: expected tracked, nonnegative stock")
+    if not all(isinstance(s, str) and s.strip() for s in (name, category)):
+        raise ValueError(f"{sku}: name and category required")
+    try:
+        amount = Decimal(str(price)) * 100
+        if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
+            raise ValueError(f"{sku}: expected positive INR with at most two decimals")
+    except InvalidOperation:
+        raise ValueError(f"{sku}: invalid price") from None
+    products[sku] = dict(name=name.strip(), category=category.strip(), stock=stock,
+                         price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
+
+
+def local(path):
+    products = {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f, strict=True)
+        if reader.fieldnames != ["sku", "name", "category", "price_paise", "stock"]:
+            raise ValueError("Expected sku,name,category,price_paise,stock")
+        for row in reader:
+            if None in row or not all(re.fullmatch(r"[0-9]{1,12}", row[k] or "") for k in ("price_paise", "stock")):
+                raise ValueError(f"Invalid CSV row {reader.line_num}")
+            add(products, row["sku"], row["name"], row["category"],
+                Decimal(row["price_paise"]) / 100, int(row["stock"]))
+    return products
+
+
+QUERY = """query Snapshot($after: String) {
+  shop { currencyCode plan { partnerDevelopment } }
+  productVariants(first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { sku displayName price inventoryQuantity inventoryItem { tracked }
+            product { status productType } }
+  }
+}"""
+
+
+def cli_query(domain, data):
+    """Use a pre-authorized Shopify CLI without retrieving its stored credentials."""
+    with tempfile.TemporaryDirectory() as tmp:
+        query, variables = Path(tmp) / "snapshot.graphql", Path(tmp) / "page.json"
+        query.write_text(data["query"], encoding="utf-8")
+        variables.write_text(json.dumps(data["variables"]), encoding="utf-8")
+        args = [shutil.which("shopify") or "shopify", "store", "execute", "--no-input", "--json", "--store", domain,
+                "--version", "2026-10", "--query-file", str(query), "--variable-file", str(variables)]
+        result = subprocess.run(args, capture_output=True, timeout=90, check=True)
+        return json.loads(result.stdout)
+
+
+def shopify(domain, token=None, fetch=request):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.myshopify\.com", domain):
+        raise ValueError("Expected shop.myshopify.com")
+    url = f"https://{domain}/admin/api/2026-10/graphql.json"
+    headers = {"X-Shopify-Access-Token": token, "Content-Type": "application/json"}
+    products = {}
+    cursor = None
+    seen = set()
+    while True:
+        data = {"query": QUERY, "variables": {"after": cursor}}
+        if token:
+            result, _ = fetch(url, headers, data)
+        else:
+            result = cli_query(domain, data)
+        if result.get("errors"):
+            raise ValueError("Shopify GraphQL error: check scopes and API version")
+        data = result["data"]
+        shop = data["shop"]
+        if shop["currencyCode"] != "INR" or not shop["plan"]["partnerDevelopment"]:
+            raise ValueError("Requires an INR Shopify development store")
+        page = data["productVariants"]
+        for v in page["nodes"]:
+            if v["product"]["status"] != "ACTIVE":
+                continue
+            if not v["inventoryItem"]["tracked"]:
+                raise ValueError("Enable Shopify inventory tracking")
+            add(products, v["sku"], v["displayName"], v["product"]["productType"],
+                v["price"], v["inventoryQuantity"])
+        if not page["pageInfo"]["hasNextPage"]:
+            return products
+        cursor = page["pageInfo"]["endCursor"]
+        if not cursor or cursor in seen:
+            raise ValueError("Shopify cursor stalled")
+        seen.add(cursor)
+
+
+def woo(site, key, secret, fetch=request):
+    parsed = urlsplit(site)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:
+        raise ValueError("Expected HTTPS WooCommerce site URL")
+    base = site.rstrip("/") + "/wp-json/wc/v3/"
+    auth = base64.b64encode(f"{key}:{secret}".encode()).decode()
+    headers = {"Authorization": "Basic " + auth}
+    currency, _ = fetch(base + "settings/general/woocommerce_currency", headers)
+    if currency["value"] != "INR":
+        raise ValueError("Requires INR")
+    products = {}
+    page = 1
+    while True:
+        rows, meta = fetch(base + f"products?status=publish&per_page=100&page={page}", headers)
+        for row in rows:
+            if row["type"] != "simple" or row["manage_stock"] is not True or len(row["categories"]) != 1:
+                raise ValueError("Use simple, tracked Woo products with exactly one category")
+            add(products, row["sku"], row["name"], row["categories"][0]["slug"],
+                row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0)
+        if page >= int(meta["X-WP-TotalPages"]):
+            return products
+        page += 1
+
+
+def load(source, location):
+    if source == "shopify":
+        result = shopify(location, os.environ.get("SHOPIFY_ACCESS_TOKEN"))
+    elif source == "woo":
+        result = woo(location, os.environ["WC_KEY"], os.environ["WC_SECRET"])
+    elif source == "csv":
+        result = local(location)
+    else:
+        raise ValueError("Unknown source")
+    if not result:
+        raise ValueError("No sellable products")
+    return result

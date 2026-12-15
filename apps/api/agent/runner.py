@@ -2,6 +2,7 @@
 HTTP endpoints for running buyer agent missions.
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .. import config as app_config
 from ..deps import require_api_key
@@ -9,6 +10,34 @@ from .buyer import run_mission
 from .scenarios import get_scenario, list_scenarios
 
 router = APIRouter()
+
+
+class FullMissionRequest(BaseModel):
+    """What an unauthenticated caller may ask the server to sign.
+
+    The route mints a server-signed mission, which the gateway then trusts
+    as the user's limits, so every field is bounded here. The budget ceiling
+    matches the cockpit's own input (`max="100000"`).
+    """
+    intent: str = Field("Buy cricket bat under Rs 2000", max_length=500)
+    budget_inr: float = Field(2000, gt=0, le=100_000, allow_inf_nan=False)
+    upsell_cap: float = Field(1.2, ge=1.0, le=2.0, allow_inf_nan=False)
+    allowed_categories: list[str] = Field(default_factory=lambda: ["cricket"],
+                                          min_length=1)
+
+    @field_validator("allowed_categories", mode="before")
+    @classmethod
+    def _one_category_as_list(cls, v: object) -> object:
+        return [v] if isinstance(v, str) else v
+
+    @field_validator("allowed_categories")
+    @classmethod
+    def _known_categories(cls, v: list[str]) -> list[str]:
+        from ..products import get_categories
+        unknown = sorted(set(v) - set(get_categories()))
+        if unknown:
+            raise ValueError(f"unknown categories: {unknown}")
+        return v
 
 REQUIRED_MISSION_FIELDS = ["mission_id", "intent", "budget_paise",
                            "allowed_categories", "expires_at", "signature"]
@@ -122,16 +151,21 @@ async def run_full_mission_ui(payload: dict | None = None,
                       "retry_after_seconds": ratelimit.retry_after(
                           who, bucket="agent_mission")}})
 
-    if not payload:
-        payload = {}
+    try:
+        req = FullMissionRequest.model_validate(payload or {})
+    except ValidationError as exc:
+        raise HTTPException(422, detail={
+            "ok": False,
+            "error": {"error_code": "INVALID_MISSION_REQUEST",
+                      "message": "; ".join(
+                          f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
+                          for e in exc.errors()),
+                      "retryable": False}}) from exc
 
-    intent = payload.get("intent", "Buy cricket bat under Rs 2000")
-    budget_inr = float(payload.get("budget_inr", 2000))
-    budget_paise = int(budget_inr * 100)
-    upsell_cap = float(payload.get("upsell_cap", 1.2))
-    allowed_categories = payload.get("allowed_categories", ["cricket"])
-    if isinstance(allowed_categories, str):
-        allowed_categories = [allowed_categories]
+    intent = req.intent
+    budget_paise = int(req.budget_inr * 100)
+    upsell_cap = req.upsell_cap
+    allowed_categories = req.allowed_categories
 
     now_ts = int(time.time())
     mission_id = f"MSN-UI-{now_ts}"

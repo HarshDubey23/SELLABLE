@@ -34,7 +34,7 @@ from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-SERVER_INFO = {"name": "sellable", "version": "2.0.0"}
+SERVER_INFO = {"name": "sellable", "version": "2.2.0"}
 APPROVAL_TTL_S = 600
 MERCHANT = "SELLABLE-DEMO"
 
@@ -186,18 +186,41 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 
 # ---- tools --------------------------------------------------------------------------------------
 
+def _singular(word: str) -> str:
+    """Fold simple English plurals so "laptops" meets "laptop".
+
+    The same rules as the buyer's planner, kept local because the MCP server
+    is standard library only. Applied to the query only; catalog text is
+    matched as written. Words ending -ss/-us/-is ("glass", "bus") stay put.
+    """
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
+        return word[:-1]
+    return word
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8) -> dict[str, Any]:
-    q = (query or "").strip().lower()
+    words = [_singular(w) for w in (query or "").lower().split()]
+    cat = (category or "").strip()
+    if cat:
+        categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
+        if cat.casefold() not in categories:
+            valid = sorted(categories.values())
+            return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
+        cat = categories[cat.casefold()]
     hits = []
     for sku, p in CATALOG.items():
-        if category and p["category"] != category:
+        if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
         text = f"{sku} {p['name']} {p['category']} {p.get('description', '')} " \
                f"{json.dumps(p.get('attributes', {}))}".lower()
-        if q and not all(w in text for w in q.split()):
+        if not all(w in text for w in words):
             continue
         hits.append((sku, p))
     hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"]))
@@ -229,6 +252,17 @@ def tool_list_missions() -> dict[str, Any]:
 
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
+    store.audit_entries()  # Refuse before changing local state.
+    if (not isinstance(items, list) or not 1 <= len(items) <= 20 or
+            not isinstance(justification, str) or len(justification) > 500 or
+            not isinstance(mission_id, str) or any(
+                not isinstance(row, dict) or set(row) != {"sku", "qty"} or
+                not isinstance(row["sku"], str) or not row["sku"].strip() or
+                type(row["qty"]) is not int or not 1 <= row["qty"] <= 50 for row in items)):
+        return {"decision": "REJECT", "rule_id": "INVALID_BASKET",
+                "reason": "Use 1–20 lines with only a SKU and integer quantity from 1 to 50."}
+    if len({row["sku"].strip().upper() for row in items}) != len(items):
+        return {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": "Combine duplicate SKUs."}
     rec = store.missions().get(mission_id)
     state = store.gateway_state()
     if rec is None:
@@ -284,6 +318,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
             store.save_approvals(approvals)
             out.update(approval_id=aid, expires_in_seconds=APPROVAL_TTL_S,
                        next="call place_order with this approval_id")
+            if store.database.get() is not None:
+                out.update(decision="PENDING", next="Wait for a human decision before place_order")
     elif v.rule_id:
         out["hint"] = {"R1_BUDGET": "choose cheaper items or fewer units",
                        "R2_FORBIDDEN": "that category is forbidden by the mission",
@@ -302,6 +338,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
+    store.audit_entries()  # Refuse before changing local state.
     approvals = store.approvals()
     a = approvals.get(approval_id)
     now = int(time.time())
@@ -311,10 +348,14 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
         return {"status": "REFUSED", "reason": "approval already used"}
     if now >= a["expires_at"]:
         return {"status": "REFUSED", "reason": "approval expired; propose again"}
+    if store.database.get() is not None and a.get("review") != "APPROVED":
+        return {"status": "REFUSED", "reason": "human review: " + a.get("review", "PENDING")}
     rec = store.missions().get(a["mission_id"])
     if rec is None or rec.get("revoked") or now >= rec["expires_at"]:
         return {"status": "REFUSED", "reason": "mission no longer active"}
     basket = [(s, q) for s, q in a["items"]]
+    if any(s not in CATALOG or q > _stock_left(s) for s, q in basket):
+        return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
     total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
@@ -370,6 +411,8 @@ def _error(req_id: Any, code: int, message: str) -> str:
 
 
 def handle_message(msg: dict[str, Any]) -> str | None:
+    if not isinstance(msg, dict):  # e.g. a batch array or a bare string on the stdio pipe
+        return _error(None, -32600, "invalid request: expected a JSON object")
     method = msg.get("method")
     req_id = msg.get("id")
     if req_id is None:  # notifications need no reply

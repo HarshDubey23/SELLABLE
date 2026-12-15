@@ -1,6 +1,23 @@
+<!-- mcp-name: io.github.HarshDubey23/sellable -->
+
 # SELLABLE MCP server
 
-**Give any AI agent a shopping tool that structurally cannot spend your money.**
+Run a signed shopping mission locally. From version 2.2.0 the package includes the private merchant dashboard, SQLite storage, Python client, optional framework adapters and read-only inventory imports. See the [merchant setup](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md).
+
+```sh
+python -m pip install --upgrade sellable-mcp
+python -m mcp_server.proof
+```
+
+The proof runs offline with a temporary signing key. Look for one simulated order, a refused replay and a verified audit. No model, card or merchant credentials are needed.
+
+**Let an AI agent shop within a signed budget.**
+
+[Try the browser sandbox](https://sellable-mcp.vercel.app/#try) · [Connect your client](https://sellable-mcp.vercel.app/#connect) · [Source and tests](https://github.com/HarshDubey23/SELLABLE)
+
+Start with **Over budget**. The basket costs ₹2,094 against a ₹2,000 limit. Then try **One book** and **Simulate order** to see a simulated purchase and a blocked replay.
+
+[Test your own catalog locally](https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md) using the repository adapter and a CSV export. The public endpoint uses sample products.
 
 Most "agent buys things" setups hand the model a payment tool with an `amount` and a `payee`.
 A single line of injected text on a product page can then become a payment instruction.
@@ -21,66 +38,6 @@ a hash-chained audit log.
 
 No dependencies beyond the Python standard library. Payments use a **simulated provider**:
 orders are recorded locally and nothing is charged.
-
-## Connect to the remote demo
-
-The hosted demo endpoint is:
-
-`https://sellable-mcp.onrender.com/mcp`
-
-**Availability note:** this endpoint returned `This service has been suspended.` during client testing on 2026-11-12. The configurations below show the intended remote setup, but remote connectivity is currently unverified. Use the local STDIO setup below to run the server.
-
-The public demo is designed to provide an isolated store and a signed ₹2,000 mission for books and stationery, with electronics forbidden. Payments are simulated.
-
-### Cline — remote
-
-Open Cline → MCP Servers → Configure MCP Servers and add this entry to `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "sellable": {
-      "type": "streamableHttp",
-      "url": "https://sellable-mcp.onrender.com/mcp"
-    }
-  }
-}
-```
-
-### Zed — remote
-
-Open Settings → AI → MCP Servers → Add Server → Add Remote Server, or add this to your Zed settings:
-
-> Zed may initiate an OAuth flow when a remote server has no Authorization header. The
-> SELLABLE demo does not document OAuth support, so this configuration is an example only
-> and is not verified. Prefer the local STDIO configuration below.
-
-```json
-{
-  "context_servers": {
-    "sellable": {
-      "url": "https://sellable-mcp.onrender.com/mcp"
-    }
-  }
-}
-```
-
-### Continue — remote
-
-Create a YAML file in `.continue/mcpServers/`, for example `sellable-remote.yaml`:
-
-```yaml
-name: SELLABLE MCP Remote
-version: 1.0.0
-schema: v1
-
-mcpServers:
-  - name: sellable
-    type: streamable-http
-    url: https://sellable-mcp.onrender.com/mcp
-```
-
-Continue MCP servers are available in Agent mode.
 
 ## Check it works, offline
 
@@ -104,14 +61,14 @@ Local mode runs the server process on your machine and does not depend on the ho
 - Python 3.10 or newer
 - [uv](https://docs.astral.sh/uv/) for the one-line installation, or a local SELLABLE checkout
 
-### Option A: run straight from GitHub with uvx
+### Option A: run the [PyPI package](https://pypi.org/project/sellable-mcp/) with uvx
 
 Add this configuration to the relevant MCP client. The server communicates over standard input/output (STDIO).
 
 ```json
 {
   "command": "uvx",
-  "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
+  "args": ["sellable-mcp"]
 }
 ```
 
@@ -122,7 +79,7 @@ For Cline, place it under the `mcpServers` key:
   "mcpServers": {
     "sellable": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
+      "args": ["sellable-mcp"]
     }
   }
 }
@@ -203,8 +160,8 @@ The following local configurations were checked on macOS. Tool discovery and ser
 
 Screenshots captured during local setup:
 
-- `screenshots/cline-local-mcp.png`
-- `screenshots/continue-local-mcp.png`
+- [Cline](../screenshots/cline-local-mcp.png)
+- [Continue](../screenshots/continue-local-mcp.png)
 
 Tool discovery was verified in Cline and Continue. An actual tool invocation was not part of this verification.
 
@@ -213,6 +170,20 @@ Tool discovery was verified in Cline and Continue. An actual tool invocation was
 - [Cline MCP documentation](https://docs.cline.bot/mcp/mcp-overview)
 - [Zed MCP documentation](https://zed.dev/docs/ai/mcp)
 - [Continue MCP documentation](https://docs.continue.dev/customize/deep-dives/mcp)
+
+## Remote demo
+
+[Try the sandbox](https://sellable-mcp.vercel.app/#try) or connect to `https://sellable-mcp.vercel.app/mcp` over Streamable HTTP. Use simulated data only. Session storage and counters are local to a Vercel function instance. If a session expires or moves to another instance, reconnect to start a fresh mission.
+
+For longer experiments, use local STDIO or run `uvx sellable-mcp serve --http --sandbox` and open [the local demo](http://127.0.0.1:8765/).
+
+Cline (`mcpServers`): `{"sellable":{"type":"streamableHttp","url":"https://sellable-mcp.vercel.app/mcp"}}`
+
+Zed (`context_servers`): `{"sellable":{"url":"https://sellable-mcp.vercel.app/mcp"}}` (Zed may initiate OAuth; remote not verified.)
+
+Continue (`.continue/mcpServers/sellable-remote.yaml`): `type: streamable-http`, `url: https://sellable-mcp.vercel.app/mcp`
+
+Payments are simulated and the public demo is intended to provide an isolated store and a signed mission (₹2,000, books and stationery, electronics forbidden).
 
 ### Host your own remote server
 
@@ -226,49 +197,6 @@ SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.
 
 The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP. Use `SELLABLE_ALLOWED_ORIGINS` to restrict browser origins.
 
-### Zed, Cline and Continue
-
-Written from each client's official MCP docs and **not yet tested by a maintainer**. If you try one,
-please open a PR adding the client version it worked with. The local snippets install from git
-until `sellable-mcp` is on PyPI; after that, `"args": ["sellable-mcp"]` is enough.
-
-**Zed** (`settings.json`, under `context_servers`):
-
-```json
-{
-  "context_servers": {
-    "sellable": { "url": "https://sellable-mcp.onrender.com/mcp" },
-    "sellable-local": { "command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"] }
-  }
-}
-```
-
-**Cline** (MCP Servers → Configure → `cline_mcp_settings.json`):
-
-```json
-{
-  "mcpServers": {
-    "sellable": { "type": "streamableHttp", "url": "https://sellable-mcp.onrender.com/mcp" },
-    "sellable-local": { "command": "uvx", "args": ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"] }
-  }
-}
-```
-
-**Continue** (`.continue/mcpServers/sellable.yaml`):
-
-```yaml
-name: SELLABLE
-version: 0.0.1
-schema: v1
-mcpServers:
-  - name: SELLABLE (sandbox)
-    type: streamable-http
-    url: https://sellable-mcp.onrender.com/mcp
-  - name: SELLABLE (local)
-    command: uvx
-    args: ["--from", "git+https://github.com/HarshDubey23/SELLABLE", "sellable-mcp"]
-```
-
 `sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`) prints the local block
 for those clients.
 
@@ -277,7 +205,7 @@ for those clients.
 Missions are signed with a key that lives in `~/.sellable/key` and is never exposed as a tool:
 
 ```bash
-uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp mission new \
+uvx sellable-mcp mission new \
     --budget 2000 --category books --category stationery --forbid electronics --hours 24
 ```
 

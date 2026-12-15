@@ -66,6 +66,9 @@ jobs:
           /tmp/smoke/bin/pip install dist/*.whl
           cd /tmp
           /tmp/smoke/bin/sellable-mcp --help
+          /tmp/smoke/bin/sellable-merchant --help
+          /tmp/smoke/bin/python -m mcp_server.proof
+          /tmp/smoke/bin/python -c "from importlib.resources import files; assert files('mcp_server').joinpath('review.html').is_file()"
           /tmp/smoke/bin/python -c "import mcp_server.server as s; print(s.SERVER_INFO)"
           # The whole keyless journey from the installed wheel, outside the checkout: stdio
           # handshake, catalog, two CLI-signed missions, one APPROVE, one R1_BUDGET reject,

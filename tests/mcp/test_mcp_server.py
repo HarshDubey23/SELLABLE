@@ -69,6 +69,61 @@ def test_search_returns_real_skus(setup):
     assert c.tool("get_product", sku=res[0]["sku"])["sku"] == res[0]["sku"]
 
 
+@pytest.mark.parametrize("singular,plural", [
+    ("novel", "novels"),
+    ("laptop", "laptops"),
+    ("notebook", "notebooks"),
+    ("cricket bat", "cricket bats"),
+])
+def test_plural_query_matches_singular(setup, singular, plural):
+    c, _, _ = setup
+    one = [r["sku"] for r in c.tool("search_catalog", query=singular, max_results=25)["results"]]
+    many = [r["sku"] for r in c.tool("search_catalog", query=plural, max_results=25)["results"]]
+    assert one and one == many
+
+
+def test_glass_and_glasses_are_not_over_stemmed(setup):
+    c, _, _ = setup
+    glass = [r["sku"] for r in c.tool("search_catalog", query="glass", max_results=25)["results"]]
+    glasses = [r["sku"] for r in c.tool("search_catalog", query="glasses",
+                                       max_results=25)["results"]]
+    assert glass and glass == glasses
+
+
+def test_category_is_case_insensitive(setup):
+    c, _, _ = setup
+    lower = c.tool("search_catalog", category="books")["count"]
+    upper = c.tool("search_catalog", category="Books")["count"]
+    assert lower == upper == 38
+
+
+def test_unknown_category_lists_valid_ones(setup):
+    c, _, _ = setup
+    r = c.tool("search_catalog", category="book")
+    assert r["count"] == 0 and r["results"] == []
+    assert "books" in r["hint"] and "books" in r["valid_categories"]
+
+
+def test_search_plural_queries(setup):
+    c, _, _ = setup
+    for singular, plural in (("novel", "novels"), ("laptop", "laptops"),
+                             ("notebook", "notebooks"), ("cricket bat", "cricket bats"),
+                             ("glass", "glasses")):
+        expected = c.tool("search_catalog", query=singular, max_results=25)
+        assert expected["count"] or singular == "glass"
+        assert c.tool("search_catalog", query=plural, max_results=25) == expected
+
+
+def test_search_category_help(setup):
+    c, _, _ = setup
+    books = c.tool("search_catalog", category="books")
+    assert books["count"] > 0
+    assert c.tool("search_catalog", category="Books") == books
+    missing = c.tool("search_catalog", category="book")
+    assert missing["count"] == 0 and missing["results"] == []
+    assert "books" in missing["hint"]
+
+
 def test_happy_path_and_single_use(setup):
     c, mid, _ = setup
     sku = cheapest(c, "books")
@@ -83,6 +138,13 @@ def test_happy_path_and_single_use(setup):
 
 def test_scope_budget_and_unknown_inputs_rejected(setup):
     c, mid, _ = setup
+    valid = {"sku": cheapest(c, "books"), "qty": 1}
+    for invalid in ([], [valid, valid], [valid] * 21, [dict(valid, qty=True)],
+                    [dict(valid, qty=1.5)], [dict(valid, qty=0)], [dict(valid, qty=51)],
+                    [dict(valid, amount=1)], [{"sku": valid["sku"]}]):
+        result = c.tool("propose_purchase", mission_id=mid, items=invalid)
+        assert result["decision"] == "REJECT" and result["rule_id"] == "INVALID_BASKET"
+        assert "approval_id" not in result
     assert c.tool("propose_purchase", mission_id=mid,
                   items=[{"sku": cheapest(c, "cricket"), "qty": 1}])["decision"] == "REJECT"
     assert c.tool("propose_purchase", mission_id=mid,
@@ -153,6 +215,15 @@ def test_protocol_errors(setup):
     c, _, _ = setup
     assert c.call("tools/call", {"name": "nope", "arguments": {}})["error"]["code"] == -32602
     assert c.call("resources/list")["error"]["code"] == -32601
+    assert c.call("ping")["result"] == {}
+
+
+def test_non_object_request_gets_an_error_and_server_keeps_serving(setup):
+    c, _, _ = setup
+    for line in ("[1, 2]", '"hi"', "42", "null"):
+        c.p.stdin.write(line + "\n")
+        c.p.stdin.flush()
+        assert json.loads(c.p.stdout.readline())["error"]["code"] == -32600
     assert c.call("ping")["result"] == {}
 
 
@@ -250,3 +321,68 @@ def test_cli_config_client(tmp_path):
     vs = json.loads(cli(tmp_path, "config", "--client", "vscode").stdout)
     assert vs["servers"]["sellable"]["type"] == "stdio"
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--budget", "2000", "--category", "Books"], "unknown category Books"),
+    (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
+     "unknown category electronic"),
+    (["--budget", "-500", "--category", "books"], "--budget must be"),
+    (["--budget", "0", "--category", "books"], "--budget must be"),
+    (["--budget", "0.001", "--category", "books"], "--budget must be"),
+    (["--budget", "nan", "--category", "books"], "--budget must be"),
+    (["--budget", "inf", "--category", "books"], "--budget must be"),
+    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be"),
+    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be"),
+])
+def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
+    r = cli(tmp_path, "mission", "new", *args)
+    assert r.returncode == 2 and message in r.stderr
+    assert not (tmp_path / "missions.json").exists()
+
+
+@pytest.mark.parametrize("damage", [b'{"body":', b'\xff', b'null'])
+@pytest.mark.parametrize("index", [1, 2])
+def test_damaged_audit_keeps_verified_prefix_and_blocks_writes(setup, damage, index):
+    c, mid, home = setup
+    proposal = {"mission_id": mid, "items": [{"sku": cheapest(c, "books"), "qty": 1}]}
+    approval = c.tool("propose_purchase", **proposal)["approval_id"]
+    log = home / "audit.jsonl"
+    intact = json.loads(cli(home, "audit", "verify").stdout)
+    assert intact["ok"] and intact["entries"] == 2
+    lines = log.read_bytes().splitlines()
+    lines.insert(index, damage)
+    log.write_bytes(b"\n".join(lines))
+
+    def snapshot():
+        return {f.name: f.read_bytes() for f in home.iterdir() if f.is_file()}
+
+    before = snapshot()
+    result = cli(home, "audit", "verify")
+    assert result.returncode == 2 and "Traceback" not in result.stderr
+    report = json.loads(result.stdout)
+    assert report == c.tool("verify_audit_log")
+    assert not report["ok"] and report["first_bad_seq"] == index
+    assert report["entries"] == len(lines) and f"line {index + 1}" in report["error"]
+    result = cli(home, "audit", "log")
+    assert result.returncode == 2 and report["error"] in result.stderr
+    assert [row["seq"] for row in json.loads(result.stdout)] == list(range(index))
+    for args in [("new", "--budget", "100", "--category", "books"), ("revoke", mid)]:
+        result = cli(home, "mission", *args)
+        assert result.returncode == 2 and len(result.stderr.splitlines()) == 1
+        assert "audit.jsonl" in result.stderr and "sellable-mcp audit verify" in result.stderr
+    for name, args in [("propose_purchase", proposal), ("place_order", {"approval_id": approval})]:
+        result = c.call("tools/call", {"name": name, "arguments": args})["result"]
+        assert result["isError"] and "sellable-mcp audit verify" in result["content"][0]["text"]
+    assert snapshot() == before
+
+
+def test_append_refuses_to_extend_a_damaged_log(tmp_path, monkeypatch):
+    from mcp_server import store
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    log = tmp_path / "audit.jsonl"
+    log.write_bytes(b'{"broken":')
+    with pytest.raises(store.AuditError, match="sellable-mcp audit verify"):
+        store.append_audit({"type": "PROPOSAL"})
+    assert log.read_bytes() == b'{"broken":'
