@@ -16,6 +16,7 @@ Four things a reviewer usually wants, in the order they usually want them.
 | `architecture/` | Diagrams and the deeper notes: the trust boundary, the execution lifecycle, the money-safety argument, and the Mermaid sources they render from. |
 | `engineering/` | Failure recovery in detail, and where SELLABLE sits relative to the agent-payment protocols. |
 | `submission/` | Buildathon form answers, the pitch script, and the deploy runbook. |
+| [`OPEN_SOURCE_GROWTH_PLAN.md`](OPEN_SOURCE_GROWTH_PLAN.md), [`COMMUNITY_ROADMAP.md`](COMMUNITY_ROADMAP.md), [`CRITICALITY_SCORE_AUDIT.md`](CRITICALITY_SCORE_AUDIT.md), [`CLAUDE_OSS_ELIGIBILITY.md`](CLAUDE_OSS_ELIGIBILITY.md) | Community: where the project stands as open source, what to work on next, and how its OpenSSF criticality score is calculated. |
 | `archive/` | The build log, and every document a later one replaced. Kept because the history is part of the evidence, separated because a reviewer should never have to work out which generation they are reading. |
 
 Nothing under `archive/` is current. If a document there disagrees with one
