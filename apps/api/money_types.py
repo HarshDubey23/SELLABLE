@@ -9,6 +9,7 @@ Rules:
 - Strict boundary and validation checks
 """
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 
@@ -87,3 +88,19 @@ class Money:
         if not isinstance(other, Money) or self.currency != other.currency:
             raise MoneyError("Invalid comparison")
         return self.paise >= other.paise
+
+
+def to_paise(rupees: str | int | float) -> int:
+    """Exact rupees -> paise. Never goes through float arithmetic.
+
+    `int(64.35 * 100)` is 6434 because 64.35 has no exact binary form.
+    A string is read digit for digit; a float is read from its shortest
+    repr ("64.35"), so either gives 6435. Sub-paisa values round half up.
+    """
+    try:
+        value = Decimal(str(rupees).replace(",", "").strip())
+    except InvalidOperation:
+        raise MoneyError(f"Not an amount: {rupees!r}") from None
+    if not value.is_finite():
+        raise MoneyError(f"Not a finite amount: {rupees!r}")
+    return int((value * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
