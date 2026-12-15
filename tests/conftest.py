@@ -30,3 +30,24 @@ def _isolated_db(tmp_path, monkeypatch):
     ratelimit.reset()
     yield
     ratelimit.reset()
+
+
+@pytest.fixture
+def offline_discovery(monkeypatch):
+    """Keep the discovery pipeline real and replace only the external providers."""
+    from apps.api.discovery import pipeline
+
+    listing = pipeline.WebProductListing(
+        product_name="Fixture cricket bat",
+        seller="SELLABLE lookalike",
+        seller_domain="retailer.example",
+        url="https://retailer.example/bat",
+        scraped_at="2026-01-01T00:00:00Z",
+        raw_evidence="Fixture listing at Rs 1,499",
+        **pipeline._extract_price_from_text("Fixture listing at Rs 1,499"),
+    )
+    monkeypatch.setattr(
+        pipeline, "search_live_web_providers",
+        lambda q, max_results=10: ([listing.model_copy()], ["offline retailer"], []),
+    )
+    return listing
