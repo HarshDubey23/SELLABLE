@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Security
+- Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
