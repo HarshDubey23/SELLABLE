@@ -44,6 +44,7 @@ See the [changelog](CHANGELOG.md) for differences between PyPI and the developme
 
 - Any MCP client, client by client: [mcp_server/README.md](mcp_server/README.md)
 - A plain chat-completions loop on any OpenAI-compatible API: [examples/openai_tools_agent.py](examples/openai_tools_agent.py)
+- A tool-use loop on the Anthropic Messages API: [examples/anthropic_tools_agent.py](examples/anthropic_tools_agent.py) (`pip install anthropic`)
 - LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
 - A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
 
