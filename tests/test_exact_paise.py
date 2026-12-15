@@ -23,3 +23,19 @@ def test_every_two_decimal_price_is_exact():
 def test_rejects_non_amounts(bad):
     with pytest.raises(MoneyError):
         to_paise(bad)
+
+
+@pytest.mark.parametrize("text, paise", [
+    ("Price: Rs 64.35", 6435), ("₹1,299.50", 129950), ("INR 100.00", 10000),
+])
+def test_observed_price_is_exact(text, paise):
+    from apps.api.discovery.pipeline import _extract_price_from_text
+    got = _extract_price_from_text(text)
+    assert got["price_paise"] == paise
+    assert got["price_source_verified"] is True
+
+
+def test_observed_price_sweep():
+    from apps.api.discovery.pipeline import _extract_price_from_text
+    for p in range(5000, 200000, 7):
+        assert _extract_price_from_text(f"Rs {p // 100}.{p % 100:02d}")["price_paise"] == p
