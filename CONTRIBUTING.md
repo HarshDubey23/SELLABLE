@@ -18,23 +18,51 @@ Look for `"passed": true` and one simulated order. [First-run feedback](https://
 - For anything bigger than a bug fix, open an issue first so we can agree on
   the approach before you spend time on it.
 
+## Find something to work on
+
+1. Pick an issue labelled [`good first issue`](https://github.com/HarshDubey23/SELLABLE/labels/good%20first%20issue)
+   (one area, no money path) or [`help wanted`](https://github.com/HarshDubey23/SELLABLE/labels/help%20wanted)
+   (bigger, or needs a design note first).
+2. Check that no open pull request already links to it.
+3. Comment that you are taking it. One person per issue. If a claimed issue has
+   no pull request or update after 7 days, anyone may pick it up.
+4. Questions about the approach belong on the issue, before the code.
+
 ## Set up
 
+Python 3.10 or newer. Node 22 only if you touch `sdk/typescript`.
+
 ```bash
-git clone https://github.com/HarshDubey23/SELLABLE.git
+git clone https://github.com/<your-fork>/SELLABLE.git
 cd SELLABLE
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-make install
-make test
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
+python scripts/ci.py               # same steps as `make ci`, no make needed
 ```
+
+On macOS and Linux, `make install` and `make ci` do the same thing.
+Prefer a ready environment? Open the repository in a GitHub Codespace or a
+VS Code dev container; `.devcontainer/` installs everything on first start.
 
 `python run.py` boots the full app with no keys at all (simulated payments,
 scripted merchants). The MCP server alone needs nothing beyond the standard
 library: `pytest -q tests/mcp`.
 
+## Where things live
+
+| Area | What it is | Fast check | Care needed |
+|---|---|---|---|
+| `mcp_server/` | MCP server, CLI, merchant service, Python client, framework adapters. Standard library only. | `pytest -q tests/mcp` | `store.py` is money path |
+| `apps/api/gateway/` | Pure policy engine, rules R1-R12 | `pytest -q tests/gateway tests/invariants` | High: read AGENTS.md first |
+| `apps/api/` (rest) | FastAPI app, approvals, execution, webhooks, audit | `pytest -q` | High near `approval.py`, `execution*.py`, `webhook/`, `audit/` |
+| `sdk/typescript/` | TypeScript client | `cd sdk/typescript && npm install && npm run build` | Low |
+| `examples/`, `docs/` | Examples and guides | `pytest -q tests/mcp tests/test_docs_do_not_drift.py` | Low |
+| `eval/` | Benchmarks and the prompt-injection evaluation | see `eval/` READMEs | Results must come from runs |
+
 ## Before you open a pull request
 
-1. `make ci` passes. It runs what CI runs, in the same order.
+1. `make ci` (or `python scripts/ci.py`) passes. It runs what CI runs, in the same order.
 2. New behaviour has a test. For anything near money, test the refusal path
    as well as the happy path.
 3. If you changed tests, rules or the catalog, run `make truth` so the README's
@@ -44,6 +72,19 @@ library: `pytest -q tests/mcp`.
 
 Keep pull requests small and focused; one change per PR is easiest to review.
 Every PR gets an automated review comment plus a human review.
+
+## What review looks like
+
+- A maintainer aims to give a first response within 3 days. If a week passes
+  with no reply, comment on the pull request to bring it back up.
+- Reviews check, in order: the AGENTS.md invariants, the refusal path for
+  anything near money, tests for changed behaviour, then readability.
+- Changes are merged with a squash merge. Your commit message becomes the
+  title of the squashed commit, so keep it imperative and specific.
+- Contributors are credited in the CHANGELOG entry for the release that ships
+  their change.
+
+See [MAINTAINERS.md](MAINTAINERS.md) for who reviews and how decisions are made.
 
 ## Areas that need extra care
 

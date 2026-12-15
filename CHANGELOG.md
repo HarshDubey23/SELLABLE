@@ -8,6 +8,10 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- Run `python scripts/ci.py` for the same checks as `make ci` on any platform, including Windows without make.
+- Contributor guide: how to claim an issue, where each area lives, what review looks like; MAINTAINERS.md and a dev container.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
