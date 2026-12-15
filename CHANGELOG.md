@@ -11,6 +11,9 @@ on PyPI as `sellable-mcp`.
 ### Added
 - Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
 
+### Fixed
+- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37).
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
