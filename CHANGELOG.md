@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
