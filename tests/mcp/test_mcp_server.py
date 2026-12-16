@@ -242,6 +242,15 @@ def test_version_flag_matches_server_info(tmp_path):
     assert r.stdout.strip() == f"sellable-mcp {version}"
 
 
+def test_help_lists_how_to_start_the_server(tmp_path):
+    # `serve` is handled before argparse, so the help text is the only place a new user learns it.
+    r = cli(tmp_path, "--help")
+    assert r.returncode == 0, r.stderr
+    assert "serve --http --sandbox" in r.stdout
+    assert "sellable-mcp demo" in r.stdout
+    assert "mission new" in r.stdout
+
+
 def test_version_output_is_single_line_on_stdout(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0
@@ -321,6 +330,23 @@ def test_cli_config_client(tmp_path):
     vs = json.loads(cli(tmp_path, "config", "--client", "vscode").stdout)
     assert vs["servers"]["sellable"]["type"] == "stdio"
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
+
+
+@pytest.mark.parametrize("client", [None, "cursor", "vscode"])
+def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
+    from mcp_server import cli as cli_mod
+    monkeypatch.setattr(cli_mod.shutil, "which", lambda name: None)
+    cfg = cli_mod._client_config(client)
+    entry = (cfg.get("servers") or cfg["mcpServers"])["sellable"]
+    assert entry["command"] == sys.executable
+    assert entry["args"] == ["-m", "mcp_server.server"]
+
+
+def test_cli_config_with_uv_uses_uvx(monkeypatch):
+    from mcp_server import cli as cli_mod
+    monkeypatch.setattr(cli_mod.shutil, "which", lambda name: "/usr/bin/uvx")
+    entry = cli_mod._client_config(None)["mcpServers"]["sellable"]
+    assert entry == {"command": "uvx", "args": ["sellable-mcp"]}
 
 
 @pytest.mark.parametrize("args, message", [

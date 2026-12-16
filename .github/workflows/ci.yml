@@ -1,6 +1,10 @@
 name: CI & Zero-Excuse Reliability Gate
 on: [push, pull_request, workflow_dispatch]
 
+# Read-only token: this workflow only checks out code and uploads artifacts.
+permissions:
+  contents: read
+
 # A failing job that only says "exit code 1" costs an hour of guessing.
 # Every gate below surfaces its own summary as a GitHub annotation, which
 # is readable on the run page without opening the log.
@@ -15,10 +19,9 @@ jobs:
         python-version: ['3.10', '3.12']
 
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -61,7 +64,7 @@ jobs:
 
       - name: Upload pytest output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-${{ matrix.os }}-py${{ matrix.python-version }}
           path: |

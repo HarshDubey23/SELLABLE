@@ -1,11 +1,11 @@
 # Runtime dependencies with explicit lower and upper bounds (Workstream A4).
 fastapi>=0.110.0,<1.0.0
 uvicorn>=0.28.0,<1.0.0
-python-dotenv>=1.0.0,<2.0.0
+python-dotenv>=1.2.4,<2.0.0
 pydantic>=2.0.0,<3.0.0
-requests>=2.30.0,<3.0.0
+requests>=2.34.2,<3.0.0
 httpx>=0.25.0,<1.0.0
 google-genai>=1.0.0,<3.0.0
 # User-held mandate custody (Ed25519). Imported lazily; only needed when
 # USER_MANDATE_PUBLIC_KEY is set.
-cryptography>=41.0.0,<60.0.0
+cryptography>=51.0.1,<60.0.0
