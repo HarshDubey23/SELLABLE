@@ -69,6 +69,8 @@ jobs:
           /tmp/smoke/bin/python -m mcp_server.proof
           /tmp/smoke/bin/python -c "from importlib.resources import files; assert files('mcp_server').joinpath('review.html').is_file()"
           /tmp/smoke/bin/python -c "import mcp_server.server as s; print(s.SERVER_INFO)"
+          # Every module in the wheel must import without the FastAPI app's dependencies.
+          /tmp/smoke/bin/python -I -c "import importlib, pkgutil, apps, mcp_server; [importlib.import_module(m.name) for p in (apps, mcp_server) for m in pkgutil.walk_packages(p.__path__, p.__name__ + '.')]"
           # The whole keyless journey from the installed wheel, outside the checkout: stdio
           # handshake, catalog, two CLI-signed missions, one APPROVE, one R1_BUDGET reject,
           # no order, audit verified. Runs in its own temporary SELLABLE_HOME.

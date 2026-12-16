@@ -56,6 +56,7 @@ sellable-merchant = "mcp_server.merchant:main"
 sellable-replay = "mcp_server.replay:main"
 
 [tool.setuptools.packages.find]
+# setup.py narrows the apps packages to the modules the server imports.
 include = ["mcp_server*", "apps", "apps.api", "apps.api.gateway", "apps.api.negotiation"]
 
 [tool.setuptools]
