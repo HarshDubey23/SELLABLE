@@ -27,6 +27,7 @@ on PyPI as `sellable-mcp`.
 
 ### Security
 - Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
+- Attach the signed build provenance (`sellable_mcp-<version>.intoto.jsonl`) to each GitHub release, so a download can be verified without the GitHub API, and install the release workflow's build tools from a hash-pinned requirements file.
 
 ## [2.2.0] - 2026-12-13
 
