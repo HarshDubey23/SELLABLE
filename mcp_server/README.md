@@ -49,7 +49,7 @@ Your `~/.sellable` is never touched. A failure names the stage that broke.
 
 ```bash
 uvx --from git+https://github.com/HarshDubey23/SELLABLE sellable-mcp demo
-# or, after pip install: sellable-mcp demo   (Windows: .\.venv\Scripts\sellable-mcp demo)
+# or, after pip install (2.3.0 or newer): sellable-mcp demo   (Windows: .\.venv\Scripts\sellable-mcp demo)
 ```
 
 ## Run locally (STDIO)

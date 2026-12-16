@@ -12,8 +12,10 @@ on PyPI as `sellable-mcp`.
 - Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
 - Run `python scripts/ci.py` for the same checks as `make ci` on any platform, including Windows without make.
 - Contributor guide: how to claim an issue, where each area lives, what review looks like; MAINTAINERS.md and a dev container.
+- README "Try it in one minute" section, and `sellable-mcp --help` now shows how to start the server over stdio or HTTP.
 
 ### Fixed
+- `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
 - Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
 
 ### Security
@@ -99,5 +101,6 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.1.0
