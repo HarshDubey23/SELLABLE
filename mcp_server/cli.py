@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shutil
 import sys
 import time
 
@@ -67,7 +68,12 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
 
 
 def _client_config(client: str | None) -> dict:
-    cmd, args = "uvx", ["sellable-mcp"]
+    if shutil.which("uvx"):
+        cmd, args = "uvx", ["sellable-mcp"]
+    else:
+        # Installed with pip and no uv: a config that names uvx would fail to start in the
+        # client, so point it at this interpreter, which already has the package.
+        cmd, args = sys.executable, ["-m", "mcp_server.server"]
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
         return {"servers": {"sellable": {"type": "stdio", "command": cmd, "args": args}}}
     return {"mcpServers": {"sellable": {"command": cmd, "args": args}}}
@@ -83,7 +89,21 @@ def main(argv: list[str]) -> int:
 
 def _run(argv: list[str]) -> int:
     from mcp_server.server import SERVER_INFO  # single source of truth for the version
-    ap = argparse.ArgumentParser(prog="sellable-mcp")
+    ap = argparse.ArgumentParser(
+        prog="sellable-mcp",
+        description="Let an AI agent shop inside a budget you sign. Orders are simulated.",
+        epilog=(
+            "run the server:\n"
+            "  sellable-mcp                          MCP over stdio, for desktop clients\n"
+            "  sellable-mcp serve --http --sandbox   local browser demo on http://127.0.0.1:8765/\n"
+            "\n"
+            "first run:\n"
+            "  sellable-mcp demo                     offline self-check, no keys or network\n"
+            "  sellable-mcp mission new --budget 2000 --category books\n"
+            "  sellable-mcp config --client cursor   print the client configuration"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {SERVER_INFO['version']}")
     sub = ap.add_subparsers(dest="cmd", required=True)

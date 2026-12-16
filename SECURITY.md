@@ -42,3 +42,23 @@ test mode.
 ## Supported versions
 
 Fixes go to the latest release on PyPI (`sellable-mcp`) and to `main`.
+
+## Verifying a release
+
+Releases are built and published by `.github/workflows/release.yml` from a
+version tag, using PyPI Trusted Publishing (no API token is stored in this
+repository). From the next release on, the wheel and sdist attached to each
+GitHub release carry a signed build provenance attestation. Check a
+downloaded file with the GitHub CLI:
+
+```sh
+gh attestation verify sellable_mcp-X.Y.Z-py3-none-any.whl --repo HarshDubey23/SELLABLE
+```
+
+## Supply chain
+
+- Workflow actions are pinned to full commit SHAs and kept current by
+  Dependabot, along with the Python and TypeScript dependencies.
+- Workflows run with a read-only token unless a job needs more, and say why.
+- CodeQL and the OpenSSF Scorecard run on every push to `main` and weekly.
+  Their findings are under Security -> Code scanning.
