@@ -8,6 +8,8 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-17
+
 ### Added
 - Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
 - Run `python scripts/ci.py` for the same checks as `make ci` on any platform, including Windows without make.
@@ -20,6 +22,8 @@ on PyPI as `sellable-mcp`.
 - The wheel ships only the 12 `apps/api` modules the MCP server imports. It used to include 26 FastAPI demo modules that failed to import without fastapi, requests or python-dotenv. A test keeps the list in `setup.py` in step with the server's imports, and the release workflow imports every shipped module.
 - `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
 - Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
+- Convert rupees to paise exactly with `money_types.to_paise()`, so an observed price of "Rs 64.35" is 6435 paise, not 6434, and `/agent/run_full_mission` signs the budget in exact paise (#47).
+- Discovery and product-page tests run offline against fixed listings instead of calling external shopping APIs, and the storefront check fails on an empty result (#42).
 
 ### Security
 - Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
@@ -104,6 +108,7 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.1.0
