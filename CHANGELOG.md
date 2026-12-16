@@ -13,6 +13,7 @@ on PyPI as `sellable-mcp`.
 - Run `python scripts/ci.py` for the same checks as `make ci` on any platform, including Windows without make.
 - Contributor guide: how to claim an issue, where each area lives, what review looks like; MAINTAINERS.md and a dev container.
 - README "Try it in one minute" section, and `sellable-mcp --help` now shows how to start the server over stdio or HTTP.
+- Test the stdio and Streamable HTTP servers with the official MCP Python SDK client (`tests/mcp/test_sdk_interop.py`): initialize, list tools, buy inside a signed mission, refuse a reused approval and verify the audit log. The merchant workflow runs it; elsewhere it is skipped when `mcp` is not installed.
 
 ### Fixed
 - `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
