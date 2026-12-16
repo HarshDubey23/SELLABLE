@@ -148,8 +148,11 @@ def _run(argv: list[str]) -> int:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
-        intent = a.intent or f"Buy {', '.join(a.category)} items within ₹{a.budget:,.0f}"
-        rec = store.new_mission(intent=intent, budget_paise=int(round(a.budget * 100)),
+        from mcp_server.server import _inr
+        budget_paise = round(a.budget * 100)
+        amount = _inr(budget_paise).removesuffix(".00")
+        intent = a.intent or f"Buy {', '.join(a.category)} items within {amount}"
+        rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=a.category, forbidden=a.forbid, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
                                      "forbidden_categories", "expires_at")})

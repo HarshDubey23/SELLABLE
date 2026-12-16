@@ -8,6 +8,11 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Use Indian digit grouping for rupee amounts in MCP responses and default
+  mission descriptions. Fractional budgets now keep their paise in the description.
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
