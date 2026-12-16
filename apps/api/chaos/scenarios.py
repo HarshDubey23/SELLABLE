@@ -5,6 +5,7 @@ import asyncio
 import uuid
 from typing import Any
 
+from ..execution_provider import razorpay_credentials_present
 from ..gateway_service import RazorpayTestGateway, SimulatorGateway
 from ..products import CATALOG
 from .engine import chaos_engine
@@ -13,12 +14,20 @@ from .types import RunVerdict
 
 
 def _safe_create_order(amount_paise: int, receipt: str, notes: dict, idempotency_key: str | None = None) -> dict:
-    try:
-        svc = RazorpayTestGateway()
-        return svc.create_order(amount_paise=amount_paise, receipt=receipt, notes=notes, idempotency_key=idempotency_key)
-    except Exception:
-        sim = SimulatorGateway()
-        return sim.create_order(amount_paise=amount_paise, receipt=receipt, notes=notes, idempotency_key=idempotency_key)
+    """Create the drill's order in Razorpay test mode only when real test keys are set.
+
+    With placeholder keys (as in the test suite) the drill uses the simulator and opens no
+    connection. With real keys, a failed Razorpay call falls back to the simulator so the
+    drill still completes.
+    """
+    if razorpay_credentials_present():
+        try:
+            return RazorpayTestGateway().create_order(amount_paise=amount_paise, receipt=receipt,
+                                                      notes=notes, idempotency_key=idempotency_key)
+        except Exception:
+            pass
+    return SimulatorGateway().create_order(amount_paise=amount_paise, receipt=receipt, notes=notes,
+                                           idempotency_key=idempotency_key)
 
 
 class ChaosScenarioRunner:
