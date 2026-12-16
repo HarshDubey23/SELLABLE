@@ -250,6 +250,14 @@ def tool_list_missions() -> dict[str, Any]:
     return {"missions": ms}
 
 
+def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
+    out = {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": reason}
+    # The items are not recorded: they failed validation and may be any size or shape.
+    store.append_audit({"type": "PROPOSAL",
+                        "mission_id": mission_id if isinstance(mission_id, str) else None, **out})
+    return out
+
+
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
@@ -259,10 +267,10 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                 not isinstance(row, dict) or set(row) != {"sku", "qty"} or
                 not isinstance(row["sku"], str) or not row["sku"].strip() or
                 type(row["qty"]) is not int or not 1 <= row["qty"] <= 50 for row in items)):
-        return {"decision": "REJECT", "rule_id": "INVALID_BASKET",
-                "reason": "Use 1–20 lines with only a SKU and integer quantity from 1 to 50."}
+        return _reject_basket(mission_id, "Use 1–20 lines with only a SKU and integer quantity "
+                                          "from 1 to 50.")
     if len({row["sku"].strip().upper() for row in items}) != len(items):
-        return {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": "Combine duplicate SKUs."}
+        return _reject_basket(mission_id, "Combine duplicate SKUs.")
     rec = store.missions().get(mission_id)
     state = store.gateway_state()
     if rec is None:
