@@ -16,6 +16,7 @@ from fastapi import APIRouter
 from . import config, money
 from .audit import chain as audit_chain
 from .gateway.registry import RULE_REGISTRY
+from .money_types import Money
 from .products import CATALOG
 from .tools import orders, quotes
 from .webhook.receiver import payment_ledger, processed_event_ids
@@ -199,7 +200,7 @@ def catalog_list() -> dict[str, Any]:
             "name": p["name"],
             "category": p["category"],
             "price_paise": p["price_paise"],
-            "price_display": f"Rs {p['price_paise']/100:,.0f}",
+            "price_display": Money.from_paise(p["price_paise"]).format_inr(),
             "rating": p.get("rating"),
             "stock": p.get("stock", 0),
             "attributes": p.get("attributes", {}),

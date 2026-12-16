@@ -98,8 +98,8 @@ def find_upgrade_candidates(
             "value_score": round(value_score, 4),
             "reason": (
                 f"rating {base_rating}->{other_rating} for "
-                f"+Rs {price_delta/100:,.0f}, new total "
-                f"Rs {new_total/100:,.0f} within your "
+                f"+Rs {price_delta/100:,.2f}, new total "
+                f"Rs {new_total/100:,.2f} within your "
                 f"{mission.upsell_cap}x cap"
             ),
         })

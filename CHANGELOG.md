@@ -9,8 +9,12 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
 - `examples/anthropic_tools_agent.py`: SELLABLE's MCP tools in a manual tool-use loop on the
   Anthropic Messages API, with scripted tests that need no API key. The SDK is optional.
+
+### Fixed
+- Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
 
 ## [2.2.0] - 2026-12-13
 

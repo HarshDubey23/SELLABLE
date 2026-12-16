@@ -9,6 +9,7 @@ import os
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
+from .money_types import Money
 from .store import db as store
 from .tools import orders
 
@@ -22,7 +23,7 @@ async def checkout_page(order_id: str):
     if not order:
         raise HTTPException(404, detail=f"order {order_id} not found")
 
-    amount_display = f"Rs {order['amount_paise']/100:,.0f}"
+    amount_display = Money.from_paise(order["amount_paise"]).format_inr()
     key_id = os.environ.get("RAZORPAY_KEY_ID", "")
     if not key_id:
         return HTMLResponse(

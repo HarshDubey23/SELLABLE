@@ -71,8 +71,8 @@ def find_cross_sell_candidates(
                 "effective_budget_paise": effective_budget,
                 "reason": (
                     f"pairs with your {catalog[sku]['name']}, "
-                    f"+Rs {addon_price/100:,.0f}, new total "
-                    f"Rs {new_total/100:,.0f}"
+                    f"+Rs {addon_price/100:,.2f}, new total "
+                    f"Rs {new_total/100:,.2f}"
                 ),
             })
 

@@ -36,6 +36,7 @@ from .mandates.mandates import (
     verify_cart,
     verify_intent,
 )
+from .money_types import Money
 from .products import CATALOG
 from .products import search as catalog_search
 from .store import db as store
@@ -230,7 +231,7 @@ async def tool_search(query: str | None = None,
         "results": [
             {"sku": r["sku"], "name": r["name"], "category": r["category"],
              "price_paise": r["price_paise"],
-             "price_display": f"Rs {r['price_paise']/100:,.0f}",
+             "price_display": Money.from_paise(r["price_paise"]).format_inr(),
              "rating": r.get("rating"),
              "attributes": r.get("attributes", {}),
              "compatible_with": r.get("compatible_with", []),
@@ -252,7 +253,7 @@ async def tool_get_product(sku: str):
                       "message": f"unknown sku {sku}", "retryable": False,
                       "hint": "use /tools/search_products to list valid skus"}})
     return {"sku": sku, **p,
-            "price_display": f"Rs {p['price_paise']/100:,.0f}",
+            "price_display": Money.from_paise(p["price_paise"]).format_inr(),
             "in_stock": p.get("stock", 0) > 0}
 
 
@@ -301,7 +302,7 @@ async def tool_quote(req: QuoteReq):
     )
 
     return {"quote_id": quote_id, "items": line_items, "total_paise": total,
-            "total_display": f"Rs {total/100:,.0f}",
+            "total_display": Money.from_paise(total).format_inr(),
             "expires_at": expires_at, "signature": sig}
 
 
@@ -579,7 +580,7 @@ async def tool_create_order(req: CreateOrderReq,
         known = orders.get(order_id, {})
         return {"order_id": order_id,
                 "amount_paise": existing["amount_paise"],
-                "amount_display": f"Rs {existing['amount_paise']/100:,.0f}",
+                "amount_display": Money.from_paise(existing["amount_paise"]).format_inr(),
                 "currency": existing["currency"],
                 "status": known.get("status", "created"),
                 "execution_id": execution_id,
@@ -1025,7 +1026,7 @@ async def tool_create_order(req: CreateOrderReq,
                       "mission_id": q["mission_id"]},
                      idempotency_key=idem_key, review_state="reconciled")
         return {"order_id": prior["id"], "amount_paise": total_paise,
-                "amount_display": f"Rs {total_paise/100:,.0f}",
+                "amount_display": Money.from_paise(total_paise).format_inr(),
                 "currency": "INR", "status": prior.get("status", "created"),
                 "execution_id": execution_id,
                 "execution_state": ex.EXECUTED,
@@ -1119,7 +1120,7 @@ async def tool_create_order(req: CreateOrderReq,
                  review_state="auto_approved")
 
     return {"order_id": rp["id"], "amount_paise": total_paise,
-            "amount_display": f"Rs {total_paise/100:,.0f}",
+            "amount_display": Money.from_paise(total_paise).format_inr(),
             "currency": "INR", "status": "created",
             "execution_id": execution_id,
             "execution_state": ex.EXECUTED,
