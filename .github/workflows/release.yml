@@ -19,6 +19,10 @@ on:
     paths:
       - pyproject.toml
       - mcp_server/**
+      # The wheel also ships these, and the installed demo below imports them.
+      - apps/api/*.py
+      - apps/api/gateway/**
+      - apps/api/negotiation/**
       - CHANGELOG.md
       - .github/workflows/release.yml
   workflow_dispatch:
@@ -65,6 +69,10 @@ jobs:
           /tmp/smoke/bin/python -m mcp_server.proof
           /tmp/smoke/bin/python -c "from importlib.resources import files; assert files('mcp_server').joinpath('review.html').is_file()"
           /tmp/smoke/bin/python -c "import mcp_server.server as s; print(s.SERVER_INFO)"
+          # The whole keyless journey from the installed wheel, outside the checkout: stdio
+          # handshake, catalog, two CLI-signed missions, one APPROVE, one R1_BUDGET reject,
+          # no order, audit verified. Runs in its own temporary SELLABLE_HOME.
+          /tmp/smoke/bin/sellable-mcp demo
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

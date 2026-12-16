@@ -61,6 +61,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ..growth.intelligence import sanitize_web_content
+from ..money_types import to_paise
 from ..products import CATALOG
 
 # A static reference rate, not a live FX quote. Any price derived from it
@@ -341,7 +342,8 @@ def _extract_price_from_text(text: str) -> dict[str, Any]:
                 return {
                     "source_price": round(val_inr, 2), "source_currency": "INR",
                     "price_present": True,
-                    "price_paise": int(val_inr * 100),
+                    # From the matched digits, not the float: this is observed evidence.
+                    "price_paise": to_paise(m_inr.group(1)),
                     "price_inr": round(val_inr, 2),
                     "price_source_verified": True,
                     "fx_converted": False, "fx_rate_used": None,
@@ -359,7 +361,7 @@ def _extract_price_from_text(text: str) -> dict[str, Any]:
                 return {
                     "source_price": round(val_usd, 2), "source_currency": "USD",
                     "price_present": True,
-                    "price_paise": int(val_inr * 100),
+                    "price_paise": to_paise(val_inr),
                     "price_inr": round(val_inr, 2),
                     # An estimate derived from a static rate is NOT verified.
                     "price_source_verified": False,
@@ -444,7 +446,7 @@ def _query_dummyjson(clean_q: str, tokens: list[str], primary_nouns: list[str],
                         source_price=usd_price,
                         source_currency="USD",
                         price_present=usd_price > 0,
-                        price_paise=int(inr_estimate * 100),
+                        price_paise=to_paise(inr_estimate),
                         price_inr=inr_estimate,
                         price_source_verified=False,
                         fx_converted=True,
@@ -627,7 +629,7 @@ def _query_platzi(clean_q: str, tokens: list[str], primary_nouns: list[str],
                         source_price=usd,
                         source_currency="USD",
                         price_present=usd > 0,
-                        price_paise=int(inr_estimate * 100),
+                        price_paise=to_paise(inr_estimate),
                         price_inr=inr_estimate,
                         price_source_verified=False,
                         fx_converted=True,

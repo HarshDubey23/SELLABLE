@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import ratelimit
+from ..money_types import Money
 from . import merchants as merchants_mod
 from . import negotiation as neg
 from . import settle as settle_mod
@@ -145,7 +146,7 @@ def _public(negotiation_id: str) -> dict[str, Any]:
         "mission_text": row["mission_text"],
         "mission_id": row["mission_id"],
         "budget_paise": row["budget_paise"],
-        "budget_display": f"Rs {row['budget_paise'] / 100:,.0f}",
+        "budget_display": Money.from_paise(row["budget_paise"]).format_inr(),
         "basket": _json.loads(row["basket_json"]),
         "weights": _json.loads(row["weights_json"]),
         "planner": _json.loads(row["planner_json"]),

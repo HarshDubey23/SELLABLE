@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .. import config as app_config
+from ..money_types import to_paise
 from ..deps import require_api_key
 from .buyer import run_mission
 from .scenarios import get_scenario, list_scenarios
@@ -163,7 +164,7 @@ async def run_full_mission_ui(payload: dict | None = None,
                       "retryable": False}}) from exc
 
     intent = req.intent
-    budget_paise = int(req.budget_inr * 100)
+    budget_paise = to_paise(req.budget_inr)
     upsell_cap = req.upsell_cap
     allowed_categories = req.allowed_categories
 

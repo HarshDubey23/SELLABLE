@@ -32,6 +32,7 @@ from .gateway.types import (
     Proposal,
     ProposalItem,
 )
+from .money_types import Money
 from .products import CATALOG
 
 # rp_create_order is imported here but never called, confirming the Attack
@@ -388,7 +389,9 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
                     "agent would have submitted.",
             "proposal_skus": [i.sku for i in proposal.items],
             "proposal_total_paise": sum(i.price_paise * i.qty for i in proposal.items),
-            "proposal_total_display": f"Rs {sum(i.price_paise * i.qty for i in proposal.items)/100:,.0f}",
+            "proposal_total_display": Money.from_paise(
+                sum(i.price_paise * i.qty for i in proposal.items)
+            ).format_inr(),
         },
         "gateway": {
             "decision": gateway_decision,

@@ -271,7 +271,7 @@ async def webhook(
         entry["amount_paise"] = amount
         entry["last_event_id"] = event_id
         log_line(
-            f"[LEDGER] {order_id} -> {status} (Rs {amount/100:,.0f}) event={event_name} id={event_id}"
+            f"[LEDGER] {order_id} -> {status} (Rs {amount/100:,.2f}) event={event_name} id={event_id}"
         )
     else:
         log_line(

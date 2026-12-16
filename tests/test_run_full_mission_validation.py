@@ -55,3 +55,17 @@ def test_valid_mission_request_is_signed_with_its_limits(client, monkeypatch):
     assert signed[0]["budget_paise"] == 500000
     assert signed[0]["upsell_cap"] == 1.3
     assert signed[0]["allowed_categories"] == ("books",)
+
+
+def test_budget_with_paise_is_signed_exactly(client, monkeypatch):
+    signed = []
+    monkeypatch.setattr("apps.api.issuer.issue_mission",
+                        lambda **kw: signed.append(kw) or {"mission_id": kw["mission_id"]})
+
+    async def fake_run(mission):
+        return {"status": "ok"}
+
+    monkeypatch.setattr(runner, "run_mission", fake_run)
+    assert client.post("/agent/run_full_mission",
+                       json={"budget_inr": 64.35}).status_code == 200
+    assert signed[0]["budget_paise"] == 6435

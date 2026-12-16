@@ -64,12 +64,13 @@ def test_page_reads_the_provider_from_diagnostics(client):
     assert d["payments"]["provider"] == "simulated"
 
 
-def test_policy_probe_is_a_real_over_budget_catalog_sku(client):
+def test_policy_probe_is_a_real_over_budget_catalog_sku(client, offline_discovery):
     """The 'break it' button must propose genuine catalog data."""
     from apps.api.products import CATALOG
 
     r = client.post("/discovery/search",
                     json={"query": "cricket bat", "budget_paise": 200000})
+    assert r.json()["listings"][0]["url"] == offline_discovery.url
     probe = r.json()["policy_probe"]
     assert probe is not None
     assert probe["sku"] in CATALOG
@@ -78,13 +79,14 @@ def test_policy_probe_is_a_real_over_budget_catalog_sku(client):
     assert probe["exceeds_budget_by_paise"] == probe["price_paise"] - 200000
 
 
-def test_probing_with_the_over_budget_sku_is_actually_rejected(client):
+def test_probing_with_the_over_budget_sku_is_actually_rejected(client, offline_discovery):
     """The demonstration has to be a real refusal, not a staged one."""
     from apps.api import execution as ex
 
-    probe = client.post("/discovery/search",
-                        json={"query": "cricket bat", "budget_paise": 200000}
-                        ).json()["policy_probe"]
+    search = client.post("/discovery/search",
+                         json={"query": "cricket bat", "budget_paise": 200000}).json()
+    assert search["listings"][0]["url"] == offline_discovery.url
+    probe = search["policy_probe"]
 
     r = client.post("/discovery/checkout",
                     json={"sku": probe["sku"], "budget_paise": 200000})
