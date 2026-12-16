@@ -136,7 +136,15 @@ POLICY: dict[str, Any] = {
 # ---- helpers ----------------------------------------------------------------------------------
 
 def _inr(paise: int) -> str:
-    return f"₹{paise / 100:,.2f}"
+    rupees, fraction = divmod(abs(paise), 100)
+    # Keep the last three digits together, then group the rest in pairs.
+    digits = str(rupees)
+    prefix, grouped = digits[:-3], digits[-3:]
+    while prefix:
+        grouped = f"{prefix[-2:]},{grouped}"
+        prefix = prefix[:-2]
+    sign = "-" if paise < 0 else ""
+    return f"₹{sign}{grouped}.{fraction:02d}"
 
 
 def _product(sku: str, p: dict[str, Any], full: bool = False) -> dict[str, Any]:

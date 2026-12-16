@@ -43,6 +43,35 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, encoding="utf-8")
 
 
+@pytest.mark.parametrize("paise, expected", [
+    (0, "₹0.00"),
+    (9_900, "₹99.00"),
+    (99_999, "₹999.99"),
+    (100_000, "₹1,000.00"),
+    (9_999_999, "₹99,999.99"),
+    (10_000_000, "₹1,00,000.00"),
+    (100_000_000, "₹10,00,000.00"),
+    (1_000_000_000, "₹1,00,00,000.00"),
+    (-1, "₹-0.01"),
+    (10_000_000_000_000_001, "₹10,00,00,00,00,00,000.01"),
+])
+def test_inr_groups_rupees_and_preserves_paise(paise, expected):
+    from mcp_server.server import _inr
+    assert _inr(paise) == expected
+
+
+@pytest.mark.parametrize("budget, paise, expected", [
+    ("100000", 10_000_000, "₹1,00,000"),
+    ("100000.05", 10_000_005, "₹1,00,000.05"),
+])
+def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, expected):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 0, r.stderr
+    mission = json.JSONDecoder().raw_decode(r.stdout)[0]
+    assert mission["budget_paise"] == paise
+    assert mission["intent"] == f"Buy books items within {expected}"
+
+
 @pytest.fixture
 def setup(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "2000", "--category", "books",

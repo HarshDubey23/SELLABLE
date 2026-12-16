@@ -128,7 +128,7 @@ def test_unknown_session_and_bad_requests(sandbox):
 def test_url_cannot_widen_beyond_the_catalog(sandbox):
     sid = _init(sandbox, "/mcp?budget=99999999&category=weapons")
     m = sandbox.tool(sid, "list_missions")["missions"][0]
-    assert m["budget"] == "₹100,000.00"           # clamped
+    assert m["budget"] == "₹1,00,000.00"          # clamped
     assert m["allowed_categories"] == ["books"]   # unknown categories ignored
 
 
