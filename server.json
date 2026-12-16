@@ -7,12 +7,12 @@
     "url": "https://github.com/HarshDubey23/SELLABLE",
     "source": "github"
   },
-  "version": "2.2.0",
+  "version": "2.3.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "sellable-mcp",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "transport": {"type": "stdio"}
     }
   ],
