@@ -14,6 +14,9 @@ on PyPI as `sellable-mcp`.
 ### Fixed
 - Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
 
+### Security
+- Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
