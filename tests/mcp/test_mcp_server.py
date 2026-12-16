@@ -62,6 +62,32 @@ def cheapest(c: Client, category: str) -> str:
     return min(rs, key=lambda x: x["price_paise"])["sku"]
 
 
+def test_search_pages_cover_catalog_once(setup):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    args = {"query": "", "max_results": 25}
+    seen = []
+    for start in range(0, len(CATALOG), 25):
+        page = c.tool("search_catalog", **args)
+        assert page["count"] == len(CATALOG)
+        assert len(page["results"]) == min(25, len(CATALOG) - start)
+        seen.extend(p["sku"] for p in page["results"])
+        if start + 25 < len(CATALOG):
+            args["cursor"] = page["next_cursor"]
+        else:
+            assert "next_cursor" not in page
+    assert sorted(seen) == sorted(CATALOG)
+
+
+@pytest.mark.parametrize("cursor", ["not-base64!", "YWJj", "LTE="])
+def test_search_rejects_invalid_cursor(setup, cursor):
+    c, _, _ = setup
+    result = c.call("tools/call", {"name": "search_catalog", "arguments": {"cursor": cursor}})["result"]
+    assert result["isError"]
+    assert "invalid cursor" in result["structuredContent"]["error"].lower()
+
+
 def test_search_returns_real_skus(setup):
     c, _, _ = setup
     res = c.tool("search_catalog", query="bat", max_results=3)["results"]

@@ -38,7 +38,10 @@ export class Sellable {
     return (await this.send("tools/call", {name, arguments:args})).structuredContent;
   }
   async missions() { return (await this.call<{missions:Mission[]}>("list_missions")).missions; }
-  async search(query = "") { return (await this.call<{results:Product[]}>("search_catalog",{query})).results; }
+  searchPage(query = "", cursor?: string) {
+    return this.call<{count:number; results:Product[]; next_cursor?:string}>("search_catalog",{query,cursor});
+  }
+  async search(query = "", cursor?: string) { return (await this.searchPage(query, cursor)).results; }
   propose(mission_id: string, sku: string, qty: number) {
     return this.call<Proposal>("propose_purchase",{mission_id,items:[{sku,qty}]});
   }

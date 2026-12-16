@@ -18,6 +18,7 @@ Payments are executed by a simulated provider and recorded locally; nothing is c
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -61,6 +62,7 @@ TOOLS: list[dict[str, Any]] = [
          "query": {"type": "string", "description": "free text; empty lists top-rated"},
          "category": {"type": "string"},
          "max_price_inr": {"type": "number"},
+         "cursor": {"type": "string", "description": "next_cursor from the previous page with the same filters"},
          "max_results": {"type": "integer", "minimum": 1, "maximum": 25, "default": 8}}}},
     {"name": "get_product",
      "description": "Full record for one SKU: price, attributes, compatibility, policies, stock.",
@@ -202,8 +204,23 @@ def _singular(word: str) -> str:
     return word
 
 
+def _search_cursor(offset: int) -> str:
+    return base64.b64encode(str(offset).encode()).decode()
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
-                        max_price_inr: float | None = None, max_results: int = 8) -> dict[str, Any]:
+                        max_price_inr: float | None = None, max_results: int = 8,
+                        cursor: str | None = None) -> dict[str, Any]:
+    offset = 0
+    if cursor is not None:
+        try:
+            if len(cursor) > 64:
+                raise ValueError("cursor too long")
+            offset = int(base64.b64decode(cursor, validate=True))
+            if offset < 0 or _search_cursor(offset) != cursor:
+                raise ValueError("Non-canonical offset")
+        except (ValueError, TypeError):
+            return {"error": "Invalid cursor: use next_cursor from the previous search page"}
     words = [_singular(w) for w in (query or "").lower().split()]
     cat = (category or "").strip()
     if cat:
@@ -223,9 +240,13 @@ def tool_search_catalog(query: str = "", category: str | None = None,
         if not all(w in text for w in words):
             continue
         hits.append((sku, p))
-    hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"]))
+    hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"], sp[0]))
     n = max(1, min(25, int(max_results)))
-    return {"count": len(hits), "results": [_product(s, p) for s, p in hits[:n]]}
+    end = offset + n
+    page = {"count": len(hits), "results": [_product(s, p) for s, p in hits[offset:end]]}
+    if end < len(hits):
+        page["next_cursor"] = _search_cursor(end)
+    return page
 
 
 def tool_get_product(sku: str) -> dict[str, Any]:
