@@ -17,6 +17,7 @@ on PyPI as `sellable-mcp`.
 
 ### Fixed
 - The gateway's `evaluate()` rejects a proposal with no items (`INPUT_MISSING`) instead of approving it, so callers other than the MCP tool cannot mint an approval for an empty basket, and `propose_purchase` writes its `INVALID_BASKET` rejections to the audit log like its other early rejections (#38).
+- The wheel ships only the 12 `apps/api` modules the MCP server imports. It used to include 26 FastAPI demo modules that failed to import without fastapi, requests or python-dotenv. A test keeps the list in `setup.py` in step with the server's imports, and the release workflow imports every shipped module.
 - `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
 - Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
 
