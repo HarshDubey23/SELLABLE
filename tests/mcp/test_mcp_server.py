@@ -167,6 +167,37 @@ def test_cumulative_spend_is_enforced(setup):
     assert again["decision"] == "REJECT" and again["rule_id"] == "SPEND"
 
 
+
+def test_two_approvals_cannot_sell_more_than_the_stock(tmp_path):
+    # Approvals do not reserve stock, so place_order checks it again (issue #39).
+    r = cli(tmp_path, "mission", "new", "--budget", "20000", "--category", "books", "--hours", "1")
+    assert r.returncode == 0, r.stderr
+    mid = next(iter(json.loads((tmp_path / "missions.json").read_text(encoding="utf-8"))))
+    c = Client(tmp_path)
+    try:
+        c.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "pytest", "version": "0"}})
+        rs = c.tool("search_catalog", category="books", max_results=25)["results"]
+        sku = min((x for x in rs if x["stock_left"] > 0),
+                  key=lambda x: x["price_paise"] * x["stock_left"])["sku"]
+        stock = c.tool("get_product", sku=sku)["stock_left"]
+        a = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": stock}])
+        b = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": stock}])
+        assert a["decision"] == b["decision"] == "APPROVE", (a, b)
+        assert c.tool("place_order", approval_id=a["approval_id"])["status"] == "PAID"
+        second = c.tool("place_order", approval_id=b["approval_id"])
+        assert second == {"status": "REFUSED", "reason": "stock no longer available"}
+        assert c.tool("get_product", sku=sku)["stock_left"] == 0
+    finally:
+        c.close()
+    orders = json.loads((tmp_path / "orders.json").read_text(encoding="utf-8"))
+    assert sum(i["qty"] for o in orders.values() for i in o["items"] if i["sku"] == sku) == stock
+    approvals = json.loads((tmp_path / "approvals.json").read_text(encoding="utf-8"))
+    assert approvals[b["approval_id"]]["used"] is False  # the refused approval stays unused
+    log = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    entries = [json.loads(line) for line in log.splitlines()]
+    assert sum(e["body"]["type"] == "ORDER" for e in entries) == 1
+
 def test_editing_the_budget_on_disk_breaks_the_signature(setup):
     c, mid, home = setup
     f = home / "missions.json"
