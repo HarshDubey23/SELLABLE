@@ -10,11 +10,20 @@ from pathlib import Path
 
 def read_catalog(data: bytes) -> dict:
     rows = csv.DictReader(io.StringIO(data.decode("utf-8-sig")), strict=True)
-    if rows.fieldnames != ["sku", "name", "category", "price_paise", "stock"]:
-        raise ValueError("expected sku,name,category,price_paise,stock")
     products = {}
+    required = {"sku", "name", "category", "price_paise", "stock"}
+    fieldnames = set(rows.fieldnames or [])
+    missing = required - fieldnames
+
+    if missing:
+        raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
+
     for row in rows:
-        if None in row or any(not value or not value.strip() for value in row.values()):
+        if None in row or any(
+            not value or not value.strip()
+            for key, value in row.items()
+            if key in required
+        ):
             raise ValueError(f"missing or extra field at row {rows.line_num}")
         sku = row["sku"].strip().upper()
         if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku) or sku in products:

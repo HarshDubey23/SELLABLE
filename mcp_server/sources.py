@@ -50,8 +50,12 @@ def local(path):
     products = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, strict=True)
-        if reader.fieldnames != ["sku", "name", "category", "price_paise", "stock"]:
-            raise ValueError("Expected sku,name,category,price_paise,stock")
+        required = {"sku", "name", "category", "price_paise", "stock"}
+        fieldnames = set(reader.fieldnames or [])
+        missing = required - fieldnames
+
+        if missing:
+            raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
         for row in reader:
             if None in row or not all(re.fullmatch(r"[0-9]{1,12}", row[k] or "") for k in ("price_paise", "stock")):
                 raise ValueError(f"Invalid CSV row {reader.line_num}")
