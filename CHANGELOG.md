@@ -10,6 +10,7 @@ on PyPI as `sellable-mcp`.
 
 ### Added
 - Run `sellable-mcp demo` to check, over stdio from the installed command, that one proposal is approved and the same proposal is rejected by `R1_BUDGET` under a smaller budget signed by the user CLI, with no order placed and the audit chain verified. The release workflow runs it from the built wheel.
+- Test the stdio and Streamable HTTP servers with the official MCP Python SDK client (`tests/mcp/test_sdk_interop.py`): initialize, list tools, buy inside a signed mission, refuse a reused approval and verify the audit log. The merchant workflow runs it; elsewhere it is skipped when `mcp` is not installed.
 
 ### Fixed
 - Format API and checkout amount displays with two decimal places (`Money.format_inr()` / `:,.2f`) so paise on negotiated orders are never truncated or rounded away (#50).
