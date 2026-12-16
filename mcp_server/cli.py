@@ -26,6 +26,32 @@ import time
 from mcp_server import store
 
 
+def _search_limit(value: str) -> int:
+    """argparse type for `catalog search --limit`: 1-25, never silently clamped."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be between 1 and 25, got {value!r}") from None
+    if not 1 <= n <= 25:
+        raise argparse.ArgumentTypeError(f"--limit must be between 1 and 25, got {n}")
+    return n
+
+
+def _audit_limit(value: str) -> int:
+    """argparse type for `audit log --limit`: 0 means all; negatives are refused
+    instead of quietly printing the whole log."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be 0 (all) or a positive number, got {value!r}") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be 0 (all) or a positive number, got {n}")
+    return n
+
+
 def _print(obj) -> None:
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
@@ -123,13 +149,14 @@ def _run(argv: list[str]) -> int:
     cs = c.add_parser("search")
     cs.add_argument("--query", default="")
     cs.add_argument("--category")
-    cs.add_argument("--limit", type=int, default=8)
+    cs.add_argument("--limit", type=_search_limit, default=8,
+                    help="results to return, 1-25 (default 8)")
     c.add_parser("get").add_argument("sku")
     sub.add_parser("orders")
     au = sub.add_parser("audit").add_subparsers(dest="action", required=True)
     au.add_parser("verify")
     al = au.add_parser("log", help="recent audit events, oldest first")
-    al.add_argument("--limit", type=int, default=20, help="last N events; 0 for all")
+    al.add_argument("--limit", type=_audit_limit, default=20, help="last N events; 0 for all")
     al.add_argument("--mission")
     sub.add_parser("config").add_argument(
         "--client", choices=["claude", "cursor", "vscode", "windsurf"])

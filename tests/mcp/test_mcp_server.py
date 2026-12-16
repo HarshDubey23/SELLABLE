@@ -347,6 +347,34 @@ def test_cli_catalog_search_and_get(tmp_path):
     assert bad.returncode == 1 and "unknown sku" in json.loads(bad.stdout)["error"]
 
 
+@pytest.mark.parametrize("limit", ["0", "-3", "26", "100"])
+def test_cli_catalog_search_limit_out_of_range_refused(tmp_path, limit):
+    r = cli(tmp_path, "catalog", "search", "--limit", limit)
+    assert r.returncode == 2
+    assert "--limit must be between 1 and 25" in r.stderr
+    assert r.stdout == ""
+
+
+@pytest.mark.parametrize("limit", ["1", "25"])
+def test_cli_catalog_search_limit_in_range_still_works(tmp_path, limit):
+    r = cli(tmp_path, "catalog", "search", "--limit", limit)
+    assert r.returncode == 0, r.stderr
+    assert 1 <= len(json.loads(r.stdout)["results"]) <= int(limit)
+
+
+def test_cli_audit_log_negative_limit_refused(tmp_path):
+    r = cli(tmp_path, "audit", "log", "--limit", "-1")
+    assert r.returncode == 2
+    assert "--limit must be 0 (all) or a positive number" in r.stderr
+    assert r.stdout == ""
+
+
+def test_cli_audit_log_zero_limit_means_all(setup):
+    c, mid, home = setup
+    rows = json.loads(cli(home, "audit", "log", "--limit", "0").stdout)
+    assert [x["type"] for x in rows] == ["MISSION_SIGNED"]
+
+
 def test_cli_mission_inspect(setup):
     c, mid, home = setup
     sku = cheapest(c, "books")
