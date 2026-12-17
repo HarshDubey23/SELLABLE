@@ -64,7 +64,7 @@
       <button role="tab" id="tab-cursor" aria-selected="true" aria-controls="pane-cursor" data-tab="cursor">Cursor</button>
       <button role="tab" id="tab-claude" aria-selected="false" aria-controls="pane-claude" data-tab="claude">Claude</button>
       <button role="tab" id="tab-chatgpt" aria-selected="false" aria-controls="pane-chatgpt" data-tab="chatgpt">ChatGPT</button>
-      <button role="tab" aria-selected="false" data-tab="local">Local (stdio)</button>
+      <button role="tab" id="tab-local" aria-selected="false" aria-controls="pane-local" data-tab="local">Local (stdio)</button>
       <button role="tab" id="tab-curl" aria-selected="false" aria-controls="pane-curl" data-tab="curl">curl</button>
     </div>
     <div class="code" id="pane-cursor" role="tabpanel" aria-labelledby="tab-cursor" data-pane="cursor"><button class="cp" type="button" data-copy="#c1" aria-label="Copy Cursor configuration">Copy</button><pre id="c1">{{CFG}}</pre><p>Paste into ~/.cursor/mcp.json (or your client's mcpServers block), then ask: "buy me two novels for my nephew".</p></div>
