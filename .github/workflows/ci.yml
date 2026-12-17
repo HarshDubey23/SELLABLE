@@ -15,8 +15,16 @@ jobs:
     strategy:
       fail-fast: false      # one runner's failure must not hide the others'
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ['3.10', '3.12']
+        # The package classifiers promise Python 3.10-3.13. Test the oldest and
+        # newest on every OS, and the versions between them on Linux only, to
+        # keep the run count reasonable.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ['3.10', '3.13']
+        include:
+          - os: ubuntu-latest
+            python-version: '3.11'
+          - os: ubuntu-latest
+            python-version: '3.12'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
