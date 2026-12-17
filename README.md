@@ -1,18 +1,50 @@
 # SELLABLE
 
-**Catch shopping agent mistakes before checkout. Turn a bad basket into a test that runs on every pull request.**
+**Test AI shopping agents before checkout.**
 
-[Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Watch the demo](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+SELLABLE is an open-source MCP server for deterministic transaction authorization. Agents propose products and quantities; the server checks signed budgets and product restrictions, binds approvals to the exact basket, and records simulated orders. Turn a bad basket into a regression test that runs on every pull request.
+
+[**Live Cart Lab**](https://sellable-mcp.vercel.app/#cart) · [Quickstart](#quickstart) · [Integrations](#choose-an-integration) · [Benchmark](#evidence) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
 [![Merchant integration](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml)
+[![PyPI](https://img.shields.io/pypi/v/sellable-mcp)](https://pypi.org/project/sellable-mcp/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
-[![Check a shopping cart with SELLABLE](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#cart)
+<a href="https://sellable-mcp.vercel.app/#cart"><img src="docs/assets/sellable-home.jpg" width="100%" alt="SELLABLE dashboard for testing signed shopping missions and checkout decisions"></a>
 
-## Try it in one minute
+[Watch the recorded demo](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.HarshDubey23%2Fsellable/versions/latest) · [Package](https://pypi.org/project/sellable-mcp/)
+
+> **Scope:** Checkout in this project is simulated. Inventory connectors read snapshots; they do not charge cards or create merchant orders.
+
+## Why SELLABLE?
+
+A model should not be the authority on the price, payee or amount of a transaction. SELLABLE separates proposing an action from authorizing it.
+
+| Agent proposes | SELLABLE enforces |
+| :--- | :--- |
+| Product identifiers and quantities | Catalog prices, category restrictions and signed budgets |
+| A purchase request | Deterministic policy checks and a basket-bound approval |
+| An order using an approval | Single-use execution and an auditable record |
+
+```mermaid
+flowchart LR
+    U["User signs mission"] --> G["Policy gateway"]
+    A["AI agent"] --> B["SKU + quantity"]
+    B --> G
+    C["Catalog snapshot"] --> G
+    G --> D{"Policy decision"}
+    D -->|Reject| R["Reason returned"]
+    D -->|Approve| P["Basket-bound approval"]
+    P --> S["Simulated order"]
+    G --> L["Audit log"]
+    S --> L
+```
+
+The private merchant workspace also supports a human review step. See the [architecture](docs/ARCHITECTURE.md) and [threat model](HANDBOOK.md#threat-model) for the trust boundaries and limitations.
+
+## Quickstart
 
 **हिंदी में पढ़ें:** [Hindi Quickstart](docs/hi/QUICKSTART.md)
 
