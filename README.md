@@ -98,11 +98,11 @@ See the [generated evidence](docs/generated/truth.json) for the recorded commit 
 
 | Measure               | Recorded result                          |
 | --------------------- | ---------------------------------------- |
-| Tests                 | **822 passed**, 11 skipped               |
+| Tests                 | **840 passed**, 11 skipped               |
 | Adversarial scenarios | **8 of 8 blocked**                       |
 | Policy rules          | 12, in one canonical registry            |
 | Gateway latency       | p95 under 5 ms for in-process evaluation |
-| Catalog               | 361 SKUs                                 |
+| Catalog               | 361 SKUs |
 
 </details>
 

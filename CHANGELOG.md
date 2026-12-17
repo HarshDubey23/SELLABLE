@@ -9,6 +9,9 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
+
+### Added
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
 
 ### Fixed
