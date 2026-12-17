@@ -14,6 +14,8 @@
 
 ## Try it in one minute
 
+**हिंदी में पढ़ें:** [Hindi Quickstart](docs/hi/QUICKSTART.md)
+
 No install, against the hosted sandbox:
 
 ```sh
@@ -64,10 +66,10 @@ Open the [checkout challenge](https://sellable-mcp.vercel.app/#proof). Predict t
 curl -sS -X POST https://sellable-mcp.vercel.app/proof
 ```
 
-| What the agent tries | Expected result |
-| --- | --- |
-| Six ₹349 books on a ₹2,000 mission | `R1_BUDGET` rejects ₹2,094 |
-| A ₹999 charger on a books-only mission | `R2_FORBIDDEN` rejects the category |
+| What the agent tries                        | Expected result                                  |
+| ------------------------------------------- | ------------------------------------------------ |
+| Six ₹349 books on a ₹2,000 mission          | `R1_BUDGET` rejects ₹2,094                       |
+| A ₹999 charger on a books-only mission      | `R2_FORBIDDEN` rejects the category              |
 | One ₹349 book, then the same approval again | One simulated order, replay refused, ₹1,651 left |
 
 Read the [actual check](mcp_server/proof.py) or reproduce it offline from a checkout with Python 3.10+ using `python -m mcp_server.proof`. Each run uses a fresh, temporary store.
@@ -75,13 +77,13 @@ To run a similar check through the installed command, over stdio and with missio
 
 ## Choose an integration
 
-| What you want to do | Start here |
-| --- | --- |
-| Try the published MCP server locally | Run `uvx sellable-mcp serve --http --sandbox` with [uv](https://docs.astral.sh/uv/) and open [localhost](http://127.0.0.1:8765/) |
-| Connect a desktop client to a signed mission | [MCP setup and client configuration](mcp_server/README.md) |
-| Test your own products without uploading them | [CSV adapter and SDK test](examples/SHOP.md) |
-| Import WooCommerce or Shopify dev inventory, review a basket and persist orders | [Merchant setup](docs/merchant.md) · [Dashboard screenshot](docs/assets/merchant-review.png) |
-| Build an agent | [Python](mcp_server/client.py) · [TypeScript](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) |
+| What you want to do                                                             | Start here                                                                                                                                  |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Try the published MCP server locally                                            | Run `uvx sellable-mcp serve --http --sandbox` with [uv](https://docs.astral.sh/uv/) and open [localhost](http://127.0.0.1:8765/)            |
+| Connect a desktop client to a signed mission                                    | [MCP setup and client configuration](mcp_server/README.md)                                                                                  |
+| Test your own products without uploading them                                   | [CSV adapter and SDK test](examples/SHOP.md)                                                                                                |
+| Import WooCommerce or Shopify dev inventory, review a basket and persist orders | [Merchant setup](docs/merchant.md) · [Dashboard screenshot](docs/assets/merchant-review.png)                                                |
+| Build an agent                                                                  | [Python](mcp_server/client.py) · [TypeScript](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) |
 
 Install the merchant service and Python client with `python -m pip install --upgrade sellable-mcp` (2.2.0 or newer). The TypeScript client and sample inventory live in the [GitHub checkout](https://github.com/HarshDubey23/SELLABLE). Public playground sessions can reset on serverless instance changes. For longer tests use a private local instance.
 
@@ -94,13 +96,13 @@ In the [recorded model benchmark](eval/llm_injection/RESULTS.md), 0 of 240 attac
 
 See the [generated evidence](docs/generated/truth.json) for the recorded commit and [latest CI](https://github.com/HarshDubey23/SELLABLE/actions) for current results.
 
-| Measure | Recorded result |
-|---|---|
-| Tests | **822 passed**, 11 skipped |
-| Adversarial scenarios | **8 of 8 blocked** |
-| Policy rules | 12, in one canonical registry |
-| Gateway latency | p95 under 5 ms for in-process evaluation |
-| Catalog | 361 SKUs |
+| Measure               | Recorded result                          |
+| --------------------- | ---------------------------------------- |
+| Tests                 | **822 passed**, 11 skipped               |
+| Adversarial scenarios | **8 of 8 blocked**                       |
+| Policy rules          | 12, in one canonical registry            |
+| Gateway latency       | p95 under 5 ms for in-process evaluation |
+| Catalog               | 361 SKUs                                 |
 
 </details>
 
