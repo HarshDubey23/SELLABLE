@@ -1,16 +1,162 @@
 """Synchronous agent client for the private, sessionless merchant endpoint."""
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
+from asyncio import StreamReader, open_connection
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
 from mcp_server.sources import NoRedirect
 
+DEFAULT_MCP_URL = "http://127.0.0.1:8795/mcp"
+DEFAULT_HTTP_PORT = 80
+DEFAULT_TIMEOUT = 15
+MAX_HEADER_BYTES = 65536
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+class AsyncClient:
+    def __init__(self, token: str, url: str = DEFAULT_MCP_URL) -> None:
+        self.u = urlsplit(url)
+        if (not token or not token.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in token)
+                or self.u.scheme != "http" or self.u.hostname != "127.0.0.1"
+                or self.u.username or self.u.path != "/mcp"):
+            raise ValueError("Provide a private loopback merchant endpoint and an agent token")
+        self._port = self.u.port if self.u.port is not None else DEFAULT_HTTP_PORT
+        self.url = url
+        self._token = token
+        self._ids = itertools.count(1)
+        self._init_lock: asyncio.Lock = asyncio.Lock()
+        self._is_init: bool = False
+
+
+    async def _initialize(self):
+        async with self._init_lock:
+            if not self._is_init:
+                await self._send_raw("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                          "clientInfo": {"name": "sellable-python", "version": "1"}})
+                await self._send_raw("notifications/initialized", {}, notify=True)
+                self._is_init = True
+
+    async def _send(self, method, params, notify=False) -> dict | None:
+        if not self._is_init:
+            await self._initialize()
+        return await self._send_raw(method, params, notify)
+
+
+    async def _send_raw(self, method, params, notify=False) -> dict | None:
+        return await asyncio.wait_for(
+            self._request(method, params, notify),
+            timeout=DEFAULT_TIMEOUT,
+        )
+
+    async def _request(self, method, params, notify=False) -> dict | None:
+        reader, writer = await open_connection(self.u.hostname, self._port)
+        try:
+            payload = {"jsonrpc": "2.0", "method": method, "params": params}
+            if not notify:
+                payload["id"] = next(self._ids)
+            body = json.dumps(payload).encode("utf-8")
+            headers = (
+                "POST /mcp HTTP/1.1\r\n"
+                f"Host: {self.u.hostname}:{self._port}\r\n"
+                f"Authorization: Bearer {self._token}\r\n"
+                "Content-Type: application/json\r\n"
+                "Accept: application/json, text/event-stream\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+            ).encode()
+            request = headers + body
+            writer.write(request)
+            await writer.drain()
+            return await self._response(reader, payload.get("id"), notify)
+
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async def _response(self, reader: StreamReader, request_id: int | None, notify: bool) -> dict | None:
+        status_line = await reader.readline()
+        parts = status_line.split(maxsplit=2)
+        if (len(parts) < 2 or parts[0] not in (b"HTTP/1.0", b"HTTP/1.1")
+                or len(parts[1]) != 3 or not parts[1].isdigit()):
+            raise RuntimeError("Invalid HTTP status line")
+        status = int(parts[1])
+
+        headers = {}
+        header_bytes = len(status_line)
+        while True:
+            line = await reader.readline()
+            header_bytes += len(line)
+            if header_bytes > MAX_HEADER_BYTES:
+                raise RuntimeError("HTTP headers too large")
+            if line == b"\r\n":
+                break
+            if not line or not line.endswith(b"\r\n"):
+                raise RuntimeError("Invalid HTTP headers")
+            name, separator, value = line.partition(b":")
+            name = name.strip().lower()
+            if not separator or not name or name in headers:
+                raise RuntimeError("Invalid or duplicate HTTP header")
+            headers[name] = value.strip()
+
+        if b"transfer-encoding" in headers:
+            raise RuntimeError("Unsupported HTTP transfer encoding")
+        length = headers.get(b"content-length", b"")
+        if not length.isdigit():
+            raise RuntimeError("Invalid HTTP content length")
+        content_length = int(length)
+        if content_length > MAX_RESPONSE_BYTES:
+            raise RuntimeError("HTTP response too large")
+        body = await reader.readexactly(content_length)
+        if not 200 <= status < 300:
+            raise RuntimeError(f"Merchant returned HTTP {status}")
+        if notify:
+            return None
+        try:
+            result = json.loads(body)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise RuntimeError("Invalid merchant response") from exc
+        if (not isinstance(result, dict) or "error" in result
+                or result.get("id") != request_id
+                or not isinstance(result.get("result"), dict)
+                or result["result"].get("isError")):
+            raise RuntimeError("Merchant request failed")
+        return result["result"]
+
+    async def call(self, name: str, **arguments) -> dict:
+        return (await self._send("tools/call", {"name": name, "arguments": arguments}))["structuredContent"]
+
+    async def missions(self):
+        return (await self.call("list_missions"))["missions"]
+
+    async def search(self, query: str = "", cursor: str | None = None):
+        return (await self.search_page(query, cursor))["results"]
+
+    async def propose(self, mission_id: str, sku: str, qty: int):
+        return await (self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}]))
+
+    async def place(self, approval_id: str):
+        return await self.call("place_order", approval_id=approval_id)
+
+    async def orders(self):
+        return (await self.call("list_orders"))["orders"]
+
+    async def audit(self):
+        return await self.call("verify_audit_log")
+
+    async def search_page(self, query: str = "", cursor: str | None = None):
+        args = {"query": query}
+        if cursor is not None:
+            args["cursor"] = cursor
+        return await self.call("search_catalog", **args)
+
+
 
 class Client:
-    def __init__(self, token: str, url: str = "http://127.0.0.1:8795/mcp"):
+    def __init__(self, token: str, url: str = DEFAULT_MCP_URL):
         u = urlsplit(url)
         if not token or u.scheme != "http" or u.hostname != "127.0.0.1" or u.username or u.path != "/mcp":
             raise ValueError("Provide a private loopback merchant endpoint and an agent token")
@@ -28,7 +174,7 @@ class Client:
         req = Request(self.url, data=json.dumps(payload).encode(), headers={
             "Authorization": "Bearer " + self._token, "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream"})
-        with build_opener(NoRedirect).open(req, timeout=15) as r:
+        with build_opener(NoRedirect).open(req, timeout=DEFAULT_TIMEOUT) as r:
             if notify:
                 return
             result = json.load(r)
