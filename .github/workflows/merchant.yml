@@ -32,7 +32,7 @@ jobs:
         run: python -m pip install . -r sdk/frameworks.txt
       - name: Compile Node client
         working-directory: sdk/typescript
-        run: npm install --ignore-scripts && npm run build
+        run: npm ci --ignore-scripts && npm run build
       - name: Run provider contracts, native tools and merchant acceptance tests
         run: |
           python examples/check_sources.py
