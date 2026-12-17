@@ -8,7 +8,11 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
+
 ### Fixed
+- `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
 
 ## [2.3.0] - 2026-12-17
@@ -21,6 +25,8 @@ on PyPI as `sellable-mcp`.
 - Test the stdio and Streamable HTTP servers with the official MCP Python SDK client (`tests/mcp/test_sdk_interop.py`): initialize, list tools, buy inside a signed mission, refuse a reused approval and verify the audit log. The merchant workflow runs it; elsewhere it is skipped when `mcp` is not installed.
 
 ### Fixed
+- Use Indian digit grouping (lakh and crore) for rupee amounts in MCP responses and default mission descriptions, and keep the paise of fractional budgets in the description (#164, PR #183).
+- `catalog search --limit` and `audit log --limit` refuse out-of-range values with a clear error instead of silently clamping them or printing everything (#156, PR #182).
 - A test now covers the stock re-check in `place_order` (#39): of two approvals for the last units, the second is refused, stays unused and writes no `ORDER` audit entry.
 - The wheel ships only the 12 `apps/api` modules the MCP server imports. It used to include 26 FastAPI demo modules that failed to import without fastapi, requests or python-dotenv. A test keeps the list in `setup.py` in step with the server's imports, and the release workflow imports every shipped module.
 - `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
@@ -30,6 +36,7 @@ on PyPI as `sellable-mcp`.
 
 ### Security
 - Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
+- Attach the signed build provenance (`sellable_mcp-<version>.intoto.jsonl`) to each GitHub release, so a download can be verified without the GitHub API, and install the release workflow's build tools from a hash-pinned requirements file.
 
 ## [2.2.0] - 2026-12-13
 

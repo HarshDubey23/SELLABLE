@@ -26,6 +26,32 @@ import time
 from mcp_server import store
 
 
+def _search_limit(value: str) -> int:
+    """argparse type for `catalog search --limit`: 1-25, never silently clamped."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be between 1 and 25, got {value!r}") from None
+    if not 1 <= n <= 25:
+        raise argparse.ArgumentTypeError(f"--limit must be between 1 and 25, got {n}")
+    return n
+
+
+def _audit_limit(value: str) -> int:
+    """argparse type for `audit log --limit`: 0 means all; negatives are refused
+    instead of quietly printing the whole log."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be 0 (all) or a positive number, got {value!r}") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(
+            f"--limit must be 0 (all) or a positive number, got {n}")
+    return n
+
+
 def _print(obj) -> None:
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
@@ -123,13 +149,14 @@ def _run(argv: list[str]) -> int:
     cs = c.add_parser("search")
     cs.add_argument("--query", default="")
     cs.add_argument("--category")
-    cs.add_argument("--limit", type=int, default=8)
+    cs.add_argument("--limit", type=_search_limit, default=8,
+                    help="results to return, 1-25 (default 8)")
     c.add_parser("get").add_argument("sku")
     sub.add_parser("orders")
     au = sub.add_parser("audit").add_subparsers(dest="action", required=True)
     au.add_parser("verify")
     al = au.add_parser("log", help="recent audit events, oldest first")
-    al.add_argument("--limit", type=int, default=20, help="last N events; 0 for all")
+    al.add_argument("--limit", type=_audit_limit, default=20, help="last N events; 0 for all")
     al.add_argument("--mission")
     sub.add_parser("config").add_argument(
         "--client", choices=["claude", "cursor", "vscode", "windsurf"])
@@ -148,12 +175,15 @@ def _run(argv: list[str]) -> int:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
-        intent = a.intent or f"Buy {', '.join(a.category)} items within ₹{a.budget:,.0f}"
-        rec = store.new_mission(intent=intent, budget_paise=int(round(a.budget * 100)),
+        from mcp_server.server import _inr
+        budget_paise = round(a.budget * 100)
+        amount = _inr(budget_paise).removesuffix(".00")
+        intent = a.intent or f"Buy {', '.join(a.category)} items within {amount}"
+        rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=a.category, forbidden=a.forbid, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
                                      "forbidden_categories", "expires_at")})
-        print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.")
+        print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
     elif a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
         _print(tool_list_missions())

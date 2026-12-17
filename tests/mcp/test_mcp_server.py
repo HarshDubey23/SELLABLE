@@ -43,6 +43,43 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, encoding="utf-8")
 
 
+def test_cli_mission_new_prints_json_on_stdout(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    assert r.returncode == 0, r.stderr
+    mission_id = json.loads(r.stdout)["mission_id"]
+    assert mission_id
+    assert r.stderr.strip() == f"Signed. Your agent can now shop inside mission {mission_id}."
+
+
+@pytest.mark.parametrize("paise, expected", [
+    (0, "₹0.00"),
+    (9_900, "₹99.00"),
+    (99_999, "₹999.99"),
+    (100_000, "₹1,000.00"),
+    (9_999_999, "₹99,999.99"),
+    (10_000_000, "₹1,00,000.00"),
+    (100_000_000, "₹10,00,000.00"),
+    (1_000_000_000, "₹1,00,00,000.00"),
+    (-1, "₹-0.01"),
+    (10_000_000_000_000_001, "₹10,00,00,00,00,00,000.01"),
+])
+def test_inr_groups_rupees_and_preserves_paise(paise, expected):
+    from mcp_server.server import _inr
+    assert _inr(paise) == expected
+
+
+@pytest.mark.parametrize("budget, paise, expected", [
+    ("100000", 10_000_000, "₹1,00,000"),
+    ("100000.05", 10_000_005, "₹1,00,000.05"),
+])
+def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, expected):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["budget_paise"] == paise
+    assert mission["intent"] == f"Buy books items within {expected}"
+
+
 @pytest.fixture
 def setup(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "2000", "--category", "books",
@@ -60,6 +97,32 @@ def setup(tmp_path):
 def cheapest(c: Client, category: str) -> str:
     rs = c.tool("search_catalog", category=category, max_results=25)["results"]
     return min(rs, key=lambda x: x["price_paise"])["sku"]
+
+
+def test_search_pages_cover_catalog_once(setup):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    args = {"query": "", "max_results": 25}
+    seen = []
+    for start in range(0, len(CATALOG), 25):
+        page = c.tool("search_catalog", **args)
+        assert page["count"] == len(CATALOG)
+        assert len(page["results"]) == min(25, len(CATALOG) - start)
+        seen.extend(p["sku"] for p in page["results"])
+        if start + 25 < len(CATALOG):
+            args["cursor"] = page["next_cursor"]
+        else:
+            assert "next_cursor" not in page
+    assert sorted(seen) == sorted(CATALOG)
+
+
+@pytest.mark.parametrize("cursor", ["not-base64!", "YWJj", "LTE="])
+def test_search_rejects_invalid_cursor(setup, cursor):
+    c, _, _ = setup
+    result = c.call("tools/call", {"name": "search_catalog", "arguments": {"cursor": cursor}})["result"]
+    assert result["isError"]
+    assert "invalid cursor" in result["structuredContent"]["error"].lower()
 
 
 def test_search_returns_real_skus(setup):
@@ -292,11 +355,11 @@ def test_version_output_is_single_line_on_stdout(tmp_path):
 def test_version_flag_does_not_break_existing_subcommands(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "500", "--category", "books")
     assert r.returncode == 0, r.stderr
-    assert "Signed." in r.stdout
+    mission_id = json.loads(r.stdout)["mission_id"]
 
     r = cli(tmp_path, "mission", "list")
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)["missions"]
+    assert any(mission["mission_id"] == mission_id for mission in json.loads(r.stdout)["missions"])
 
 
 def test_missing_subcommand_action_still_errors(tmp_path):
@@ -316,6 +379,34 @@ def test_cli_catalog_search_and_get(tmp_path):
     assert got.returncode == 0 and json.loads(got.stdout)["sku"] == res[0]["sku"]
     bad = cli(tmp_path, "catalog", "get", "NOPE-1")
     assert bad.returncode == 1 and "unknown sku" in json.loads(bad.stdout)["error"]
+
+
+@pytest.mark.parametrize("limit", ["0", "-3", "26", "100"])
+def test_cli_catalog_search_limit_out_of_range_refused(tmp_path, limit):
+    r = cli(tmp_path, "catalog", "search", "--limit", limit)
+    assert r.returncode == 2
+    assert "--limit must be between 1 and 25" in r.stderr
+    assert r.stdout == ""
+
+
+@pytest.mark.parametrize("limit", ["1", "25"])
+def test_cli_catalog_search_limit_in_range_still_works(tmp_path, limit):
+    r = cli(tmp_path, "catalog", "search", "--limit", limit)
+    assert r.returncode == 0, r.stderr
+    assert 1 <= len(json.loads(r.stdout)["results"]) <= int(limit)
+
+
+def test_cli_audit_log_negative_limit_refused(tmp_path):
+    r = cli(tmp_path, "audit", "log", "--limit", "-1")
+    assert r.returncode == 2
+    assert "--limit must be 0 (all) or a positive number" in r.stderr
+    assert r.stdout == ""
+
+
+def test_cli_audit_log_zero_limit_means_all(setup):
+    c, mid, home = setup
+    rows = json.loads(cli(home, "audit", "log", "--limit", "0").stdout)
+    assert [x["type"] for x in rows] == ["MISSION_SIGNED"]
 
 
 def test_cli_mission_inspect(setup):

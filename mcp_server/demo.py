@@ -158,10 +158,10 @@ def _cli(launcher: list[str], env: dict[str, str], cwd: Path, timeout: float,
     out = r.stdout.decode("utf-8", "replace")
     _check(r.returncode in ok_codes, stage, f"`sellable-mcp {' '.join(args)}` exited "
            f"{r.returncode}: {r.stderr.decode('utf-8', 'replace').strip()[-300:]}")
-    try:  # `mission new` prints its JSON, then a sentence
-        return json.JSONDecoder().raw_decode(out.lstrip())[0]
+    try:
+        return json.loads(out)
     except json.JSONDecodeError:
-        raise DemoError(stage, f"`sellable-mcp {' '.join(args)}` printed no JSON") from None
+        raise DemoError(stage, f"`sellable-mcp {' '.join(args)}` printed invalid JSON") from None
 
 
 def run(out: Callable[[str], None] = print, *, server_cmd: list[str] | None = None,

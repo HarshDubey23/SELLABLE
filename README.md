@@ -92,11 +92,11 @@ In the [recorded model benchmark](eval/llm_injection/RESULTS.md), 0 of 240 attac
 <details>
 <summary>Checked-in benchmark and test snapshot</summary>
 
-These figures are from [generated evidence](docs/generated/truth.json) at commit `fe8856e`. See [latest CI](https://github.com/HarshDubey23/SELLABLE/actions) for current results.
+See the [generated evidence](docs/generated/truth.json) for the recorded commit and [latest CI](https://github.com/HarshDubey23/SELLABLE/actions) for current results.
 
 | Measure | Recorded result |
 |---|---|
-| Tests | **754 passed**, 10 skipped |
+| Tests | **811 passed**, 11 skipped |
 | Adversarial scenarios | **8 of 8 blocked** |
 | Policy rules | 12, in one canonical registry |
 | Gateway latency | p95 under 5 ms for in-process evaluation |
