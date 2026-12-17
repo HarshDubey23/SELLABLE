@@ -17,6 +17,7 @@ on PyPI as `sellable-mcp`.
 ### Fixed
 - `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
+ - Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
 
 ## [2.3.0] - 2026-12-17
 
