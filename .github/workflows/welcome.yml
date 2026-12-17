@@ -20,3 +20,5 @@ jobs:
             Thanks for opening your first issue here. A maintainer will reproduce it and reply.
             If it is a way to make an agent move money it shouldn't, please close this and
             report it privately instead: https://github.com/HarshDubey23/SELLABLE/security/advisories/new
+          pr_message: |
+            Thanks for opening your first pull request here. A maintainer will review it and reply.
