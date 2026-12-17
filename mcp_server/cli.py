@@ -183,7 +183,7 @@ def _run(argv: list[str]) -> int:
                                 allowed=a.category, forbidden=a.forbid, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
                                      "forbidden_categories", "expires_at")})
-        print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.")
+        print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
     elif a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
         _print(tool_list_missions())

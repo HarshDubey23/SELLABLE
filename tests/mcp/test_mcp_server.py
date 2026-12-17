@@ -43,6 +43,14 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, encoding="utf-8")
 
 
+def test_cli_mission_new_prints_json_on_stdout(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    assert r.returncode == 0, r.stderr
+    mission_id = json.loads(r.stdout)["mission_id"]
+    assert mission_id
+    assert r.stderr.strip() == f"Signed. Your agent can now shop inside mission {mission_id}."
+
+
 @pytest.mark.parametrize("paise, expected", [
     (0, "₹0.00"),
     (9_900, "₹99.00"),
@@ -67,7 +75,7 @@ def test_inr_groups_rupees_and_preserves_paise(paise, expected):
 def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, expected):
     r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
     assert r.returncode == 0, r.stderr
-    mission = json.JSONDecoder().raw_decode(r.stdout)[0]
+    mission = json.loads(r.stdout)
     assert mission["budget_paise"] == paise
     assert mission["intent"] == f"Buy books items within {expected}"
 
@@ -347,11 +355,11 @@ def test_version_output_is_single_line_on_stdout(tmp_path):
 def test_version_flag_does_not_break_existing_subcommands(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "500", "--category", "books")
     assert r.returncode == 0, r.stderr
-    assert "Signed." in r.stdout
+    mission_id = json.loads(r.stdout)["mission_id"]
 
     r = cli(tmp_path, "mission", "list")
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)["missions"]
+    assert any(mission["mission_id"] == mission_id for mission in json.loads(r.stdout)["missions"])
 
 
 def test_missing_subcommand_action_still_errors(tmp_path):

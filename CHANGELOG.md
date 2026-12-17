@@ -11,6 +11,9 @@ on PyPI as `sellable-mcp`.
 ### Added
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
 
+### Fixed
+- `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
