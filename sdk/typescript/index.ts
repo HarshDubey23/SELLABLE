@@ -1,4 +1,4 @@
-/** Sessionless merchant client for Node.js 20+. Keep tokens on the server. */
+/** Sessionless merchant client for Node.js 22+. Keep tokens on the server. */
 export type Mission = {mission_id: string; remaining_paise: number; status: string};
 export type Product = {sku: string; name: string; category: string; price_paise: number; stock_left: number};
 export type Proposal = {decision: "PENDING"; approval_id: string; expires_in_seconds: number}

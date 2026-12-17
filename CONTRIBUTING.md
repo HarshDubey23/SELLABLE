@@ -59,7 +59,7 @@ reporting with the line it prints.
 | `mcp_server/` | MCP server, CLI, merchant service, Python client, framework adapters. Standard library only. | `pytest -q tests/mcp` | `store.py` is money path |
 | `apps/api/gateway/` | Pure policy engine, rules R1-R12 | `pytest -q tests/gateway tests/invariants` | High: read AGENTS.md first |
 | `apps/api/` (rest) | FastAPI app, approvals, execution, webhooks, audit | `pytest -q` | High near `approval.py`, `execution*.py`, `webhook/`, `audit/` |
-| `sdk/typescript/` | TypeScript client | `cd sdk/typescript && npm install && npm run build` | Low |
+| `sdk/typescript/` | TypeScript client | `cd sdk/typescript && npm ci && npm run build` | Low |
 | `examples/`, `docs/` | Examples and guides | `pytest -q tests/mcp tests/test_docs_do_not_drift.py` | Low |
 | `eval/` | Benchmarks and the prompt-injection evaluation | see `eval/` READMEs | Results must come from runs |
 
