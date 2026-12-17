@@ -115,3 +115,6 @@ See the [generated evidence](docs/generated/truth.json) for the recorded commit 
 - **Developers.** [Run the merchant checks](docs/merchant.md#verify-and-recover) or [pick an open issue](https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22). Check for an existing PR before starting.
 
 Report security issues [privately](SECURITY.md). [MIT license](LICENSE).
+
+
+If SELLABLE is useful to you, consider giving the repo a star.
