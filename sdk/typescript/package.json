@@ -9,8 +9,12 @@
       "import": "./dist/index.js"
     }
   },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "tsc index.ts --strict --target ES2022 --module NodeNext --declaration --outDir dist"
+    "build": "tsc -p .",
+    "test": "node check.mjs"
   },
   "devDependencies": {
     "typescript": "7.0.2"

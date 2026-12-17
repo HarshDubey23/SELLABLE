@@ -67,7 +67,7 @@ if proposal["decision"] == "PENDING":
 
 ## TypeScript client
 
-Use Node 22, with the agent token in its server environment. Build with `cd sdk/typescript`, `npm install --ignore-scripts` and `npm run build`. Run this as an ES module from that directory. The client ships in the repository with TypeScript declarations generated on build.
+Use Node 22, with the agent token in its server environment. Build with `cd sdk/typescript`, `npm ci --ignore-scripts` and `npm run build`. Run this as an ES module from that directory. The client ships in the repository with TypeScript declarations generated on build.
 
 ```ts
 import { Sellable } from "./dist/index.js";
