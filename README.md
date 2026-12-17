@@ -106,7 +106,7 @@ See the [generated evidence](docs/generated/truth.json) for the recorded commit 
 
 </details>
 
-[How it works](HANDBOOK.md#how-it-works) · [Threat model](HANDBOOK.md#threat-model) · [Limitations](HANDBOOK.md#limitations) · [Engineering handbook](HANDBOOK.md)
+[How it works](HANDBOOK.md#how-it-works) · [Threat model](HANDBOOK.md#threat-model) · [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) · [Limitations](HANDBOOK.md#limitations) · [Engineering handbook](HANDBOOK.md)
 
 ## Help improve the checks
 

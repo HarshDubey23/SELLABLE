@@ -97,3 +97,13 @@ def test_cart_mutation_passes_the_gateway_before_the_binding_refuses_it():
     assert result["binding_check"]["blocked"] is True
     assert result["binding_check"]["reason"] == "SKU_SET_MISMATCH"
     assert result["money_calls"]["boundary_calls"] == 0
+
+
+def test_owasp_mapping_lists_every_attack_scenario():
+    from pathlib import Path
+
+    from apps.api.attack import SCENARIOS
+
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "owasp-agentic-top10.md").read_text(encoding="utf-8")
+    missing = [s["id"] for s in SCENARIOS if f"`{s['id']}`" not in doc]
+    assert not missing, f"add these scenarios to docs/owasp-agentic-top10.md: {missing}"

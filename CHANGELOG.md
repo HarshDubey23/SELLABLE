@@ -9,6 +9,7 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) for the eight adversarial scenarios, with a test that fails when a scenario is missing from it.
 - An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
 
 ### Added
