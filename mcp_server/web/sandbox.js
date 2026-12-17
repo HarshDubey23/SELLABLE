@@ -50,7 +50,7 @@
   }
   function verdict(text, cls = '') {
     $('#verdict').textContent = text;
-    $('#verdict').className = cls;
+    $('#verdict').className = cls; const status = $('#verdict-status'); if (status) status.textContent = text;
   }
   function invalidate() {
     approval = null;

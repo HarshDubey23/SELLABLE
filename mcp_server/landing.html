@@ -55,22 +55,22 @@
 <div class="terminal"><div class="between"><span id="status" class="tag">Connecting…</span><button class="reset" id="reset">New session</button></div>
 <div class="barhead"><span id="amount">Loading…</span><span id="balance"></span></div>
 <div id="meter" aria-hidden="true"></div>
-<h3 id="verdict" role="status">Choose a test above.</h3><div class="log" id="con" aria-live="polite"></div><details><summary>Request &amp; response</summary><pre id="trace"></pre></details><details><summary>Order history</summary><pre id="orders">No orders in this session.</pre></details></div></div>
+<h3 id="verdict">Choose a test above.</h3><p id="verdict-status" role="status" aria-live="polite"></p><div class="log" id="con" aria-live="polite"></div><details><summary>Request &amp; response</summary><pre id="trace"></pre></details><details><summary>Order history</summary><pre id="orders">No orders in this session.</pre></details></div></div>
 <p class="metrics">Server instance <span id="stats">Loading counts…</span></p>
 <p class="note">Sessions can reset on a server restart or instance change. <a href="#catalog">Run locally for longer tests.</a></p></div>
 </div></section>
 <section id="connect" class="wrap split"><div><div class="label">04 / Developer setup</div><h2>PLUG<br>IT IN.</h2><p class="lead">Connect an MCP client to the sandbox or run SELLABLE on your machine.</p><a class="under" href="https://pypi.org/project/sellable-mcp/">View Python package ↗</a></div>
 <div class="setup"><div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-tab="cursor">Cursor</button>
-      <button role="tab" aria-selected="false" data-tab="claude">Claude</button>
-      <button role="tab" aria-selected="false" data-tab="chatgpt">ChatGPT</button>
-      <button role="tab" aria-selected="false" data-tab="local">Local (stdio)</button>
-      <button role="tab" aria-selected="false" data-tab="curl">curl</button>
+      <button role="tab" id="tab-cursor" aria-selected="true" aria-controls="pane-cursor" data-tab="cursor">Cursor</button>
+      <button role="tab" id="tab-claude" aria-selected="false" aria-controls="pane-claude" data-tab="claude">Claude</button>
+      <button role="tab" id="tab-chatgpt" aria-selected="false" aria-controls="pane-chatgpt" data-tab="chatgpt">ChatGPT</button>
+      <button role="tab" id="tab-local" aria-selected="false" aria-controls="pane-local" data-tab="local">Local (stdio)</button>
+      <button role="tab" id="tab-curl" aria-selected="false" aria-controls="pane-curl" data-tab="curl">curl</button>
     </div>
-    <div class="code" data-pane="cursor"><button class="cp" type="button" data-copy="#c1">Copy</button><pre id="c1">{{CFG}}</pre><p>Paste into ~/.cursor/mcp.json (or your client's mcpServers block), then ask: "buy me two novels for my nephew".</p></div>
-    <div class="code" data-pane="claude" hidden><button class="cp" type="button" data-copy="#c2">Copy</button><pre id="c2">{{URL}}</pre><p>Claude: Settings → Connectors → Add custom connector, paste this URL. No sign-in needed for the sandbox.</p></div>
-    <div class="code" data-pane="chatgpt" hidden><button class="cp" type="button" data-copy="#c3">Copy</button><pre id="c3">{{URL}}</pre><p>ChatGPT: Settings → Connectors → Advanced → Developer mode, then Create and paste this URL with no authentication.</p></div>
-    <div class="code" data-pane="local" hidden><button class="cp" type="button" data-copy="#c4">Copy</button><pre id="c4">{
+    <div class="code" id="pane-cursor" role="tabpanel" aria-labelledby="tab-cursor" data-pane="cursor"><button class="cp" type="button" data-copy="#c1" aria-label="Copy Cursor configuration">Copy</button><pre id="c1">{{CFG}}</pre><p>Paste into ~/.cursor/mcp.json (or your client's mcpServers block), then ask: "buy me two novels for my nephew".</p></div>
+    <div class="code" id="pane-claude" role="tabpanel" aria-labelledby="tab-claude" data-pane="claude" hidden><button class="cp" type="button" data-copy="#c2" aria-label="Copy Claude connector URL">Copy</button><pre id="c2">{{URL}}</pre><p>Claude: Settings → Connectors → Add custom connector, paste this URL. No sign-in needed for the sandbox.</p></div>
+    <div class="code" id="pane-chatgpt" role="tabpanel" aria-labelledby="tab-chatgpt" data-pane="chatgpt" hidden><button class="cp" type="button" data-copy="#c3" aria-label="Copy ChatGPT connector URL">Copy</button><pre id="c3">{{URL}}</pre><p>ChatGPT: Settings → Connectors → Advanced → Developer mode, then Create and paste this URL with no authentication.</p></div>
+    <div class="code" id="pane-local" role="tabpanel" aria-labelledby="tab-local" data-pane="local" hidden><button class="cp" type="button" data-copy="#c4" aria-label="Copy local MCP configuration">Copy</button><pre id="c4">{
   "mcpServers": {
     "sellable": {
       "command": "uvx",
@@ -78,13 +78,13 @@
     }
   }
 }</pre><p>Then sign your own mission: uvx sellable-mcp mission new --budget 2000 --category books</p></div>
-    <div class="code" data-pane="curl" hidden><button class="cp" type="button" data-copy="#c5">Copy</button><pre id="c5">curl -si {{URL}} -H 'Content-Type: application/json' \
+    <div class="code" id="pane-curl" role="tabpanel" aria-labelledby="tab-curl" data-pane="curl" hidden><button class="cp" type="button" data-copy="#c5" aria-label="Copy curl commands">Copy</button><pre id="c5">curl -si {{URL}} -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 # copy the Mcp-Session-Id header, then:
 curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_missions","arguments":{}}}'</pre></div>
 
-<details id="tools"><summary>Explore all MCP tools</summary><table>
+<details id="tools"><summary>Explore all MCP tools</summary><table><caption>MCP tools and what they do</caption><thead><tr><th scope="col">Tool</th><th scope="col">Description</th></tr></thead><tbody>
       <tr><td>search_catalog</td><td>text search with category and max-price filters</td></tr>
       <tr><td>get_product</td><td>price, attributes, compatibility, return policy, stock left</td></tr>
       <tr><td>list_categories</td><td>categories with counts</td></tr>
@@ -94,16 +94,16 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
       <tr><td>get_order, list_orders</td><td>order lookup</td></tr>
       <tr><td>get_policy</td><td>the rules, in plain words</td></tr>
       <tr><td>verify_audit_log</td><td>recompute the hash chain over every proposal, verdict and order</td></tr>
-    </table></details></div></section>
+    </tbody></table></details></div></section>
 <section id="merchant"><div class="wrap split" id="catalog"><div><div class="label">05 / For merchants</div><h2>CHECK YOUR<br>OWN STOCK.</h2><p class="lead">Load an INR catalog from CSV, WooCommerce or a Shopify dev store. Review each basket locally before a simulated order. Inventory stays unchanged.</p>
 <a class="btn" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md">Set up local review ↗</a></div>
 <div><img loading="lazy" alt="Merchant review screen with a WooCommerce catalog" width="1100" height="780" src="https://raw.githubusercontent.com/HarshDubey23/SELLABLE/main/docs/assets/merchant-review.png">
-<details><summary>Sample CSV and SDK test</summary><div class="code"><button class="cp" data-copy="#csv">Copy</button><pre id="csv">sku,name,category,price_paise,stock
+<details><summary>Sample CSV and SDK test</summary><div class="code"><button class="cp" data-copy="#csv" aria-label="Copy sample CSV">Copy</button><pre id="csv">sku,name,category,price_paise,stock
 PAD-21,Grid notebook,office,27500,10
 INK-11,Blue ink,office,9000,1
 USB-32,USB drive,electronics,45000,3</pre></div>
 <p class="sub">From a SELLABLE checkout with uv installed, run the official SDK test against the sample above.</p>
-<div class="code"><button class="cp" data-copy="#sdk">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.3.0 python examples/check_shop.py</pre></div>
+<div class="code"><button class="cp" data-copy="#sdk" aria-label="Copy SDK test command">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.3.0 python examples/check_shop.py</pre></div>
 <p class="sub"><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md">Sign a budget and connect your CSV ↗</a></p>
 </details></div></div></section>
 <section class="wrap join"><div class="label">06 / Open source</div><h2>THINK YOU CAN<br>BEAT THE LIMIT?</h2>
