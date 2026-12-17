@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
+
 ## [2.3.0] - 2026-12-17
 
 ### Added

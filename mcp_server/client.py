@@ -42,8 +42,14 @@ class Client:
     def missions(self):
         return self.call("list_missions")["missions"]
 
-    def search(self, query: str = ""):
-        return self.call("search_catalog", query=query)["results"]
+    def search_page(self, query: str = "", cursor: str | None = None):
+        args = {"query": query}
+        if cursor is not None:
+            args["cursor"] = cursor
+        return self.call("search_catalog", **args)
+
+    def search(self, query: str = "", cursor: str | None = None):
+        return self.search_page(query, cursor)["results"]
 
     def propose(self, mission_id: str, sku: str, qty: int):
         return self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}])
