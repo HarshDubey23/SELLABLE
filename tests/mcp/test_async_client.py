@@ -31,7 +31,11 @@ def test_async_client_against_merchant(tmp_path):
         async def run():
             client = AsyncClient(AGENT, url + "/mcp")
             missions, results = await asyncio.gather(client.missions(), client.search("notebook"))
-            assert missions == sync_client.missions()
+            # The two calls can straddle a minute boundary, so expires_in_minutes may differ by one.
+            expected = sync_client.missions()
+            for got, want in zip(missions, expected, strict=True):
+                assert abs(got.pop("expires_in_minutes") - want.pop("expires_in_minutes")) <= 1
+            assert missions == expected
             assert results == sync_client.search("notebook")
             assert (await client.search_page("notebook"))["results"] == results
             mission = missions[0]["mission_id"]
