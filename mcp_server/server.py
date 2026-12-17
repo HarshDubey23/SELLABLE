@@ -24,6 +24,7 @@ import os
 import secrets
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -149,19 +150,30 @@ def _inr(paise: int) -> str:
     return f"₹{sign}{grouped}.{fraction:02d}"
 
 
-def _product(sku: str, p: dict[str, Any], full: bool = False) -> dict[str, Any]:
+def _product(sku: str, p: dict[str, Any], full: bool = False,
+             sold: Counter[str] | None = None) -> dict[str, Any]:
     out = {"sku": sku, "name": p["name"], "category": p["category"],
            "price_paise": p["price_paise"], "price": _inr(p["price_paise"]),
-           "rating": p.get("rating"), "stock_left": _stock_left(sku)}
+           "rating": p.get("rating"), "stock_left": _stock_left(sku, sold)}
     if full:
         out.update({k: p[k] for k in ("description", "attributes", "compatible_with", "policies")
                     if k in p})
     return out
 
 
-def _stock_left(sku: str) -> int:
-    sold = sum(i["qty"] for o in store.orders().values() for i in o["items"] if i["sku"] == sku)
-    return max(0, int(CATALOG[sku].get("stock", 0)) - sold)
+def _sold_counts() -> Counter[str]:
+    """Units sold per SKU. Reads the orders once; pass the result to `_stock_left` for many SKUs."""
+    sold: Counter[str] = Counter()
+    for o in store.orders().values():
+        for i in o["items"]:
+            sold[i["sku"]] += i["qty"]
+    return sold
+
+
+def _stock_left(sku: str, sold: Counter[str] | None = None) -> int:
+    if sold is None:
+        sold = _sold_counts()
+    return max(0, int(CATALOG[sku].get("stock", 0)) - sold[sku])
 
 
 def _find_sku(sku: str) -> str | None:
@@ -251,7 +263,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"], sp[0]))
     n = max(1, min(25, int(max_results)))
     end = offset + n
-    page = {"count": len(hits), "results": [_product(s, p) for s, p in hits[offset:end]]}
+    sold = _sold_counts()
+    page = {"count": len(hits), "results": [_product(s, p, sold=sold) for s, p in hits[offset:end]]}
     if end < len(hits):
         page["next_cursor"] = _search_cursor(end)
     return page
@@ -330,7 +343,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
     if v.decision == Decision.APPROVE:
         spent = store.spent_paise(mission_id)
-        short = [s for s, q in basket if q > _stock_left(s)]
+        sold = _sold_counts()
+        short = [s for s, q in basket if q > _stock_left(s, sold)]
         if spent + total > rec["budget_paise"]:
             out.update(decision="REJECT", rule_id="SPEND",
                        reason=f"{_inr(spent)} already spent; this basket would take the mission "
@@ -383,7 +397,8 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
     if rec is None or rec.get("revoked") or now >= rec["expires_at"]:
         return {"status": "REFUSED", "reason": "mission no longer active"}
     basket = [(s, q) for s, q in a["items"]]
-    if any(s not in CATALOG or q > _stock_left(s) for s, q in basket):
+    sold = _sold_counts()
+    if any(s not in CATALOG or q > _stock_left(s, sold) for s, q in basket):
         return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
