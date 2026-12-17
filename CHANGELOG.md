@@ -8,11 +8,6 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
-### Fixed
-
-- Use Indian digit grouping for rupee amounts in MCP responses and default
-  mission descriptions. Fractional budgets now keep their paise in the description.
-
 ## [2.3.0] - 2026-12-17
 
 ### Added
@@ -23,6 +18,8 @@ on PyPI as `sellable-mcp`.
 - Test the stdio and Streamable HTTP servers with the official MCP Python SDK client (`tests/mcp/test_sdk_interop.py`): initialize, list tools, buy inside a signed mission, refuse a reused approval and verify the audit log. The merchant workflow runs it; elsewhere it is skipped when `mcp` is not installed.
 
 ### Fixed
+- Use Indian digit grouping (lakh and crore) for rupee amounts in MCP responses and default mission descriptions, and keep the paise of fractional budgets in the description (#164, PR #183).
+- `catalog search --limit` and `audit log --limit` refuse out-of-range values with a clear error instead of silently clamping them or printing everything (#156, PR #182).
 - A test now covers the stock re-check in `place_order` (#39): of two approvals for the last units, the second is refused, stays unused and writes no `ORDER` audit entry.
 - The wheel ships only the 12 `apps/api` modules the MCP server imports. It used to include 26 FastAPI demo modules that failed to import without fastapi, requests or python-dotenv. A test keeps the list in `setup.py` in step with the server's imports, and the release workflow imports every shipped module.
 - `sellable-mcp config` no longer prints a `uvx` command when uv is not installed; it points the client at the Python that has the package, so a pip install works in desktop clients.
