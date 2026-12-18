@@ -1,0 +1,22 @@
+name: One-time OpenSSF criticality
+on:
+  push:
+    branches: ['temp/ossf-criticality-20261218']
+    paths: ['.github/workflows/ossf-criticality-once.yml']
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install OpenSSF calculator
+        run: go install github.com/ossf/criticality_score/v2/cmd/criticality_score@v2.0.4
+      - name: Calculate criticality
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          "$(go env GOPATH)/bin/criticality_score" -depsdev-disable https://github.com/HarshDubey23/SELLABLE | tee -a "$GITHUB_STEP_SUMMARY"
