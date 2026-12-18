@@ -130,38 +130,49 @@ def _run(argv: list[str]) -> int:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--version", action="version",
+    ap.add_argument("--version", action="version", help="print the installed version and exit",
                     version=f"%(prog)s {SERVER_INFO['version']}")
+
+    # Show the same summary in the parent listing and the command's own --help.
+    def command(group, name, summary):
+        return group.add_parser(name, help=summary, description=summary)
+
     sub = ap.add_subparsers(dest="cmd", required=True)
-    m = sub.add_parser("mission").add_subparsers(dest="action", required=True)
-    new = m.add_parser("new", help="sign a new mission with your local key")
+    missions = command(sub, "mission", "create and manage signed shopping missions")
+    m = missions.add_subparsers(dest="action", required=True)
+    new = command(m, "new", "sign a new mission with your local key")
     new.add_argument("--budget", type=float, required=True, help="budget in rupees")
     new.add_argument("--category", action="append", required=True,
                      help="allowed category (repeatable)")
-    new.add_argument("--forbid", action="append", default=[], help="forbidden category")
-    new.add_argument("--hours", type=float, default=24)
-    new.add_argument("--intent", default="")
-    m.add_parser("list")
-    rv = m.add_parser("revoke")
-    rv.add_argument("mission_id")
-    m.add_parser("inspect").add_argument("mission_id")
-    c = sub.add_parser("catalog").add_subparsers(dest="action", required=True)
-    cs = c.add_parser("search")
-    cs.add_argument("--query", default="")
-    cs.add_argument("--category")
+    new.add_argument("--forbid", action="append", default=[], help="forbidden category (repeatable)")
+    new.add_argument("--hours", type=float, default=24, help="mission lifetime in hours (default 24)")
+    new.add_argument("--intent", default="", help="describe what the mission should buy")
+    command(m, "list", "list signed missions and their status")
+    rv = command(m, "revoke", "revoke a signed mission")
+    rv.add_argument("mission_id", help="ID of the mission to revoke")
+    inspect = command(m, "inspect", "show a mission and its spending history")
+    inspect.add_argument("mission_id", help="ID of the mission to inspect")
+    catalog = command(sub, "catalog", "browse the product catalog")
+    c = catalog.add_subparsers(dest="action", required=True)
+    cs = command(c, "search", "find products by keyword or category")
+    cs.add_argument("--query", default="", help="keywords to search for")
+    cs.add_argument("--category", help="restrict results to one product category")
     cs.add_argument("--limit", type=_search_limit, default=8,
                     help="results to return, 1-25 (default 8)")
-    c.add_parser("get").add_argument("sku")
-    sub.add_parser("orders")
-    au = sub.add_parser("audit").add_subparsers(dest="action", required=True)
-    au.add_parser("verify")
-    al = au.add_parser("log", help="recent audit events, oldest first")
-    al.add_argument("--limit", type=_audit_limit, default=20, help="last N events; 0 for all")
-    al.add_argument("--mission")
-    sub.add_parser("config").add_argument(
-        "--client", choices=["claude", "cursor", "vscode", "windsurf"])
-    sub.add_parser("demo", help="offline run in a throwaway directory: two simulated proposals, "
-                                "one approved and one rejected, audit verified")
+    product = command(c, "get", "show details for one product")
+    product.add_argument("sku", help="product code from a catalog search")
+    command(sub, "orders", "list simulated orders")
+    audit = command(sub, "audit", "inspect the audit log and check its integrity")
+    au = audit.add_subparsers(dest="action", required=True)
+    command(au, "verify", "verify the audit log chain")
+    al = command(au, "log", "show recent audit events, oldest first")
+    al.add_argument("--limit", type=_audit_limit, default=20, help="last N events (default 20, 0 for all)")
+    al.add_argument("--mission", help="show only events for this mission ID")
+    command(sub, "config", "print a client configuration snippet").add_argument(
+        "--client", choices=["claude", "cursor", "vscode", "windsurf"],
+        help="choose the target MCP client")
+    command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
+            "one approved and one rejected, audit verified")
     a = ap.parse_args(argv)
 
     if a.cmd == "mission" and a.action == "new":

@@ -345,6 +345,43 @@ def test_help_lists_how_to_start_the_server(tmp_path):
     assert "mission new" in r.stdout
 
 
+def test_cli_help_describes_commands_and_arguments(tmp_path, monkeypatch):
+    # Keep option names and descriptions on a single line where possible.
+    monkeypatch.setenv("COLUMNS", "160")
+    commands = {
+        "": ["mission", "catalog", "orders", "audit", "config", "demo", "--version"],
+        "mission": ["new", "list", "revoke", "inspect"],
+        "mission new": ["--budget", "--category", "--forbid", "--hours", "--intent"],
+        "mission list": [],
+        "mission revoke": ["mission_id"],
+        "mission inspect": ["mission_id"],
+        "catalog": ["search", "get"],
+        "catalog search": ["--query", "--category", "--limit"],
+        "catalog get": ["sku"],
+        "orders": [],
+        "audit": ["verify", "log"],
+        "audit verify": [],
+        "audit log": ["--limit", "--mission"],
+        "config": ["--client"],
+        "demo": [],
+    }
+    for command, entries in commands.items():
+        result = cli(tmp_path, *command.split(), "--help")
+        assert result.returncode == 0, result.stderr
+        # The paragraph after the usage block describes this command.
+        description = result.stdout.split("\n\n")[1]
+        assert description and not description.endswith(":"), command
+        lines = result.stdout.splitlines()
+        for entry in entries:
+            index = next((i for i, line in enumerate(lines) if line.split()[:1] == [entry]), None)
+            assert index is not None, (command, entry)
+            # argparse puts descriptions of wide choices (e.g. --client) on the next line.
+            line = lines[index].strip()
+            inline = "  " in line
+            wrapped = index + 1 < len(lines) and lines[index + 1].startswith(" " * 12)
+            assert inline or wrapped, (command, entry)
+
+
 def test_version_output_is_single_line_on_stdout(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0
