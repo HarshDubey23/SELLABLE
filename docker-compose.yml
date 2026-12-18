@@ -2,7 +2,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: Dockerfile
     env_file: .env
     ports:
       - "${PORT:-8000}:${PORT:-8000}"
