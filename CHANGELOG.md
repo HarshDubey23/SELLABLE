@@ -8,6 +8,12 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- Unused, unexpired approvals now reserve budget: `propose_purchase` rejects a
+  basket with `SPEND` when it would exceed the budget together with them, and
+  `list_missions` reports `pending` and the same `remaining` as
+  `sellable-mcp mission inspect` (#29).
+
 ## [2.4.0] - 2026-12-19
 
 ### Added
