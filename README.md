@@ -12,6 +12,8 @@
 
 [![Find and fix an over-budget order and export the review](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
 
+**Use a real store.** [Run Shop locally](docs/live-shopping.md) to search boAt Lifestyle or Bombay Shaving Company, recheck a proposed basket and open it on the merchant site. The budget covers the merchandise subtotal. Review shipping, taxes and final charges at checkout. [Watch the store flow](docs/assets/live-shopping.mp4).
+
 **Try the retry test.** Select **Run checkout test**. The sandbox places a simulated order, retries the same approval and verifies that only one order exists. A new approval is a separate case. No real payment is made.
 
 **Review a batch.** Open **Order review → Try sample orders**. Filter by budget, inspect A101 and reduce four notebooks to three. Save the edit and download the report. [Use your own files](docs/cart-lab.md#review-a-batch).

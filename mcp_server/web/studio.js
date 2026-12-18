@@ -8,8 +8,8 @@
     $('#batch').hidden=!batch;
     $('#cartTitle').textContent=batch?'Review orders':'Check your inventory';
     $('#inventoryNote').textContent=batch?'Open your catalog, set a per-order limit and import an order list. Everything stays in this tab.':'Preview a single basket against your inventory. Fix a failed check or export it as a test.';
-    const privateOnly = !sandbox && ['studio','proof','try'].includes(requested?.id);
-    const pane = (privateOnly || !requested) ? $(sandbox ? '#studio' : '#cart') : requested;
+    const privateOnly = !sandbox && ['shop','studio','proof','try'].includes(requested?.id);
+    const pane = (privateOnly || !requested) ? $(sandbox ? '#shop' : '#cart') : requested;
     const inventory = !batch && ['cart','merchant'].includes(pane.id);
     for (const section of all('main > section')) {
       section.hidden = section !== pane && !(inventory && ['cart','merchant'].includes(section.id));
@@ -24,7 +24,7 @@
   }
   window.addEventListener('hashchange',route);
   if (!sandbox) {
-    for (const a of all('nav a[href="#studio"],nav a[href="#try"]')) a.hidden=true;
+    for (const a of all('nav a[href="#shop"],nav a[href="#studio"],nav a[href="#try"]')) a.hidden=true;
   }
   route();
   if (!sandbox) return;

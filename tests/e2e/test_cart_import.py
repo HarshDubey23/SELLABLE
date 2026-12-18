@@ -48,6 +48,7 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         page.on("request", lambda req: requests.append(req.url))
         page.route("**/*", lambda route: route.abort())
         page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
         page.locator(".actions .primary").click()
         page.locator("#demoOrders").click()
         count = page.locator("#batchCount")

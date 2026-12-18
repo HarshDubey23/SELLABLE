@@ -23,7 +23,7 @@ def test_checkout_studio(tmp_path):
             with pw.sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
                 page = browser.new_page()
-                page.goto(f"http://127.0.0.1:{server.server_port}/")
+                page.goto(f"http://127.0.0.1:{server.server_port}/#studio")
                 for index, marker in enumerate(("R2_FORBIDDEN", "R1_BUDGET", "REFUSED")):
                     if index:
                         page.locator("#nextScene").click()

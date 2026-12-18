@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/storefront",
+      "destination": "/api/index?route=storefront"
+    },
+    {
       "source": "/proof",
       "destination": "/api/index?route=proof"
     },
