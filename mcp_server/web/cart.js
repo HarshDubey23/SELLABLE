@@ -77,6 +77,7 @@
     $('#pick').disabled=!found.length;
   }
   function render(){
+    feedback.textContent='';
     const basket=$('#basket');basket.replaceChildren();
     for(const [sku,qty] of cart){
       const p=catalog.get(sku), row=el('div','','product'), name=el('div','','identity');
@@ -89,6 +90,7 @@
       const val=el('output',qty);
       const minus=control('−','Decrease',()=>adjust(-1)), plus=control('+','Increase',()=>adjust(1));
       function adjust(by){
+        feedback.textContent='';
         const q=cart.get(sku)+by;
         cart.set(sku,q);val.textContent=q;minus.disabled=q<=1;plus.disabled=q>=50;check();
       }
@@ -161,11 +163,31 @@
     }
   }
   $('#copyItems').onclick=async()=>{
+    readId++;
     const text=JSON.stringify([...cart].map(([sku,qty])=>({sku,qty})),null,2);
     try{await navigator.clipboard.writeText(text);$('#proposalFeedback').textContent='Items copied.'}
     catch{$('#proposed').value=text;$('#proposed').select()}
   };
+  const proposed=$('#proposed'), feedback=$('#proposalFeedback');
+  let readId=0;
+  proposed.oninput=()=>{readId++;feedback.textContent=''};
+  $('#openProposal').onclick=()=>$('#proposalFile').click();
+  $('#proposalFile').onchange=async e=>{
+    const file=e.target.files[0];if(!file)return;e.target.value='';
+    const id=++readId, source=generation;
+    proposed.value='';
+    try{
+      if(file.size>16000)throw Error();
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(id!==readId||source!==generation)return;
+      proposed.value=text;
+      feedback.textContent='File loaded locally. Select Check proposal to update the cart.';
+    }catch{
+      if(id===readId&&source===generation)feedback.textContent='Cart unchanged. Open a UTF-8 JSON file up to 16 KB.';
+    }
+  };
   $('#applyCart').onclick=()=>{
+    readId++;
     try{
       const items=JSON.parse($('#proposed').value);
       if(!Array.isArray(items)||!items.length||items.length>20)throw Error();

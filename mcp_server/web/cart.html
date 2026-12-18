@@ -11,9 +11,10 @@
 <div class="fields"><label>Budget in ₹<input id="cap" inputmode="numeric" type="number" min="1" max="1000000000" step="1" value="1000"></label>
 <label>Allowed category<select id="scope"></select></label></div>
 <details class="format" id="agentEntry"><summary>Paste an agent’s proposed cart</summary>
-<p>Paste an array of SKUs and quantities. Prices always come from the open catalog.</p>
+<p>Paste an array of SKUs and quantities or open a local JSON file (16 KB max). Prices always come from the open catalog.</p>
+<input type="file" id="proposalFile" accept=".json,application/json" hidden>
 <textarea id="proposed" aria-label="Agent cart JSON" rows="4" spellcheck="false" maxlength="16000" placeholder='[{"sku":"PAD-21","qty":2}]'></textarea>
-<div class="row"><button class="pill" id="applyCart">Check proposal</button><button id="copyItems" class="under">Copy current items</button></div>
+<div class="row"><button class="pill" id="applyCart">Check proposal</button><button id="openProposal" class="under">Open JSON</button><button id="copyItems" class="under">Copy current items</button></div>
 <p role="status" id="proposalFeedback"></p></details>
 <div class="between item-head"><strong>Proposed items</strong><span class="fine">Unit price · stock</span></div>
 <a class="cartjump" href="#receipt"></a><div id="basket"></div>
@@ -35,7 +36,8 @@
 </aside>
 </div>
 <details class="replay" id="replay"><summary>Run this test in Python or GitHub Actions <span>↗</span></summary>
-<div><p>Save the download as <code>cart.json</code> in a SELLABLE checkout. Run the signed merchant check offline with Python 3.11+. A different rule or total fails the test.</p>
-<div class="code"><button class="cp" data-copy="#replayCmd">Copy</button><pre id="replayCmd">python -m mcp_server.replay cart.json</pre></div>
+<div><p>Save the download as <code>cart.json</code>. In that folder, run this with <a href="https://docs.astral.sh/uv/">uv</a>. The first run downloads the package. The check runs locally.</p>
+<div class="code"><button class="cp" data-copy="#replayCmd">Copy</button><pre id="replayCmd">uvx --from sellable-mcp==2.3.0 sellable-replay cart.json</pre></div>
+<p>To test new agent output against this baseline, add <code>--proposal agent-cart.json</code>. A change in items, total or decision fails the test.</p>
 <a class="under" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/cart-lab.md">Add the GitHub Action ↗</a></div></details>
 </section>

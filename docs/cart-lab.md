@@ -40,11 +40,19 @@ python -m mcp_server.replay examples/cart.json
 python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json
 ```
 
-Without a checkout, run the pinned source with [uv](https://docs.astral.sh/uv/). This first installation requires network access.
+Without cloning the repo, run the published package with [uv](https://docs.astral.sh/uv/) in the folder containing your downloaded test. The first installation requires network access.
 
 ```sh
-uvx --from git+https://github.com/HarshDubey23/SELLABLE.git@6388ee638f80fbb4ab95c047dac8df4e7ba997da sellable-replay cart.json
+uvx --from sellable-mcp==2.3.0 sellable-replay cart.json
 ```
+
+To reproduce the README demo, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
+
+```sh
+uvx --from sellable-mcp==2.3.0 sellable-replay cart.json --proposal agent-cart.json
+```
+
+For a visual check, expand **Paste an agent's proposed cart**, choose **Open JSON**, then **Check proposal**. Edits to the basket leave the original proposal intact.
 
 The CLI creates a temporary signed mission, evaluates the proposal through the merchant engine, verifies the audit trail and checks that no orders were written. A valid basket stops at `PENDING`. Every invocation starts fresh. It does not test cumulative spend across orders.
 

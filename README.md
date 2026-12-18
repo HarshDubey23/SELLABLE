@@ -2,7 +2,7 @@
 
 **Catch shopping agent mistakes before checkout. Turn a bad basket into a test that runs on every pull request.**
 
-[Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Watch the demo](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+[Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Watch the demo](docs/assets/cart-replay.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
@@ -10,7 +10,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
-[![Check a shopping cart with SELLABLE](docs/assets/sellable-home.jpg)](https://sellable-mcp.vercel.app/#cart)
+[![Cart Lab blocks a ₹1,190 office order and checks the corrected ₹915 cart](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#cart)
+
+**Try the same check with your own inventory.** [Open Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [CSV](docs/cart-lab.md#use-a-private-catalog), then paste your agent’s SKU and quantity list under **Paste an agent's proposed cart**. Prices come from your CSV. The browser preview never places an order.
 
 ## Try it in one minute
 
