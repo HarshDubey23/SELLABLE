@@ -22,8 +22,8 @@ pytest -q tests/mcp # the MCP server alone (standard library only, fast)
 make truth          # regenerate docs/generated/truth.json after changing tests or rules
 ```
 
-Python 3.10+. CI runs Ubuntu, Windows and macOS on 3.10 and 3.13 (plus 3.11
-and 3.12 on Ubuntu), so keep paths,
+Python 3.11+. CI runs Ubuntu, Windows and macOS on 3.11 and 3.13 (plus 3.12
+on Ubuntu), so keep paths,
 encodings (always `encoding="utf-8"`) and subprocess calls portable.
 
 ## Invariants. A change that breaks one of these is wrong, whatever else it fixes.
