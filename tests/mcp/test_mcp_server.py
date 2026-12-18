@@ -501,9 +501,11 @@ def test_config_uses_running_entry_point(tmp_path, monkeypatch, on_path):
 
 
 def test_config_without_installed_entry_point(monkeypatch):
+    from mcp_server import cli as cli_mod
     from mcp_server.cli import _client_config
 
     monkeypatch.setattr(sys, "argv", ["server.py", "config"])
+    monkeypatch.setattr(cli_mod.shutil, "which", lambda name: "/usr/bin/uvx")
     monkeypatch.delenv("SELLABLE_HOME", raising=False)
     assert _client_config("claude")["mcpServers"]["sellable"] == {
         "command": "uvx", "args": ["sellable-mcp"]
@@ -523,6 +525,7 @@ def test_cli_config_client(tmp_path):
 def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
     from mcp_server import cli as cli_mod
     monkeypatch.setattr(cli_mod.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sys, "argv", ["server.py", "config"])  # no installed entry point
     cfg = cli_mod._client_config(client)
     entry = (cfg.get("servers") or cfg["mcpServers"])["sellable"]
     assert entry["command"] == sys.executable
@@ -532,6 +535,8 @@ def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
 def test_cli_config_with_uv_uses_uvx(monkeypatch):
     from mcp_server import cli as cli_mod
     monkeypatch.setattr(cli_mod.shutil, "which", lambda name: "/usr/bin/uvx")
+    monkeypatch.setattr(sys, "argv", ["server.py", "config"])  # no installed entry point
+    monkeypatch.delenv("SELLABLE_HOME", raising=False)
     entry = cli_mod._client_config(None)["mcpServers"]["sellable"]
     assert entry == {"command": "uvx", "args": ["sellable-mcp"]}
 
