@@ -25,6 +25,7 @@ REPO = Path(__file__).resolve().parents[1]
 P95_BOUND_MS = 5.0
 P95_BOUND_SENTENCE = "p95 under 5 ms"
 README = REPO / "README.md"
+HANDBOOK = REPO / "HANDBOOK.md"
 TRUTH = REPO / "docs" / "generated" / "truth.json"
 
 
@@ -36,6 +37,7 @@ def main() -> int:
 
     truth = json.loads(TRUTH.read_text(encoding="utf-8"))
     readme = README.read_text(encoding="utf-8")
+    handbook = HANDBOOK.read_text(encoding="utf-8")
     tests = truth["tests"]
     code = truth["codebase"]
     adv = truth["adversarial"]
@@ -44,14 +46,16 @@ def main() -> int:
     failures: list[str] = []
     checks: list[tuple[str, bool, str]] = []
 
-    def expect(label: str, needle: str, why: str = "") -> None:
-        ok = needle in readme
+    def expect(label: str, needle: str, why: str = "", *, text: str = readme, doc: str = "README") -> None:
+        ok = needle in text
         checks.append((label, ok, needle))
         if not ok:
-            failures.append(f"README does not contain {needle!r} ({label}). {why}")
+            failures.append(f"{doc} does not contain {needle!r} ({label}). {why}")
 
     expect("test pass count", f"**{tests['passed']} passed**")
     expect("skipped count", f"{tests['skipped']} skipped")
+    expect("handbook test pass count", f"**{tests['passed']} passed**", text=handbook, doc="HANDBOOK")
+    expect("handbook skipped count", f"{tests['skipped']} skipped", text=handbook, doc="HANDBOOK")
     expect("policy rule count", f"| {code['gateway_rules']}, in one canonical registry")
     expect("catalog size", f"| {code['catalog_skus']} SKUs |")
     expect("adversarial result",

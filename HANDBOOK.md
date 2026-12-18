@@ -277,7 +277,7 @@ typed by hand. Regenerate with `make truth`.
 
 | | |
 |---|---|
-| Tests | **677 passed**, 10 skipped (browser E2E needs Playwright and a running server; the LangChain and LlamaIndex examples need their optional extras) |
+| Tests | **847 passed**, 11 skipped (browser E2E needs Playwright and a running server; the LangChain and LlamaIndex examples need their optional extras) |
 | Adversarial scenarios | **8 of 8 blocked**, with **0 calls** to the money boundary |
 | Policy rules | 12, in one canonical registry that drives the engine, `/policy`, the UI and the tests |
 | Gateway latency | **p95 under 5 ms** over 2,000 in-process evaluations. The exact figure is machine-dependent and lives in `truth.json`; CI asserts the bound, not a number it cannot reproduce |
