@@ -4,6 +4,7 @@
     boat:['www.boat-lifestyle.com','Smartwatch','Headphones','Earbuds','Cable','Speaker'],
     bombay:['www.bombayshavingcompany.com','Razor','Trimmer','Shaving foam','Face wash']
   };
+  const storeLabels={boat:'boAt Lifestyle',bombay:'Bombay Shaving Company'};
   const fmt=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0});
   const money=n=>fmt.format(n/100);
   const retailer=get('retailer'), budget=get('ceiling'), shelf=get('shelf'), notice=get('shopNotice');
@@ -38,7 +39,7 @@
     get('finder').inert=true;
     get('suggestions').inert=true;
     get('shop').setAttribute('aria-busy','true');
-    status.textContent='Checking '+retailer.selectedOptions[0].textContent+'…';
+    status.textContent='Checking '+storeLabels[retailer.value]+'…';
     const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
     try{
       const r=await fetch('/storefront',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -180,9 +181,16 @@
   };
   function quote(items,importing){
     request({items},data=>{
-      const changed=data.variants.some(v=>bag.get(v.sku)?.paise!==v.paise);
+      const clean=data.variants;
+      if(clean.length!==items.length||clean.some((v,i)=>
+        typeof v.sku!=='string'||!/^[1-9][0-9]{0,18}$/.test(v.sku)||v.sku!==items[i].sku||
+        !Number.isInteger(items[i].qty)||items[i].qty<1||items[i].qty>10)){
+        note.textContent='Could not verify these cart items. Please check the basket again.';
+        return;
+      }
+      const changed=clean.some(v=>bag.get(v.sku)?.paise!==v.paise);
       bag.clear();
-      data.variants.forEach((v,i)=>bag.set(v.sku,{...v,qty:items[i].qty}));
+      clean.forEach((v,i)=>bag.set(v.sku,{...v,qty:items[i].qty}));
       draw();
       if(importing||changed){
         note.textContent=importing?'Review the imported items, then check prices.':'Prices changed. Review the updated subtotal and check again.';
@@ -190,9 +198,12 @@
       }
       if(!limit()||data.subtotal!==sum()||sum()>limit()){note.textContent='Check your budget and try again.';return}
       const domain=stores[retailer.value][0];
-      const path=items.map(i=>i.sku+':'+i.qty).join(',');
-      handoff.href='https://'+domain+'/cart/'+path+'?storefront=true';
-      handoff.textContent='Open '+retailer.selectedOptions[0].textContent+' cart ↗';
+      const path=[...bag.values()].map(({sku,qty})=>encodeURIComponent(sku)+':'+qty).join(',');
+      const cart=new URL('https://'+domain);
+      cart.pathname='/cart/'+path;
+      cart.searchParams.set('storefront','true');
+      handoff.href=cart.href;
+      handoff.textContent='Open '+storeLabels[retailer.value]+' cart ↗';
       handoff.hidden=false;
       note.textContent='Prices checked. This link loads your items at '+domain+' and may replace an existing cart.';
       expiry=setTimeout(()=>{revoke();note.textContent='Check prices again to reopen the cart.'},60000);

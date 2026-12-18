@@ -11,6 +11,8 @@ pw = pytest.importorskip("playwright.sync_api")
 def test_storefront_recheck_changes_and_budget():
     item = dict(name="Watch", sku="123", option="Black", paise=50000, image="", handle="watch")
 
+    returned = [item]
+
     def respond(route):
         request = route.request
         if request.url == "http://localhost/":
@@ -19,7 +21,7 @@ def test_storefront_recheck_changes_and_budget():
         if "term" in request.post_data_json:
             return route.fulfill(json={"products": [[item]]})
         assert request.post_data_json == {"store": "boat", "items": [{"sku": "123", "qty": 1}]}
-        route.fulfill(json={"variants": [item], "subtotal": item["paise"]})
+        route.fulfill(json={"variants": returned, "subtotal": item["paise"]})
 
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
@@ -40,6 +42,14 @@ def test_storefront_recheck_changes_and_budget():
         pw.expect(page.locator("#handoff")).to_have_attribute(
             "href", "https://www.boat-lifestyle.com/cart/123:1?storefront=true"
         )
+        returned[0] = {**item, "sku": "124"}
+        page.click("#reprice")
+        pw.expect(page.locator("#quoteNote")).to_contain_text("Could not verify these cart items")
+        pw.expect(page.locator("#handoff")).to_be_hidden()
+        assert page.locator("#handoff").get_attribute("href") is None
+        returned[0] = item
+        page.click("#reprice")
+        pw.expect(page.locator("#handoff")).to_be_visible()
         page.click(".qtyLine button:last-of-type")
         assert page.locator("#handoff").get_attribute("href") is None
         pw.expect(page.locator("#reprice")).to_be_disabled()
