@@ -35,6 +35,49 @@ def test_opening_reads_the_mission_and_signs_a_ceiling(negotiation):
     assert json.loads(negotiation["basket_json"])
 
 
+@pytest.mark.parametrize(("sentence", "expected"), [
+    ("under 64.35 rupees", 6435),
+    ("under 64.6 rupees", 6460),
+    ("₹64.35", 6435),
+    ("under 2.5k", 250000),
+    ("within 1.2 lakh", 12000000),
+    ("budget of INR 1,23,456.789", 12345678),
+    ("under 0.000019k", 1),
+    ("under 64.359999999999999999999999999999", 6435),
+    ("under 100 laptops", 10000),
+    ("₹500 keyboard", 50000),
+    ("under " + "9" * 400 + " rupees", 10**9),
+    ("budget ₹" + "9" * 400, 10**9),
+    ("under ₹99,99,999.999", 999999999),
+    ("within 99.9999999 LAC", 999999999),
+    ("within 101 lakh", 10**9),
+    ("a cricket bat", -1),
+])
+def test_buyer_reads_paise_without_rounding_up(sentence, expected):
+    from apps.api.market.agents.buyer import parse_budget_paise
+
+    budget = parse_budget_paise(sentence, default_paise=-1)
+    assert type(budget) is int and budget == expected
+
+
+def test_buyer_refuses_a_ceiling_below_one_paisa(monkeypatch):
+    from apps.api.market.agents import buyer
+    from apps.api.products import CATALOG
+
+    text = "charger under ₹0.009"
+    assert buyer.parse_budget_paise(text) == 0
+    assert buyer.keyword_plan(text, CATALOG) is None
+
+    async def propose(**kwargs):
+        plan = buyer.MissionPlan(skus=["CHG-001"], budget_paise=600000, weights={})
+        return buyer.llm_mod.LLMResult(ok=True, parsed=plan)
+
+    monkeypatch.setattr(buyer.llm_mod, "ask_model", propose)
+    plan, provenance = asyncio.run(buyer.plan_mission(mission_text=text, catalog=CATALOG))
+    assert plan is None
+    assert provenance["budget_overridden"]["text_says_paise"] == 0
+
+
 def test_a_mission_the_catalog_cannot_serve_is_refused_not_faked():
     """No invented products. If nothing matches, say so."""
     with pytest.raises(ValueError, match="no catalog item"):

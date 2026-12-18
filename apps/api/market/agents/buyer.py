@@ -29,6 +29,7 @@ ran. A keyless reviewer gets a working market, not a broken one.
 from __future__ import annotations
 
 import re
+from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -39,6 +40,7 @@ from . import llm as llm_mod
 # stays comparable across missions and across an override re-run.
 WEIGHT_KEYS = ("price", "delivery", "warranty", "completeness")
 WEIGHT_TOTAL = 100
+MAX_BUDGET_PAISE = 10**9
 
 DEFAULT_WEIGHTS = {"price": 45, "delivery": 25, "warranty": 15,
                    "completeness": 15}
@@ -52,7 +54,7 @@ class MissionPlan(BaseModel):
     model_config = {"extra": "forbid"}
 
     skus: list[str] = Field(min_length=1, max_length=12)
-    budget_paise: int = Field(gt=0, le=10**9)
+    budget_paise: int = Field(gt=0, le=MAX_BUDGET_PAISE)
     weights: dict[str, int]
     reading: str = Field(default="", max_length=300)
 
@@ -93,12 +95,13 @@ Reply with ONE JSON object and nothing else:
 
 budget_paise is in paise: Rs 6,000 is 600000."""
 
+# Require a whole suffix: "500 keyboards" is not a budget of 500k.
+_AMOUNT = r"([\d,]+(?:\.\d+)?)\s*(?:(k|lakh|lac|l)\b)?"
 _BUDGET_RE = re.compile(
     r"(?:under|below|within|budget(?:\s+of)?|max(?:imum)?|upto|up\s*to)\s*"
-    r"(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k|lakh|lac|l)?",
+    r"(?:rs\.?|inr|₹)?\s*" + _AMOUNT,
     re.IGNORECASE)
-_BARE_AMOUNT_RE = re.compile(r"(?:rs\.?|inr|₹)\s*([\d,]+)\s*(k|lakh|lac|l)?",
-                             re.IGNORECASE)
+_BARE_AMOUNT_RE = re.compile(r"(?:rs\.?|inr|₹)\s*" + _AMOUNT, re.IGNORECASE)
 
 
 def parse_budget_paise(text: str, default_paise: int = 600000) -> int:
@@ -108,16 +111,19 @@ def parse_budget_paise(text: str, default_paise: int = 600000) -> int:
         if not m:
             continue
         try:
-            amount = float(m.group(1).replace(",", ""))
-        except ValueError:
+            amount = Decimal(m.group(1).replace(",", ""))
+        except InvalidOperation:
             continue
         suffix = (m.group(2) or "").lower()
-        if suffix == "k":
-            amount *= 1_000
-        elif suffix in ("lakh", "lac", "l"):
-            amount *= 100_000
-        if amount > 0:
-            return int(round(amount)) * 100
+        multiplier = {"": 1, "k": 1_000, "lakh": 100_000, "lac": 100_000, "l": 100_000}[suffix]
+        paise_per_unit = 100 * multiplier
+        # Bound oversized inputs before multiplying or converting to int.
+        if amount >= MAX_BUDGET_PAISE // paise_per_unit:
+            return MAX_BUDGET_PAISE
+        # Even a long string of nines must not round up to the next paisa.
+        with localcontext() as ctx:
+            ctx.rounding = ROUND_DOWN
+            return int(amount * paise_per_unit)
     return default_paise
 
 
@@ -168,6 +174,8 @@ def keyword_plan(mission_text: str, catalog: dict[str, Any],
              and len(w) > 2}
 
     budget = parse_budget_paise(mission_text)
+    if budget == 0:
+        return None
 
     scored: list[tuple[int, int, str]] = []
     for sku, item in catalog.items():
@@ -311,12 +319,15 @@ async def plan_mission(*, mission_text: str, catalog: dict[str, Any],
         # wins and the model's figure is discarded. The model reads intent;
         # the regex reads the number. Neither does the other's job.
         parsed_budget = parse_budget_paise(mission_text, default_paise=-1)
-        if parsed_budget > 0 and parsed_budget != plan.budget_paise:
+        if parsed_budget >= 0 and parsed_budget != plan.budget_paise:
             budget_override = {"model_said_paise": plan.budget_paise,
                                "text_says_paise": parsed_budget}
-        effective_budget = parsed_budget if parsed_budget > 0 else plan.budget_paise
+        effective_budget = parsed_budget if parsed_budget >= 0 else plan.budget_paise
 
-        if real:
+        if effective_budget == 0:
+            plan = None
+            source = llm_mod.LLM_OK
+        elif real:
             plan = MissionPlan(skus=real, budget_paise=effective_budget,
                                weights=plan.weights, reading=plan.reading)
             source = llm_mod.LLM_OK
