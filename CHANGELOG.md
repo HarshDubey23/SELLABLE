@@ -14,14 +14,16 @@ on PyPI as `sellable-mcp`.
 - [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) for the eight adversarial scenarios, with a test that fails when a scenario is missing from it.
 - An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
+- Dependabot now opens weekly update PRs for the root Python package and the root Dockerfiles (#202).
 
 ### Fixed
 - `sellable-merchant` setup mistakes (bad or missing CSV, missing WooCommerce credentials, port in use, unknown category) exit with a one-line error naming the problem instead of a traceback (#160).
 - `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
 - Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
+- `HANDBOOK.md` showed a stale test count. It now matches `truth.json`, and `scripts/verify_readme.py` checks it (#204).
 
-Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @Kadafimuamar, @mahdi-taghi, @sapeyasapeya-create, @XNikhil44, @Yarfer800.
+Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @Kadafimuamar, @kr-subh, @mahdi-taghi, @sapeyasapeya-create, @vashisht-k, @XNikhil44, @Yarfer800.
 
 ## [2.3.0] - 2026-12-17
 
