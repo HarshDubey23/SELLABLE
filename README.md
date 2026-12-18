@@ -28,7 +28,7 @@ On your machine with [uv](https://docs.astral.sh/uv/), then open http://127.0.0.
 uvx sellable-mcp serve --http --sandbox
 ```
 
-Connect Cursor, VS Code, Windsurf or another MCP client (Python 3.10+):
+Connect Cursor, VS Code, Windsurf or another MCP client (Python 3.11+):
 
 ```sh
 python -m pip install --upgrade sellable-mcp
@@ -42,7 +42,7 @@ Then ask the agent to buy a book under ₹500. It can only propose SKUs and quan
 
 Open [Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [sample CSV](examples/shop.csv) or your own inventory, and paste [agent output](examples/agent-cart.json). Adjust quantities, check the receipt and download the expected result. The browser preview keeps the file in the tab.
 
-From a checkout with Python 3.10+, compare the saved basket against the next agent run. No model key or package install needed.
+From a checkout with Python 3.11+, compare the saved basket against the next agent run. No model key or package install needed.
 
 ```sh
 python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json
@@ -72,7 +72,7 @@ curl -sS -X POST https://sellable-mcp.vercel.app/proof
 | A ₹999 charger on a books-only mission      | `R2_FORBIDDEN` rejects the category              |
 | One ₹349 book, then the same approval again | One simulated order, replay refused, ₹1,651 left |
 
-Read the [actual check](mcp_server/proof.py) or reproduce it offline from a checkout with Python 3.10+ using `python -m mcp_server.proof`. Each run uses a fresh, temporary store.
+Read the [actual check](mcp_server/proof.py) or reproduce it offline from a checkout with Python 3.11+ using `python -m mcp_server.proof`. Each run uses a fresh, temporary store.
 To run a similar check through the installed command, over stdio and with missions signed by the user CLI, run `sellable-mcp demo` (version 2.3.0 or newer). It works in a throwaway directory and names the stage that broke if anything differs.
 
 ## Choose an integration

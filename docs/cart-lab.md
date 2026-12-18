@@ -33,7 +33,7 @@ The cart editor reads the CSV in the tab. The public MCP sandbox is separate and
 
 ## Check the saved result against the merchant engine
 
-From the repository root with Python 3.10 or later, run the example or replace the paths with your files.
+From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
 
 ```sh
 python -m mcp_server.replay examples/cart.json
