@@ -1,0 +1,21 @@
+{
+  "schema": "sellable/cart-v1",
+  "budget_inr": 1000,
+  "allowed": "office",
+  "catalog": [
+    {
+      "sku": "PAD-21",
+      "category": "office",
+      "price_paise": 100001,
+      "stock": 1
+    }
+  ],
+  "items": [
+    {
+      "sku": "PAD-21",
+      "qty": 1
+    }
+  ],
+  "expected": "R1_BUDGET",
+  "total_paise": 100001
+}
