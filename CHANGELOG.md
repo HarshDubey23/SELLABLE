@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- The reference-client interop tests now pass with version 2 of the official MCP Python SDK as well as version 1. A full stdio and Streamable HTTP purchase was checked against SDK 2.3.0; the 2.x client renamed result fields to snake_case and yields two streams instead of three, which only the tests depended on.
+
 ## [2.4.0] - 2026-12-19
 
 ### Added

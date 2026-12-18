@@ -33,16 +33,24 @@ EXPECTED_TOOLS = {"search_catalog", "get_product", "list_categories", "list_miss
 BOOK = "XALGO-001"  # ₹549 book, inside a ₹2,000 books mission
 
 
+def _field(obj, snake: str, camel: str):
+    """Read a result field from SDK 2.x (snake_case) or 1.x (camelCase)."""
+    return getattr(obj, snake) if hasattr(obj, snake) else getattr(obj, camel)
+
+
 def _data(result) -> dict:
-    assert not result.isError, result.content
-    if result.structuredContent is not None:
-        return result.structuredContent
+    assert not _field(result, "is_error", "isError"), result.content
+    structured = _field(result, "structured_content", "structuredContent")
+    if structured is not None:
+        return structured
     return json.loads(result.content[0].text)
 
 
 async def _shop(session: ClientSession) -> None:
     init = await session.initialize()
-    assert init.serverInfo.name == "sellable"
+    # SDK 1.x exposes the camelCase wire name, 2.x the snake_case attribute.
+    server_info = _field(init, "server_info", "serverInfo")
+    assert server_info.name == "sellable"
     names = {t.name for t in (await session.list_tools()).tools}
     assert names == EXPECTED_TOOLS
 
@@ -86,7 +94,9 @@ def test_streamable_http_purchase_with_the_reference_client(tmp_path):
     server = Server(tmp_path, "--sandbox")
     try:
         async def run():
-            async with streamable_http_client(server.base + "/mcp") as (read, write, _):
+            # SDK 1.x yields (read, write, get_session_id); 2.x yields (read, write).
+            async with streamable_http_client(server.base + "/mcp") as streams:
+                read, write = streams[0], streams[1]
                 async with ClientSession(read, write) as session:
                     await _shop(session)
 
