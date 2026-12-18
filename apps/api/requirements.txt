@@ -1,5 +1,5 @@
 # Runtime dependencies with explicit lower and upper bounds (Workstream A4).
-fastapi>=0.110.0,<1.0.0
+fastapi>=0.168.1,<1.0.0
 uvicorn>=0.28.0,<1.0.0
 python-dotenv>=1.2.4,<2.0.0
 pydantic>=2.14.4,<3.0.0
