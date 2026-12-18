@@ -154,3 +154,30 @@ def test_landing_bundles_game_and_client_without_external_build(sandbox):
     assert "http://localhost:8765/mcp" in page
     assert "if (!" + str(sandbox).lower() + ")" in page
     assert "{{" not in page
+
+
+def test_spoofed_forwarded_for_does_not_escape_the_rate_limit(sandbox):
+    """#52: a fresh X-Forwarded-For per request used to be a fresh rate-limit key."""
+    codes = [sandbox.post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, "nope",
+                          headers={"X-Forwarded-For": f"10.0.{i // 256}.{i % 256}"})[0]
+             for i in range(95)]
+    assert 429 in codes
+
+
+def test_client_ip_trusts_only_the_proxy_appended_entries():
+    from mcp_server.http_server import _client_ip
+    assert _client_ip("1.1.1.1", "6.6.6.6", 0) == "1.1.1.1"
+    assert _client_ip("1.1.1.1", "", 1) == "1.1.1.1"
+    # The client wrote 6.6.6.6; our one proxy appended the real 2.2.2.2.
+    assert _client_ip("1.1.1.1", "6.6.6.6, 2.2.2.2", 1) == "2.2.2.2"
+    assert _client_ip("1.1.1.1", "6.6.6.6, 2.2.2.2, 3.3.3.3", 2) == "2.2.2.2"
+
+
+def test_new_addresses_do_not_reset_an_active_client(monkeypatch):
+    from mcp_server import http_server as hs
+    monkeypatch.setattr(hs, "_hits", {})
+    for _ in range(hs.RATE_PER_MIN):
+        hs._limited("9.9.9.9")
+    for i in range(5001):
+        hs._limited(f"fake-{i}")
+    assert hs._limited("9.9.9.9") is True
