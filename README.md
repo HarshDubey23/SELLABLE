@@ -14,7 +14,7 @@
 
 ## Try it in one minute
 
-**हिंदी में पढ़ें:** [Hindi Quickstart](docs/hi/QUICKSTART.md)
+**हिंदी में पढ़ें:** [Hindi Quickstart](docs/hi/QUICKSTART.md) · [Troubleshoot setup](docs/troubleshooting.md)
 
 No install, against the hosted sandbox:
 
