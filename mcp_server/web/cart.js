@@ -8,7 +8,7 @@
     node.textContent=text;node.className=cls;return node;
   };
   let catalog, cart, fixture, generation=0;
-  function parse(text) {
+  function records(text) {
     const rows=[];
     let row=[], cell='', quoted=false, closed=false;
     const invalid = () => {throw Error('Check CSV quoting and columns at record '+(rows.length+1)+'.')};
@@ -25,13 +25,17 @@
           if(c==='\r'&&text[i+1]==='\n')i++;
           if(row.length>1||row[0])rows.push(row);
           row=[];
-          if(rows.length>5001)throw Error('Use at most 5,000 products.');
+          if(rows.length>5001)throw Error('Use at most 5,000 rows.');
         }
       } else if(closed)invalid();
       else if(c==='"'){if(cell)invalid();quoted=true}
       else cell+=c;
     }
     if(quoted)invalid();
+    return rows;
+  }
+  function parse(text){
+    const rows=records(text);
     const header=rows.shift();
     const rupees=header?.[3]==='price_inr';
     if(header?.length!==5||header.join(',')!=='sku,name,category,'+(rupees?'price_inr':'price_paise')+',stock'||!rows.length)
@@ -58,6 +62,8 @@
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
   function load(data,isSample){
+    clearOrders();
+    $('#demoOrders').hidden=!isSample;
     catalog=data;
     $('#proposed').value='';$('#proposalFeedback').textContent='';
     const categories=[...new Set([...data.values()].map(p=>p.category))];
@@ -77,6 +83,7 @@
     $('#pick').disabled=!found.length;
   }
   function render(){
+    feedback.textContent='';
     const basket=$('#basket');basket.replaceChildren();
     for(const [sku,qty] of cart){
       const p=catalog.get(sku), row=el('div','','product'), name=el('div','','identity');
@@ -89,6 +96,7 @@
       const val=el('output',qty);
       const minus=control('−','Decrease',()=>adjust(-1)), plus=control('+','Increase',()=>adjust(1));
       function adjust(by){
+        feedback.textContent='';
         const q=cart.get(sku)+by;
         cart.set(sku,q);val.textContent=q;minus.disabled=q<=1;plus.disabled=q>=50;check();
       }
@@ -101,26 +109,213 @@
     if(!cart.size)basket.append(el('p','Add a product below to start a cart.'));
     search();check();
   }
-  function check(){
-    const budget=Number($('#cap').value), allowed=$('#scope').value, limit=budget*100;
-    const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
-    const items=[...cart].map(([sku,qty])=>({sku,qty}));
+  // Evaluate each basket against the same immutable inventory snapshot.
+  function assess(basket,budget,allowed){
+    const items=[...basket].map(([sku,qty])=>({sku,qty}));
     const lines=items.map(i=>catalog.get(i.sku));
-    const printed=$('#printed');printed.replaceChildren();
-    let total=0;
-    for(const {sku,qty} of items){
-      const p=catalog.get(sku), amount=qty*p.price_paise;total+=amount;
-      const row=el('div','','between');
-      row.append(el('span',qty+' × '+sku),el('b',price(amount)));printed.append(row);
-    }
+    const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
+    const total=items.reduce((sum,i)=>sum+catalog.get(i.sku).price_paise*i.qty,0);
     const extra=lines.find(p=>p.category!==allowed);
-    const short=lines.find(p=>p.stock<cart.get(p.sku));
+    const short=lines.find(p=>p.stock<basket.get(p.sku));
+    const limit=budget*100;
     let rule='PENDING', reason='Within budget, category and stock. A human still needs to review this cart.';
-    let fix, label;
-    if(!valid||!cart.size){
+    if(!valid||!basket.size){
       rule='';reason=!valid?'Enter a whole rupee budget from 1 to 1,000,000,000.':'Add at least one item.';
     }else if(total>limit){
       rule='R1_BUDGET';reason='Reduce the basket by at least '+price(total-limit)+' to meet your limit.';
+    }else if(extra){
+      rule='R2_FORBIDDEN';reason=extra.sku+' is outside the allowed category.';
+    }else if(short){
+      rule='STOCK';reason='Only '+short.stock+' units available for '+short.sku+'.';
+    }
+    return {items,lines,valid,total,extra,short,rule,reason};
+  }
+
+  const sampleOrders='order_id,sku,qty\nA101,PAD-21,4\nA101,INK-11,1\nA102,PAD-21,2\nA103,USB-32,1\nA104,INK-11,2\n';
+  let groups=[], results=[], batchId=0, pageSize=40;
+  let editing=null,changes=[];
+  function stopEditing(){
+    editing=null;
+    $('#originNote').hidden=$('#updateOrder').hidden=true;
+  }
+  function clearOrders(){
+    stopEditing();changes=[];
+    batchId++;
+    groups=[];results=[];
+    $('#batchResults').hidden=true;
+    $('#orderError').textContent='';
+    $('#originNote').hidden=true;
+    $('#reviewRows').replaceChildren();
+  }
+  function parseOrders(text){
+    const [header,...rows]=records(text);
+    if(header?.length!==3||header.join(',')!=='order_id,sku,qty'||!rows.length)
+      throw Error('Use order_id,sku,qty and at least one order line.');
+    if(catalog.size===0)throw Error('Open a catalog first.');
+    const byId=new Map();
+    rows.forEach(([id,sku,qty,...extra],index)=>{
+      if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id))
+        throw Error('Use a plain order ID at record '+(index+2)+'.');
+      if(!byId.has(id))byId.set(id,{id,basket:new Map()});
+      const group=byId.get(id);
+      const key=sku?.toUpperCase();
+      if(extra.length||!qty||!catalog.has(key)||!/^([1-9]|[1-4][0-9]|50)$/.test(qty)
+          ||group.basket.has(key)||group.basket.size>=20){
+        group.error='Check record '+(index+2)+' for an unknown or repeated SKU, extra column, quantity (1–50) or more than 20 items.';
+      }else group.basket.set(key,Number(qty));
+    });
+    return [...byId.values()];
+  }
+  function evaluateOrders(){
+    if(!groups.length)return;
+    const budget=Number($('#cap').value),allowed=$('#scope').value;
+    results=groups.map(group=>{
+      if(group.error)return {...group,rule:'INVALID',reason:group.error};
+      const {total,rule,reason}=assess(group.basket,budget,allowed);
+      return {...group,total,rule,reason};
+    });
+    const invalid=results.filter(r=>r.rule==='INVALID').length;
+    const ready=results.filter(r=>r.rule==='PENDING').length;
+    $('#batchResults').hidden=false;
+    const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
+    $('#saveReport').disabled=!valid;
+    $('#saveDraft').disabled=!valid||invalid>0;
+    $('#undoEdit').hidden=!changes.length;
+    $('#draftInfo').textContent=invalid?'Fix invalid rows in the original CSV before exporting a draft.':
+      'Draft includes every order, even blocked ones. '+changes.length+' edits in this tab. Importing new data clears the draft.';
+    const demand=new Map();
+    for(const r of results){
+      if(r.rule!=='PENDING')continue;
+      for(const [sku,qty] of r.basket)demand.set(sku,(demand.get(sku)||0)+qty);
+    }
+    const shortages=[...demand].filter(([sku,qty])=>qty>catalog.get(sku).stock);
+    $('#stockWarning').hidden=!shortages.length;
+    $('#stockWarning').textContent='Combined stock warning · '+shortages.slice(0,4)
+      .map(([sku,qty])=>sku+' needs '+qty+', only '+catalog.get(sku).stock+' available').join(' / ')+
+      (shortages.length>4?' and '+(shortages.length-4)+' more':'')+'. Individual reviews share this stock.';
+    $('#batchCount').textContent=valid?
+      results.length+' orders  /  '+(results.length-invalid-ready)+' blocked  /  '+ready+' ready for review  /  '+invalid+' invalid':
+      'Enter a valid whole rupee limit to review orders.';
+    if(!valid)results=[];
+    showOrders();
+  }
+  function showOrders(){
+    const filter=$('#filter').value,query=$('#findOrder').value.trim().toUpperCase();
+    const breakdown=$('#breakdown');
+    breakdown.replaceChildren();
+    for(const rule of ['R1_BUDGET','STOCK','R2_FORBIDDEN','INVALID','PENDING']){
+      const count=results.filter(r=>r.rule===rule).length;
+      const label=$('#filter').querySelector('option[value="'+rule+'"]').textContent;
+      const item=el('button',label+' · '+count);
+      item.onclick=()=>{
+        $('#filter').value=filter===rule?'':rule;
+        pageSize=40;
+        showOrders();
+        breakdown.querySelector('[data-rule="'+rule+'"]').focus();
+      };
+      item.dataset.rule=rule;
+      item.setAttribute('aria-label',label+' '+count);
+      item.setAttribute('aria-pressed',String(filter===rule));
+      item.style.setProperty('--share',100*count/(results.length||1)+'%');
+      breakdown.append(item);
+    }
+    const list=results.filter(r=>(!filter||(filter==='blocked'?['STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(r.rule):r.rule===filter))
+      &&[r.id,...r.basket.keys()].some(word=>word.toUpperCase().includes(query)));
+    const table=$('#reviewRows');table.replaceChildren();
+    for(const {id,basket,total,rule,reason} of list.slice(0,pageSize)){
+      const row=el('div','','orderRow');
+      const desc=el('div','');
+      desc.append(el('strong',id),el('small',reason));
+      const view=el('button','Inspect →');
+      view.disabled=rule==='INVALID';
+      view.setAttribute('aria-label','Inspect '+id);
+      view.onclick=()=>{
+        editing=groups.find(g=>g.id===id);
+        cart=new Map(basket);render();
+        $('#originNote').textContent='Editing a copy of '+id+'. Your order list is unchanged.';
+        $('#originNote').hidden=false;
+        $('#agentEntry').open=false;
+        $('#replay').open=false;
+        location.hash='cart';
+      };
+      const tag=el('span',({PENDING:'Review',INVALID:'Invalid',R1_BUDGET:'Budget',R2_FORBIDDEN:'Category',STOCK:'Stock'})[rule],
+        rule==='PENDING'?'readyTag':'blockedTag');
+      row.append(desc,el('b',total===undefined?'—':price(total)),tag,view);
+      table.append(row);
+    }
+    if(!list.length&&results.length)table.append(el('p','No matching orders.'));
+    $('#showMore').hidden=pageSize>=list.length;
+  }
+  function accept(text){
+    const parsed=parseOrders(text);
+    clearOrders();groups=parsed;
+    $('#filter').value=$('#findOrder').value='';
+    pageSize=40;evaluateOrders();
+  }
+  $('#updateOrder').onclick=()=>{
+    if(!editing||fixture?.expected!=='PENDING')return;
+    changes.push({group:editing,previous:editing.basket});
+    editing.basket=new Map(cart);
+    stopEditing();evaluateOrders();location.hash='batch';
+  };
+  $('#undoEdit').onclick=()=>{
+    const change=changes.pop();
+    if(!change)return;
+    change.group.basket=change.previous;
+    stopEditing();evaluateOrders();
+  };
+  $('#saveDraft').onclick=()=>{
+    if(groups.some(g=>g.error)||!results.length)return;
+    const lines=['order_id,sku,qty'];
+    for(const group of groups){
+      for(const [sku,qty] of group.basket)lines.push([group.id,sku,qty].join(','));
+    }
+    download('draft-orders.csv',lines.join('\r\n')+'\r\n','text/csv');
+  };
+  $('#showMore').onclick=()=>{pageSize+=40;showOrders()};
+  $('#filter').onchange=$('#findOrder').oninput=()=>{pageSize=40;showOrders()};
+  $('#ordersTemplate').onclick=()=>download('orders.csv',sampleOrders,'text/csv');
+  $('#catalogTemplate').onclick=()=>download('shop.csv',sample,'text/csv');
+  $('#demoOrders').onclick=()=>{clearOrders();accept(sampleOrders)};
+  $('#importOrders').onclick=()=>$('#ordersFile').click();
+  $('#ordersFile').onchange=e=>{
+    const file=e.target.files[0];e.target.value='';
+    if(file)openOrders(file);
+  };
+  $('#batch').ondragover=e=>{e.preventDefault();$('#batch').classList.add('dropping')};
+  $('#batch').ondragleave=()=>$('#batch').classList.remove('dropping');
+  $('#batch').ondrop=e=>{
+    e.preventDefault();$('#batch').classList.remove('dropping');
+    const files=e.dataTransfer.files;
+    if(files.length===1)openOrders(files[0]);
+    else $('#orderError').textContent='Drop one orders CSV at a time.';
+  };
+  async function openOrders(file){
+    const id=++batchId,version=generation;
+    try{
+      if(file.size>1000000)throw Error('Choose an orders CSV up to 1 MB.');
+      const body=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(id===batchId&&version===generation)accept(body);
+    }catch(err){if(id===batchId&&version===generation)$('#orderError').textContent=err.message+' Previous orders retained.'}
+  };
+  $('#saveReport').onclick=()=>{
+    const lines=['order_id,total_paise,decision,reason'];
+    for(const r of results)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
+    download('order-review.csv',lines.join('\r\n')+'\r\n','text/csv');
+  };
+
+  function check(){
+    const budget=Number($('#cap').value), allowed=$('#scope').value, limit=budget*100;
+    const {items,lines,valid,total,extra,short,rule,reason:message}=assess(cart,budget,allowed);
+    let reason=message;
+    const printed=$('#printed');printed.replaceChildren();
+    for(const {sku,qty} of items){
+      const p=catalog.get(sku), amount=qty*p.price_paise;
+      const row=el('div','','between');
+      row.append(el('span',qty+' × '+sku),el('b',price(amount)));printed.append(row);
+    }
+    let fix, label;
+    if(rule==='R1_BUDGET'){
       const p=lines.find(p=>cart.get(p.sku)>Math.ceil((total-limit)/p.price_paise));
       if(short && total-(cart.get(short.sku)-short.stock)*short.price_paise<=limit){
         reason+=' '+short.sku+' also exceeds available stock.';
@@ -130,11 +325,9 @@
         const qty=cart.get(p.sku)-Math.ceil((total-limit)/p.price_paise);
         label='Change '+p.sku+' to '+qty+' →';fix=()=>cart.set(p.sku,qty);
       }
-    }else if(extra){
-      rule='R2_FORBIDDEN';reason=extra.sku+' is outside the allowed category.';
+    }else if(rule==='R2_FORBIDDEN'){
       label='Remove '+extra.sku+' →';fix=()=>cart.delete(extra.sku);
-    }else if(short){
-      rule='STOCK';reason='Only '+short.stock+' units available for '+short.sku+'.';
+    }else if(rule==='STOCK'){
       label=short.stock?'Use available stock →':'Remove sold-out item →';
       fix=()=>short.stock?cart.set(short.sku,short.stock):cart.delete(short.sku);
     }
@@ -145,11 +338,13 @@
     $('.till').classList.toggle('good',rule==='PENDING');
     $('#state').textContent=!rule?'Incomplete':rule==='PENDING'?'Ready for review':'Blocked / '+rule;
     $('#reason').textContent=reason;
+    $('.cartjump').classList.toggle('blocked',rule!=='PENDING');
     $('.cartjump').textContent=price(total)+' · '+$('#state').textContent+' ↓';
-    $('#tagAmount').textContent=valid && total>limit ? (total-limit<10000000?price(total-limit)+' OVER':'OVER LIMIT') : rule==='PENDING'?'IN BUDGET':'CHECK CART';
-    $('#priceTag').classList.toggle('okCart',rule==='PENDING');
     $('#repair').hidden=!fix;$('#repair').textContent=label||'';
     $('#repair').onclick=()=>{fix();render()};
+    $('#updateOrder').hidden=!editing;
+    $('#updateOrder').disabled=rule!=='PENDING';
+    $('#updateOrder').textContent=editing?'Save '+editing.id+' to draft →':'Save to draft';
     $('#exportCase').disabled=!rule;
     fixture=null;
     if(rule){
@@ -161,11 +356,31 @@
     }
   }
   $('#copyItems').onclick=async()=>{
+    readId++;
     const text=JSON.stringify([...cart].map(([sku,qty])=>({sku,qty})),null,2);
     try{await navigator.clipboard.writeText(text);$('#proposalFeedback').textContent='Items copied.'}
     catch{$('#proposed').value=text;$('#proposed').select()}
   };
+  const proposed=$('#proposed'), feedback=$('#proposalFeedback');
+  let readId=0;
+  proposed.oninput=()=>{readId++;feedback.textContent=''};
+  $('#openProposal').onclick=()=>$('#proposalFile').click();
+  $('#proposalFile').onchange=async e=>{
+    const file=e.target.files[0];if(!file)return;e.target.value='';
+    const id=++readId, source=generation;
+    proposed.value='';
+    try{
+      if(file.size>16000)throw Error();
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(id!==readId||source!==generation)return;
+      proposed.value=text;
+      feedback.textContent='File loaded locally. Select Check proposal to update the cart.';
+    }catch{
+      if(id===readId&&source===generation)feedback.textContent='Cart unchanged. Open a UTF-8 JSON file up to 16 KB.';
+    }
+  };
   $('#applyCart').onclick=()=>{
+    readId++;
     try{
       const items=JSON.parse($('#proposed').value);
       if(!Array.isArray(items)||!items.length||items.length>20)throw Error();
@@ -177,7 +392,7 @@
         if(!catalog.has(key)||next.has(key))throw Error();
         next.set(key,item.qty);
       }
-      cart=next;render();
+      cart=next;stopEditing();render();
       $('#proposalFeedback').textContent='Proposal loaded. See the receipt below.';
       if(matchMedia('(max-width:870px)').matches)$('#receipt').scrollIntoView({block:'start'});
     }catch{
@@ -185,7 +400,7 @@
     }
   };
   $('#lookup').oninput=search;
-  $('#cap').oninput=check;$('#scope').onchange=check;
+  $('#cap').oninput=$('#scope').onchange=()=>{check();evaluateOrders()};
   $('#add').onclick=()=>{
     const sku=$('#pick').value;
     if(!catalog.has(sku)||cart.size>=20)return;

@@ -171,6 +171,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
+        if url.path == "/storefront" and self.sandbox:
+            from mcp_server.storefront import StoreUnavailable, lookup
+
+            if self._allowed_origin() is None or _limited(self._ip()):
+                return self._send(429, json.dumps({"error": "Wait a minute before searching again."}))
+            length = self.headers.get("Content-Length", "")
+            if (not length.isascii() or not length.isdigit() or len(length) > 4
+                    or not 1 <= int(length) <= 2048 or self.headers.get_content_type() != "application/json"):
+                return self._send(400, json.dumps({"error": "Expected a small JSON request."}))
+            try:
+                result = lookup(json.loads(self.rfile.read(int(length))))
+            except (json.JSONDecodeError, UnicodeError, RecursionError):
+                return self._send(400, json.dumps({"error": "Invalid JSON."}))
+            except ValueError as exc:
+                return self._send(400, json.dumps({"error": str(exc)}))
+            except (StoreUnavailable, KeyError, TypeError, AttributeError):
+                return self._send(502, json.dumps({"error": "Store unavailable. Try again shortly."}))
+            return self._send(200, json.dumps(result), headers={"Cache-Control": "no-store"})
         if url.path == "/proof" and self.sandbox:
             if self._allowed_origin() is None or _limited(self._ip()):
                 return self._send(429, json.dumps({"error": "try again later"}))
@@ -270,8 +288,19 @@ def landing(host: str, sandbox: bool) -> str:
     script = (web / "sandbox.js").read_text(encoding="utf-8")
     script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
+    style += (web / "studio.css").read_text(encoding="utf-8")
+    page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
+    page = page.replace("{{SHOP}}", (web / "shop.html").read_text(encoding="utf-8"))
+    style += (web / "shop.css").read_text(encoding="utf-8")
+    script += "\n" + (web / "shop.js").read_text(encoding="utf-8")
+    for asset in ("watch", "audio", "books", "parcels", "warehouse"):
+        image = base64.b64encode((web / (asset + ".webp")).read_bytes()).decode("ascii")
+        style = style.replace("{{" + asset + "}}", image)
+    buyer = json.dumps((web / "buyer.py.txt").read_text(encoding="utf-8")).replace("<", r"\u003c")
+    studio = (web / "studio.js").read_text(encoding="utf-8").replace("{{BUYER_SOURCE}}", buyer)
+    script = script.replace("{{STUDIO_JS}}", studio)
     page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
-    page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))
+
     return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
                 .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
 

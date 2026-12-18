@@ -19,5 +19,5 @@ class handler(Handler):
         if not super().parse_request():
             return False
         route = parse_qs(urlsplit(self.path).query).get("route", [""])[0]
-        self.path = "/" + route if route in ("mcp", "proof", "health", "stats", "index.html") else "/missing"
+        self.path = "/" + route if route in ("mcp", "storefront", "proof", "health", "stats", "index.html") else "/missing"
         return True

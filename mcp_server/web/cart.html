@@ -1,26 +1,48 @@
 <section id="cart" class="wrap">
-<div class="cart-title"><div><div class="label">01 / Private cart lab</div>
-<h2>CHECK A CART.</h2></div>
-<p>Use a sample or open an INR catalog. See what needs fixing before your agent asks for approval.</p></div>
+<div class="cart-title"><div><div class="label">Private cart lab</div>
+<h2 id="cartTitle">Check your inventory</h2></div>
+<p id="inventoryNote">Use a sample or open an INR catalog. See what needs fixing before your agent asks for approval.</p></div>
 <div class="workbench">
 <div class="builder">
 <div class="between source"><strong id="source">Sample store</strong>
-<div class="row"><button id="resetCart" class="under">Reset</button><button id="importCsv" class="pill">↑ Open CSV</button></div></div>
+<div class="row"><button id="resetCart" class="under">Reset</button><button id="importCsv" class="pill">↑ Open catalog CSV</button></div></div>
 <input type="file" id="file" accept=".csv,text/csv" hidden>
 <p id="csvError" role="alert"></p>
-<div class="fields"><label>Budget in ₹<input id="cap" inputmode="numeric" type="number" min="1" max="1000000000" step="1" value="1000"></label>
+<div class="fields"><label>Per-order limit in ₹<input id="cap" inputmode="numeric" type="number" min="1" max="1000000000" step="1" value="1000"></label>
 <label>Allowed category<select id="scope"></select></label></div>
+<div id="batch" hidden>
+<div class="batchActions"><button id="importOrders" class="primary">Open orders CSV ↑</button>
+<input id="ordersFile" type="file" accept=".csv,text/csv" hidden>
+<button id="demoOrders" class="secondary">Try sample orders</button>
+<button id="ordersTemplate" class="under">Orders template ↓</button><button id="catalogTemplate" class="under">Catalog template ↓</button></div>
+<p class="hint">Drop a CSV here or open one above. Orders need <code>order_id,sku,qty</code>. Repeat an ID for multiple items. Each order sees the same stock snapshot. No reservations or purchases.</p>
+<p id="orderError" role="alert"></p>
+<div id="batchResults" hidden>
+<div class="bar"><strong id="batchCount" role="status"></strong><div class="reportActions"><button id="undoEdit" hidden>Undo edit</button>
+<button id="saveReport">Report CSV ↓</button><button id="saveDraft" class="secondary">Draft orders ↓</button></div></div>
+<div id="breakdown" role="group" aria-label="Filter by reason"></div>
+<p id="stockWarning" hidden role="status"></p>
+<p id="draftInfo"></p>
+<div class="filters"><label>Show <select id="filter"><option value="">All orders</option><option value="blocked">Blocked only</option><option value="PENDING">Ready for review</option><option value="INVALID">Invalid only</option><option value="R1_BUDGET">Budget</option><option value="STOCK">Stock</option><option value="R2_FORBIDDEN">Category</option></select></label>
+<label>Find order <input type="search" placeholder="Order ID or SKU" id="findOrder"></label></div>
+<div id="reviewRows"></div>
+<button id="showMore" hidden>Show more ↓</button>
+</div>
+</div>
+<div class="solo">
+<p id="originNote" hidden></p><a href="#batch" class="backBatch">Order review ↗</a>
 <details class="format" id="agentEntry"><summary>Paste an agent’s proposed cart</summary>
-<p>Paste an array of SKUs and quantities. Prices always come from the open catalog.</p>
+<p>Paste an array of SKUs and quantities or open a local JSON file (16 KB max). Prices always come from the open catalog.</p>
+<input type="file" id="proposalFile" accept=".json,application/json" hidden>
 <textarea id="proposed" aria-label="Agent cart JSON" rows="4" spellcheck="false" maxlength="16000" placeholder='[{"sku":"PAD-21","qty":2}]'></textarea>
-<div class="row"><button class="pill" id="applyCart">Check proposal</button><button id="copyItems" class="under">Copy current items</button></div>
+<div class="row"><button class="pill" id="applyCart">Check proposal</button><button id="openProposal" class="under">Open JSON</button><button id="copyItems" class="under">Copy current items</button></div>
 <p role="status" id="proposalFeedback"></p></details>
 <div class="between item-head"><strong>Proposed items</strong><span class="fine">Unit price · stock</span></div>
 <a class="cartjump" href="#receipt"></a><div id="basket"></div>
 <div class="add-line"><input id="lookup" type="search" autocomplete="off" spellcheck="false" placeholder="Find by SKU or name" aria-label="Filter catalog"><select id="pick" aria-label="Select product"></select><button class="pill" id="add">+ Add</button></div>
 <details class="format"><summary>CSV format &amp; privacy</summary>
 <p>UTF-8, up to 1 MB or 5,000 products. Use unique SKUs, whole stock counts and prices in paise. ₹275 = 27500 paise. For rupee prices like 275.50, change the price_paise header to price_inr. Your file stays in this tab. Opening a new file replaces the cart.</p><button id="template" class="under">Download sample CSV ↓</button></details>
-</div>
+</div></div>
 <aside class="till" id="receipt">
 <div class="tape"><span>SELLABLE</span><span>INR / PREVIEW</span></div>
 <div class="lineprint" id="printed"></div>
@@ -29,13 +51,15 @@
 <div class="between balance"><span id="balanceText"></span><span id="limit"></span></div>
 <div class="stamp" id="state" role="status"></div>
 <p id="reason"></p><button id="repair" class="under"></button>
+<button id="updateOrder" hidden>Save to draft</button>
 <button id="exportCase" class="btn">Download test case <span>↓</span></button>
 <p class="disclaimer">Local estimate only. The JSON contains SKUs, categories, prices and stock, including one allowed item if needed. Keep real data private.</p>
-<div class="barcode"></div>
+
 </aside>
 </div>
 <details class="replay" id="replay"><summary>Run this test in Python or GitHub Actions <span>↗</span></summary>
-<div><p>Save the download as <code>cart.json</code> in a SELLABLE checkout. Run the signed merchant check offline with Python 3.11+. A different rule or total fails the test.</p>
-<div class="code"><button class="cp" data-copy="#replayCmd">Copy</button><pre id="replayCmd">python -m mcp_server.replay cart.json</pre></div>
+<div><p>Save the download as <code>cart.json</code>. In that folder, run this with <a href="https://docs.astral.sh/uv/">uv</a>. The first run downloads the package. The check runs locally.</p>
+<div class="code"><button class="cp" data-copy="#replayCmd">Copy</button><pre id="replayCmd">uvx --from sellable-mcp==2.3.0 sellable-replay cart.json</pre></div>
+<p>To test new agent output against this baseline, add <code>--proposal agent-cart.json</code>. A change in items, total or decision fails the test.</p>
 <a class="under" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/cart-lab.md">Add the GitHub Action ↗</a></div></details>
 </section>
