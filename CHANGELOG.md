@@ -8,6 +8,8 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-19
+
 ### Added
 - Command summaries and argument descriptions in `sellable-mcp --help` and every subcommand help page (#155).
 - `langchain-sellable`, a LangChain toolkit package in `integrations/langchain-sellable`. It reuses the existing merchant client and framework adapter, and its tests check that no tool takes an amount, price or payee and that an order needs a human approval.
@@ -138,7 +140,8 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/HarshDubey23/SELLABLE/compare/v1.0.0...v2.1.0

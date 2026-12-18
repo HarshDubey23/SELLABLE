@@ -19,7 +19,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sellable-mcp"
-version = "2.3.0"
+version = "2.4.0"
 description = "Test AI shopping agents with signed budgets, human review and simulated checkout over MCP"
 readme = "mcp_server/README.md"
 requires-python = ">=3.11"
