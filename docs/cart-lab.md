@@ -4,6 +4,23 @@ A model update changes an assistant's order from three notebooks to four. The ex
 
 [Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Video walkthrough](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Sample inventory](../examples/shop.csv) · [Example agent output](../examples/agent-cart.json) · [Example test](../examples/cart.json)
 
+## Review a batch
+
+In **Order review**, click **Try sample orders** to load four cases. Select **Budget**, inspect A101 and reduce the notebooks to three. Save the change to the draft. The total falls from ₹1,190 to ₹915 and the order still needs human review. Undo restores the previous draft.
+
+For your own data, open a catalog, set a limit and category, then import UTF-8 CSV (up to 1 MB and 5,000 lines of orders).
+
+```csv
+order_id,sku,qty
+A101,PAD-21,4
+A101,INK-11,1
+A102,PAD-21,2
+```
+
+Repeat the order ID for different items. Each order accepts up to 20 distinct catalog SKUs with integer quantities from 1 to 50. The catalog supplies prices. Orders share a stock snapshot. Check combined demand warnings before fulfillment.
+
+**Report CSV** exports every decision with totals in paise. **Draft orders** includes blocked orders too. Resolve invalid rows before exporting the draft. Download edits before refreshing or importing new files. Review runs in this tab and never reserves stock or places an order.
+
 ## Run the example without a login
 
 1. The sample cart costs ₹1,190 against a ₹1,000 office budget. Select **Change PAD-21 to 3**. The total drops to ₹915.

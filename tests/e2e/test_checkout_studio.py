@@ -24,6 +24,14 @@ def test_checkout_studio(tmp_path):
                 browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
                 page = browser.new_page()
                 page.goto(f"http://127.0.0.1:{server.server_port}/")
+                for index, marker in enumerate(("R2_FORBIDDEN", "R1_BUDGET", "REFUSED")):
+                    if index:
+                        page.locator("#nextScene").click()
+                    page.locator("#photoTest").click()
+                    pw.expect(page.locator("#events")).to_contain_text(marker)
+                    pw.expect(page.locator("#photoTest")).to_be_enabled()
+                page.locator("#previous").click()
+                pw.expect(page.locator("#figure")).to_have_text("02 / 03")
                 for plan, orders, marker in [
                     ("retry", "1 order", "REFUSED"),
                     ("budget", "0 orders", "R1_BUDGET"),

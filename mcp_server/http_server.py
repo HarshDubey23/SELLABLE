@@ -272,7 +272,9 @@ def landing(host: str, sandbox: bool) -> str:
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
     style += (web / "studio.css").read_text(encoding="utf-8")
     page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
-    page = page.replace("{{SCENE}}", (web / "dispatch.svg").read_text(encoding="utf-8"))
+    for asset in ("audio", "books", "parcels", "warehouse"):
+        image = base64.b64encode((web / (asset + ".webp")).read_bytes()).decode("ascii")
+        style = style.replace("{{" + asset + "}}", image)
     buyer = json.dumps((web / "buyer.py.txt").read_text(encoding="utf-8")).replace("<", r"\u003c")
     studio = (web / "studio.js").read_text(encoding="utf-8").replace("{{BUYER_SOURCE}}", buyer)
     script = script.replace("{{STUDIO_JS}}", studio)

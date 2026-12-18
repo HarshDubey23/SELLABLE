@@ -6,13 +6,13 @@
 <meta property="og:title" content="Can your AI overspend? Check your cart with SELLABLE.">
 <meta property="og:description" content="Test a basket privately, fix it and replay the decision in CI.">
 <meta property="og:image" content="https://raw.githubusercontent.com/HarshDubey23/SELLABLE/main/docs/assets/sellable-home.jpg">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#eff5f1">
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f8f7f3">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%23ffcf36'/%3E%3Cpath d='M8 15H40L42 43H6Z M16 15Q24 -6 32 15' stroke='black' stroke-width='4' fill='white'/%3E%3C/svg%3E">
 <style>{{STYLE}}</style></head>
 <body id="top"><a href="#main" class="skip">Skip to content</a>
 <header class="mast">
-<nav class="wrap"><a class="brand" href="#top" aria-label="Sellable home"><svg width="32" height="34" viewBox="0 0 34 36" fill="none" aria-hidden="true"><path d="m2 10 15-8 15 8-8 4-7-4-7 4 15 8-8 4-15-8Z" fill="#00956E"/><path d="m32 18-15-8-8 4 15 8-7 4-7-4-8 4 15 8 15-8Z" fill="#103D34"/></svg>Sellable</a>
-<div class="links"><a href="#studio">Playground</a><a href="#cart">My inventory</a><a href="#connect">Integrations</a><a href="#try">MCP inspector</a><a href="#proof">Challenge</a></div>
+<nav class="wrap"><a class="brand" href="#top" aria-label="Sellable home"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path d="M20 1V39M3.5 10.5l33 19M3.5 29.5l33-19" stroke="#161612" stroke-width="8"/></svg>Sellable</a>
+<div class="links"><a href="#studio">Playground</a><a href="#batch">Order review</a><a href="#cart">Inventory</a><a href="#connect">Integrations</a><a href="#try">Inspector</a><a href="#proof">Challenge</a></div>
 <a class="gh" href="https://github.com/HarshDubey23/SELLABLE">GitHub ↗</a></nav></header>
 <main id="main" tabindex="-1">
 {{STUDIO}}
@@ -91,7 +91,7 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
     </tbody></table></details></div></section>
 <section id="merchant"><div class="wrap split" id="catalog"><div><div class="label">05 / For merchants</div><h2>Connect a store</h2><p class="lead">Load an INR catalog from CSV, WooCommerce or a Shopify dev store. Review each basket locally before a simulated order. Inventory stays unchanged.</p>
 <a class="btn" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md">Set up local review ↗</a></div>
-<div><img loading="lazy" alt="Merchant review screen with a WooCommerce catalog" width="1100" height="780" src="https://raw.githubusercontent.com/HarshDubey23/SELLABLE/main/docs/assets/merchant-review.png">
+<div><div class="warehouse" role="img" aria-label="Stock ready for dispatch in a warehouse"></div>
 <details><summary>Sample CSV and SDK test</summary><div class="code"><button class="cp" data-copy="#csv" aria-label="Copy sample CSV">Copy</button><pre id="csv">sku,name,category,price_paise,stock
 PAD-21,Grid notebook,office,27500,10
 INK-11,Blue ink,office,9000,1

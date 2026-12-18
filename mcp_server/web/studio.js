@@ -2,19 +2,24 @@
   const sandbox = {{SANDBOX}};
   function route() {
     const target = document.getElementById(location.hash.slice(1));
-    const requested = target?.closest('main > section');
+    const batch=location.hash==='#batch';
+    const requested = batch ? $('#cart') : target?.closest('main > section');
+    $('#cart').classList.toggle('many',batch);
+    $('#batch').hidden=!batch;
+    $('#cartTitle').textContent=batch?'Review orders':'Check your inventory';
+    $('#inventoryNote').textContent=batch?'Open your catalog, set a per-order limit and import an order list. Everything stays in this tab.':'Preview a single basket against your inventory. Fix a failed check or export it as a test.';
     const privateOnly = !sandbox && ['studio','proof','try'].includes(requested?.id);
     const pane = (privateOnly || !requested) ? $(sandbox ? '#studio' : '#cart') : requested;
-    const inventory = ['cart','merchant'].includes(pane.id);
+    const inventory = !batch && ['cart','merchant'].includes(pane.id);
     for (const section of all('main > section')) {
       section.hidden = section !== pane && !(inventory && ['cart','merchant'].includes(section.id));
     }
     for (const link of all('nav a')) {
-      if (link.hash === '#' + pane.id) link.setAttribute('aria-current','page');
+      if (link.hash === (batch?'#batch':'#'+pane.id)) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
     window.scrollTo({top:0,behavior:'instant'});
-    if (!privateOnly && target && target !== pane && target.closest('main')) target.scrollIntoView({behavior:'instant'});
+    if (!batch && !privateOnly && target && target !== pane && target.closest('main')) target.scrollIntoView({behavior:'instant'});
     if (pane.id === 'merchant') pane.scrollIntoView({behavior:'instant'});
   }
   window.addEventListener('hashchange',route);
@@ -25,7 +30,34 @@
   if (!sandbox) return;
   const button = $('#runOrder'), notes = $('#conclusion'), stage = $('#stage');
   const rows = all('#steps li');
-  let quantity=1, charger=false;
+  let quantity=1, charger=false, headphones=false;
+  const scenes = [
+    ['audio','Headphones · ₹1,499','Test a blocked item'],
+    ['books','Six books · ₹2,094','Test a budget limit'],
+    ['parcels','One book · ₹349','Test a duplicate order'],
+  ];
+  let frame=0;
+  function showFrame(delta) {
+    frame=(frame+delta+scenes.length)%scenes.length;
+    const [image,label,title]=scenes[frame];
+    $('.display').dataset.scene=image;
+    $('#figure').textContent='0'+(frame+1)+' / 03';
+    $('#specimen').textContent=label;
+    $('#scenario').textContent=title;
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      $('.runner').animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0)'}],{duration:410,easing:'ease-out'});
+    }
+  }
+  $('#previous').onclick=()=>showFrame(-1);
+  $('#nextScene').onclick=()=>showFrame(1);
+  $('#photoTest').onclick=()=>{
+    headphones=frame===0;
+    quantity=frame===1?6:1;
+    charger=false;
+    reset();
+    location.hash='test';
+    button.click();
+  };
   function step(index,title,note,status='') {
     const row=rows[index];
     row.className=status;
@@ -33,37 +65,40 @@
     row.querySelector('small').textContent=note;
   }
   function reset() {
-    const total=quantity*(charger?999:349);
+    const total=quantity*(headphones?1499:charger?999:349);
     $('#copies').textContent=quantity;
     $('#cost').textContent='₹'+total.toLocaleString('en-IN');
     $('#usage').style.width=Math.min(100,total/20)+'%';
     $('#usage').classList.toggle('over',total>2000);
-    $('#productName').textContent=charger?'65W GaN Fast Charger':'The Gruffalo';
-    $('#productInfo').textContent=charger?'Electronics · ₹999 each':'Picture book · ₹349 each';
+    $('#productName').textContent=headphones?'boAt Rockerz 450':charger?'65W GaN Fast Charger':'The Gruffalo';
+    $('#productInfo').textContent=headphones?'Electronics · ₹1,499 each':charger?'Electronics · ₹999 each':'Picture book · ₹349 each';
+    $('#cover').classList.toggle('audio',headphones);
     $('#cover').classList.toggle('charger',charger);
-    $('#cover span').textContent=charger?'ϟ':'✦';
+
     $('#fewer').disabled=quantity===1;
     $('#more').disabled=quantity===10;
     $('#events').textContent='';
     $('#evidence').hidden=true;
     $('#evidence').open=false;
-    const mode=charger?'scope':total>2000?'budget':'retry';
+    const mode=charger||headphones?'scope':total>2000?'budget':'retry';
     for (const b of all('[data-plan]')) b.setAttribute('aria-pressed',String(b.dataset.plan===mode));
     step(0,'Check the basket','Books and stationery only, up to ₹2,000.');
     step(1,'Place one order','Only if the server approves this exact basket.');
     step(2,'Retry the same approval','Check the order count and audit trail.');
     stage.textContent='Not run';
+    $('#saveResult').hidden=true;
     stage.className=notes.className='';
     notes.textContent='Run the test to see the server’s decisions.';
   }
   for (const b of all('[data-plan]')) b.onclick=()=>{
+    headphones=false;
     charger=b.dataset.plan==='scope';
     quantity=b.dataset.plan==='budget'?6:1;
     reset();
   };
   $('#fewer').onclick=()=>{quantity--;reset()};
   $('#more').onclick=()=>{quantity++;reset()};
-  const sku=()=>charger?'CHG-001':'XKIDS-001';
+  const sku=()=>headphones?'XHDPH-001':charger?'CHG-001':'XKIDS-001';
   $('#getExample').onclick=()=>{
     const link=document.createElement('a');
     link.download='agent.json';
@@ -84,7 +119,7 @@
   };
   button.onclick=async()=>{
     reset();
-    const controls=all('.plan button');
+    const controls=all('.plan button, .display button');
     controls.forEach(b=>b.disabled=true);
     stage.textContent='Running';
     notes.textContent='Opening an isolated MCP session…';
@@ -143,6 +178,15 @@
       stage.className=accepted?'pass':'stop';
       notes.className='pass';
       notes.textContent=accepted?'2 attempts · 1 order · Audit verified':'0 orders · Audit verified';
+      const report=JSON.stringify({simulated:true,sku:sku(),quantity,
+        decision:result.decision,rule:result.rule_id||null,orders:orders.length,
+        retry:accepted?'REFUSED':'SKIPPED',audit_verified:audit.ok},null,2);
+      $('#saveResult').hidden=false;
+      $('#saveResult').onclick=()=>{
+        const a=document.createElement('a');
+        a.href='data:application/json;charset=utf-8,'+encodeURIComponent(report);
+        a.download='checkout-result.json';a.click();
+      };
     } catch (error) {
       stage.textContent='Incomplete';
       notes.className='stop';

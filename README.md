@@ -10,9 +10,11 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
-[![Run a checkout twice with one approval, then block a six-book proposal](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
+[![Find and fix an over-budget order and export the review](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
 
 **Try the retry test.** Select **Run checkout test**. The sandbox places a simulated order, retries the same approval and verifies that only one order exists. A new approval is a separate case. No real payment is made.
+
+**Review a batch.** Open **Order review → Try sample orders**. Filter by budget, inspect A101 and reduce four notebooks to three. Save the edit and download the report. [Use your own files](docs/cart-lab.md#review-a-batch).
 
 **Run it with agent output.** Download **buyer.py** from the playground. In the download folder, use [uv](https://docs.astral.sh/uv/) to run the test. The second command reads your agent’s JSON array instead of the selected basket.
 

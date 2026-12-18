@@ -1,15 +1,24 @@
 <section id="studio" class="wrap">
 <div class="scenery">
 <div class="story">
-<div class="eyebrow"><i></i> Checkout sandbox</div>
-<h1>Let your agent shop.<br>Keep the final say.</h1>
-<p>What happens if your agent retries an order? Test it against a signed spending limit. No card or API key required.</p>
+<div class="eyebrow"><i></i> Open source &nbsp; / &nbsp; Checkout lab</div>
+<h1>Test your<br>shopping<br>agent<span>.</span></h1>
+<p>Catch duplicate orders, overspending and blocked items before your agent spends real money.</p>
+<div class="actions"><a href="#batch" class="primary">Review orders <span>↗</span></a><a href="#test" class="secondary">Try sandbox ↓</a></div>
 </div>
-{{SCENE}}
+<div class="display" aria-label="Sample checkout tests">
+<div class="runner" aria-hidden="true"></div>
+<div class="ticket" aria-live="polite"><span id="figure">01 / 03</span><span id="specimen">Headphones · ₹1,499</span></div>
+<div class="filmstrip">
+<button id="photoTest"><span aria-hidden="true">▶</span> <strong id="scenario">Test a blocked item</strong></button>
+<button id="previous" aria-label="Previous test">←</button><button id="nextScene" aria-label="Next test">→</button>
 </div>
+</div>
+</div>
+<div id="test" class="sectionhead"><div class="eyebrow"><i></i> Live sandbox</div><span>Sample catalog &nbsp; / &nbsp; No real charges</span></div>
 <div class="bench">
 <div class="plan">
-<div class="bar"><h2>Test a purchase</h2><span class="chip">Simulated payment</span></div>
+<div class="bar"><h2>Test a purchase</h2><span class="chip">01 / Input</span></div>
 <div class="choices" aria-label="Test scenario">
 <button data-plan="retry" aria-pressed="true">Duplicate order</button>
 <button data-plan="budget" aria-pressed="false">Over budget</button>
@@ -32,15 +41,15 @@
 <li><strong>Retry the same approval</strong><small>Check the order count and audit trail.</small></li>
 </ol>
 <div id="conclusion" role="status">Run the test to see the server’s decisions.</div>
-<details id="evidence" hidden><summary>Inspect server responses</summary><pre id="events"></pre></details>
+<button hidden id="saveResult">Save result ↓</button><details id="evidence" hidden><summary>Inspect server responses</summary><pre id="events"></pre></details>
 </div>
 </div>
 <div class="starter" id="starter">
-<div class="glyph" aria-hidden="true">&lt;/&gt;</div>
+<div class="glyph" aria-hidden="true">{ }</div>
 <div><h2>Run it in your project</h2><p>Download the selected test. Open the download folder and run with <a href="https://docs.astral.sh/uv/">uv</a>.</p></div>
 <button id="getBuyer">↓ &nbsp; buyer.py</button>
 <button id="runCopy" data-copy="#command" aria-label="Copy uv run buyer.py"><code id="command">uv run buyer.py</code><svg viewBox="0 0 20 20" width="17" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="6" width="11" height="12" rx="2"/><path d="M3 14V3h10"/></svg></button>
 </div>
-<div hidden id="instructions"><strong>Use your agent’s output</strong><p>Save <button id="getExample">this example agent.json ↓</button> next to buyer.py, or supply your own list of SKUs and quantities. <code id="exampleItems">[{"sku":"XKIDS-001","qty":6}]</code> Run <code>uv run buyer.py agent.json</code>. Six books exceed the limit. A refusal or failed check returns a nonzero exit code.</p></div>
+<div hidden id="instructions"><strong>Use your agent’s output</strong><p>Save <button id="getExample">this example agent.json ↓</button> nextScene to buyer.py, or supply your own list of SKUs and quantities. <code id="exampleItems">[{"sku":"XKIDS-001","qty":6}]</code> Run <code>uv run buyer.py agent.json</code>. Six books exceed the limit. A refusal or failed check returns a nonzero exit code.</p></div>
 <p class="footnote">The script uses a fresh local sandbox. First run downloads dependencies. <a href="#connect">Connect an MCP client →</a></p>
 </section>
