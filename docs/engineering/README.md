@@ -5,7 +5,7 @@ Working material that supports the architecture but doesn't belong in it.
 | Document | What it is |
 |---|---|
 | [FAILURE_RECOVERY.md](FAILURE_RECOVERY.md) | Real failures diagnosed during the build, and what each one changed |
-| [PROTOCOL_POSITION.md](PROTOCOL_POSITION.md) | Where SELLABLE sits relative to ACP, AP2, x402 and NPCI UAP |
+| [PROTOCOL_POSITION.md](PROTOCOL_POSITION.md) | What SELLABLE implements today for ACP, AP2, UCP, x402 and NPCI UAP, and what it does not |
 
 Superseded documents — the day-by-day build log, earlier architecture
 drafts, and reports whose numbers predate
