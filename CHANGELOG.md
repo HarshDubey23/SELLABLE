@@ -8,7 +8,7 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
-## [2.4.0] - 2026-12-18
+## [2.4.0] - 2026-12-19
 
 ### Added
 - Command summaries and argument descriptions in `sellable-mcp --help` and every subcommand help page (#155).
