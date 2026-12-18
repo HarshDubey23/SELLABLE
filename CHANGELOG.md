@@ -56,6 +56,9 @@ Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsap
 
 Thanks to @flaviomartil, @HarshitSaini111, @Pybsama, @riya-mishra10.
 
+### Fixed
+- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37).
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
