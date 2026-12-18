@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-sellable"
+version = "0.1.0"
+description = "LangChain toolkit for SELLABLE: let an agent shop inside a budget a human signed, with simulated orders."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Harsh Dubey" }]
+dependencies = ["sellable-mcp>=2.2", "langchain-core>=1.0"]
+keywords = ["langchain", "mcp", "ai-agents", "agentic-commerce", "guardrails"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Developers",
+]
+
+[project.urls]
+Homepage = "https://github.com/HarshDubey23/SELLABLE/tree/main/integrations/langchain-sellable"
+Source = "https://github.com/HarshDubey23/SELLABLE"
+Issues = "https://github.com/HarshDubey23/SELLABLE/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["langchain_sellable"]

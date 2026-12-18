@@ -9,6 +9,7 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- `langchain-sellable`, a LangChain toolkit package in `integrations/langchain-sellable`. It reuses the existing merchant client and framework adapter, and its tests check that no tool takes an amount, price or payee and that an order needs a human approval.
 - [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) for the eight adversarial scenarios, with a test that fails when a scenario is missing from it.
 - An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
 
