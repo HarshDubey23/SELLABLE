@@ -470,11 +470,15 @@ apps/api/
   ├── audit_demo.py           block preimage + in-memory tamper cascade
   ├── receipt.py              the settled facts of one purchase
   ├── recovery/               executor-side payment recovery (NOT under agent/)
+  ├── protocols/              ACP-style and AP2-inspired adapters; translate, never decide
   ├── web/                    the three pages and the design system
+  ├── store/db.py             SQLite persistence: audit chain, orders, verdicts
+  ├── negotiation/, growth/,  demos built around the gateway: negotiation, bundles,
+  │   upsell/, chaos/         fault drills. Anything they propose still goes through R1–R12
   └── issuer.py               in-process signer for the browser demo (disclosed)
 mcp_server/                   the MCP server, standard library only (published as sellable-mcp)
 examples/                     chat-completions loop, and an optional LangChain agent
-tests/                        677 tests
+tests/                        the suite; current count in docs/generated/truth.json
 scripts/generate_truth.py     regenerates every number in this README
 docs/architecture/            the diagrams, derived from the code
 docs/archive/                 build log and superseded documents

@@ -12,6 +12,7 @@ on PyPI as `sellable-mcp`.
 - The README opens with what SELLABLE is for: testing shopping agents before they touch money. The individual walkthroughs moved to a "More ways to try it" section.
 - `docs/engineering/PROTOCOL_POSITION.md` now states what SELLABLE implements for ACP, AP2, UCP, x402 and NPCI UAP and what it does not, and calls the adapters ACP-style and AP2-inspired rather than implying conformance. AP2 is now maintained at the FIDO Alliance.
 - The hackathon submission files moved from `docs/submission/` to `docs/archive/submission/`, with the other superseded material.
+- The HANDBOOK repository map lists the protocol adapters and persistence layer, marks the negotiation, growth, upsell and chaos modules as demos whose proposals still go through the gateway, and no longer quotes a stale test count.
 
 ## [2.4.0] - 2026-12-19
 
