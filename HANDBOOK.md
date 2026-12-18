@@ -15,7 +15,7 @@ Open [the local playground](http://127.0.0.1:8765/) while the terminal is runnin
 Each connection gets a demo mission. Payments are simulated and no API key is needed.
 Press Ctrl+C to stop. Or [try the public sandbox](https://sellable-mcp.vercel.app/#try) without installing anything. Serverless sessions may reset, so use local mode for longer experiments.
 
-**Prefer pip?** In an active Python 3.10+ virtual environment, install the package and try a lookup.
+**Prefer pip?** In an active Python 3.11+ virtual environment, install the package and try a lookup.
 
 ```sh
 python -m pip install --upgrade sellable-mcp

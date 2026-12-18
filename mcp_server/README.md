@@ -58,7 +58,7 @@ Local mode runs the server process on your machine and does not depend on the ho
 
 ### Prerequisites
 
-- Python 3.10 or newer
+- Python 3.11 or newer
 - [uv](https://docs.astral.sh/uv/) for the one-line installation, or a local SELLABLE checkout
 
 ### Option A: run the [PyPI package](https://pypi.org/project/sellable-mcp/) with uvx

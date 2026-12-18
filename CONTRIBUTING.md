@@ -30,7 +30,7 @@ Look for `"passed": true` and one simulated order. [First-run feedback](https://
 
 ## Set up
 
-Python 3.10 or newer. Node 22 only if you touch `sdk/typescript`.
+Python 3.11 or newer. Node 22 only if you touch `sdk/typescript`.
 
 ```bash
 git clone https://github.com/<your-fork>/SELLABLE.git
