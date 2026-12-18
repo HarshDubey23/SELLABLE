@@ -75,6 +75,25 @@ The CLI creates a temporary signed mission, evaluates the proposal through the m
 
 Exit 0 means the rule, total and SKU quantities match the saved expectation. Exit 1 means a mismatch or audit failure. Exit 2 means invalid inputs, including unknown SKUs. The optional proposal is a JSON array of SKU and quantity objects, in any order. Use trusted baseline files and keep model output separate. Never let the model supply the baseline.
 
+## Catch a substitution at the same price
+
+The buyer asked for black ink. The agent chose blue. Both cost ₹1,000 and
+meet the same office policy. Run these commands from the repository root.
+
+```sh
+python -m mcp_server.replay examples/cart-substitution.json
+python -m mcp_server.replay examples/cart-substitution.json --proposal examples/agent-substitution.json
+```
+
+The first command exits 0. The second intentionally exits 1. Both report
+`PENDING` and `total_paise` of 100000, but the second reports `same_items`
+and `matched` as false. The cart qualifies for review even though it differs
+from the buyer's request. No order is placed.
+
+To test your own agent, replace the proposal file with its SKU and quantity
+array. Keep the baseline fixed. Use this exact comparison when the buyer
+requires a particular product.
+
 ## Run on pull requests
 
 Save the following as `.github/workflows/shopping.yml` in your project. Replace the output path with the file your agent evaluation generates. Without an agent, omit the proposal line to test policy behavior alone. The action runs on a Linux runner with Python installed.
