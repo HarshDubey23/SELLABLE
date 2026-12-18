@@ -68,8 +68,11 @@ reporting with the line it prints.
 1. `make ci` (or `python scripts/ci.py`) passes. It runs what CI runs, in the same order.
 2. New behaviour has a test. For anything near money, test the refusal path
    as well as the happy path.
-3. If you changed tests, rules or the catalog, run `make truth` so the README's
-   numbers still match `docs/generated/truth.json`. Never edit that file by hand.
+3. Don't commit `docs/generated/truth.json`, the README counts or
+   `CHANGELOG.md`. The maintainer regenerates the first two on `main` before
+   each release and adds your CHANGELOG line, with your handle, when merging.
+   Put that line in the pull request description instead. This keeps pull
+   requests from conflicting with each other.
 4. Read the invariants in [AGENTS.md](AGENTS.md). A change that breaks one of
    them will not be merged, however useful it is otherwise.
 
@@ -86,6 +89,14 @@ Every PR gets an automated review comment plus a human review.
   title of the squashed commit, so keep it imperative and specific.
 - Contributors are credited in the CHANGELOG entry for the release that ships
   their change.
+
+## Using AI tools
+
+You may use AI coding tools. Say so in the pull request: which tool, which
+parts it wrote, and how you checked them. You are responsible for every line
+you submit, so read and run it before you open the pull request. Pull requests
+that look generated and unchecked (wrong file paths, invented APIs, tests that
+don't run) will be closed.
 
 See [MAINTAINERS.md](MAINTAINERS.md) for who reviews and how decisions are made.
 

@@ -13,15 +13,15 @@ on PyPI as `sellable-mcp`.
 - `langchain-sellable`, a LangChain toolkit package in `integrations/langchain-sellable`. It reuses the existing merchant client and framework adapter, and its tests check that no tool takes an amount, price or payee and that an order needs a human approval.
 - [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) for the eight adversarial scenarios, with a test that fails when a scenario is missing from it.
 - An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
-
-### Added
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
 
 ### Fixed
 - `sellable-merchant` setup mistakes (bad or missing CSV, missing WooCommerce credentials, port in use, unknown category) exit with a one-line error naming the problem instead of a traceback (#160).
 - `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
- - Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
+- Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
+
+Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @Kadafimuamar, @mahdi-taghi, @sapeyasapeya-create, @XNikhil44, @Yarfer800.
 
 ## [2.3.0] - 2026-12-17
 
@@ -46,6 +46,8 @@ on PyPI as `sellable-mcp`.
 - Pin every workflow action to a commit SHA, give CI a read-only token, add Dependabot, CodeQL and OpenSSF Scorecard workflows, and attest build provenance for release files.
 - Attach the signed build provenance (`sellable_mcp-<version>.intoto.jsonl`) to each GitHub release, so a download can be verified without the GitHub API, and install the release workflow's build tools from a hash-pinned requirements file.
 
+Thanks to @flaviomartil, @HarshitSaini111, @Pybsama, @riya-mishra10.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added
@@ -59,6 +61,8 @@ on PyPI as `sellable-mcp`.
 - Reject malformed baskets and duplicate SKUs, recheck stock before execution, and generate a portable PyPI-based client configuration.
 - Catalog search handles simple plurals and case-insensitive categories (#70).
 - Clarified local MCP client verification and documented the PyPI quickstart (#68).
+
+Thanks to @flaviomartil, @veeda241.
 
 ## [2.1.0] - 2026-12-13
 
@@ -92,6 +96,8 @@ The first version on PyPI.
 - `sellable-mcp mission new` refuses unknown categories, a budget that is not a
   positive number and non-positive `--hours`, instead of signing a mission that
   can never buy anything (#28).
+
+Thanks to @Chandan-yad, @frozenxnx, @HarshitSaini111, @mikeyerke, @NAMAN-VERMA-02, @Tanya-kiet, @ZYZ666-RGB.
 
 ## [2.0.0] - 2026-11-03
 
