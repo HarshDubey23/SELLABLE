@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
   pull_request:
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
 
 permissions:
   contents: read

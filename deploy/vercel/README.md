@@ -2,7 +2,7 @@
 
 The function serves a pre-rendered copy of the repository's landing page and runs an allowlisted subset of the checked-out gateway and MCP code. Use a dedicated Vercel project with the Other framework preset. No API keys or payment credentials are needed.
 
-From the repository root, replace `your-project.vercel.app` with the production hostname used for client snippets, then run the following with Python 3.10+ and the Vercel CLI.
+From the repository root, replace `your-project.vercel.app` with the production hostname used for client snippets, then run the following with Python 3.11+ and the Vercel CLI.
 
 ```sh
 python deploy/vercel/build.py your-project.vercel.app dist/sandbox
