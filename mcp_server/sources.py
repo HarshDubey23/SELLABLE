@@ -150,6 +150,8 @@ def load(source, location):
     if source == "shopify":
         result = shopify(location, os.environ.get("SHOPIFY_ACCESS_TOKEN"))
     elif source == "woo":
+        if not os.environ.get("WC_KEY") or not os.environ.get("WC_SECRET"):
+            raise ValueError("WC_KEY and WC_SECRET must be set for woo")
         result = woo(location, os.environ["WC_KEY"], os.environ["WC_SECRET"])
     elif source == "csv":
         result = local(location)

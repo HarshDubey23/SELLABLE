@@ -17,6 +17,7 @@ on PyPI as `sellable-mcp`.
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
 
 ### Fixed
+- `sellable-merchant` setup mistakes (bad or missing CSV, missing WooCommerce credentials, port in use, unknown category) exit with a one-line error naming the problem instead of a traceback (#160).
 - `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
  - Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
