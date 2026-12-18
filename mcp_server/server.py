@@ -36,7 +36,7 @@ from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-SERVER_INFO = {"name": "sellable", "version": "2.3.0"}
+SERVER_INFO = {"name": "sellable", "version": "2.4.0"}
 APPROVAL_TTL_S = 600
 MERCHANT = "SELLABLE-DEMO"
 
