@@ -19,9 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import shutil
 import sys
 import time
+from pathlib import Path
 
 from mcp_server import store
 
@@ -94,15 +96,24 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
 
 
 def _client_config(client: str | None) -> dict:
-    if shutil.which("uvx"):
-        cmd, args = "uvx", ["sellable-mcp"]
+    # A desktop client won't inherit the shell's activated virtual environment, so
+    # prefer the absolute path of the installed entry point when there is one.
+    entry = Path(sys.argv[0])
+    if os.name == "nt" and entry.name.lower() == "sellable-mcp":
+        entry = entry.with_suffix(".exe")
+    if entry.name.lower() in {"sellable-mcp", "sellable-mcp.exe"} and entry.is_file():
+        server: dict = {"command": str(entry.absolute()), "args": []}
+    elif shutil.which("uvx"):
+        server = {"command": "uvx", "args": ["sellable-mcp"]}
     else:
         # Installed with pip and no uv: a config that names uvx would fail to start in the
         # client, so point it at this interpreter, which already has the package.
-        cmd, args = sys.executable, ["-m", "mcp_server.server"]
+        server = {"command": sys.executable, "args": ["-m", "mcp_server.server"]}
+    if home := os.environ.get("SELLABLE_HOME"):
+        server["env"] = {"SELLABLE_HOME": str(Path(home).absolute())}
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
-        return {"servers": {"sellable": {"type": "stdio", "command": cmd, "args": args}}}
-    return {"mcpServers": {"sellable": {"command": cmd, "args": args}}}
+        return {"servers": {"sellable": {"type": "stdio", **server}}}
+    return {"mcpServers": {"sellable": server}}
 
 
 def main(argv: list[str]) -> int:

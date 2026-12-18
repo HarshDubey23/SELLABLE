@@ -8,6 +8,9 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Fixed
+- `sellable-mcp config` points desktop clients at the installed `sellable-mcp` entry point when there is one, so a client that does not inherit the shell's virtual environment still starts the same installation, and carries over a custom `SELLABLE_HOME` (#40).
+
 ## [2.4.0] - 2026-12-19
 
 ### Added
