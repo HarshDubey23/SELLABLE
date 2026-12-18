@@ -270,8 +270,14 @@ def landing(host: str, sandbox: bool) -> str:
     script = (web / "sandbox.js").read_text(encoding="utf-8")
     script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
+    style += (web / "studio.css").read_text(encoding="utf-8")
+    page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
+    page = page.replace("{{SCENE}}", (web / "dispatch.svg").read_text(encoding="utf-8"))
+    buyer = json.dumps((web / "buyer.py.txt").read_text(encoding="utf-8")).replace("<", r"\u003c")
+    studio = (web / "studio.js").read_text(encoding="utf-8").replace("{{BUYER_SOURCE}}", buyer)
+    script = script.replace("{{STUDIO_JS}}", studio)
     page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
-    page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))
+
     return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
                 .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
 

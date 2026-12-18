@@ -3,9 +3,10 @@
   const all = s => [...document.querySelectorAll(s)];
   for (const b of all('[data-copy]')) b.onclick = async () => {
     const el = $(b.dataset.copy);
+    const original=[...b.childNodes];
     try { await navigator.clipboard.writeText(el.textContent); b.textContent = 'Copied'; }
     catch { window.getSelection().selectAllChildren(el); b.textContent = 'Select & copy'; }
-    setTimeout(() => b.textContent = 'Copy', 1600);
+    setTimeout(() => b.replaceChildren(...original), 1600);
   };
   const tabs = all('[data-tab]');
   tabs.forEach((b,i) => {
@@ -24,6 +25,7 @@
   tabs[0].click();
   if (location.hash === '#try') $('#try').scrollIntoView({behavior:'instant'});
   {{CART_JS}}
+  {{STUDIO_JS}}
   {{GAME}}
   const money = paise => '₹' + (paise / 100).toLocaleString('en-IN',{minimumFractionDigits:2});
   function draw() {

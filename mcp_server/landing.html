@@ -1,30 +1,24 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SELLABLE — Can your AI overspend?</title>
+<title>Sellable · Shopping agent playground</title>
 <meta name="description" content="Check a shopping cart against a private CSV catalog. Export a regression test for Python or GitHub Actions. No payment or account required.">
 <meta property="og:title" content="Can your AI overspend? Check your cart with SELLABLE.">
 <meta property="og:description" content="Test a basket privately, fix it and replay the decision in CI.">
 <meta property="og:image" content="https://raw.githubusercontent.com/HarshDubey23/SELLABLE/main/docs/assets/sellable-home.jpg">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#ffcf36">
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#eff5f1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%23ffcf36'/%3E%3Cpath d='M8 15H40L42 43H6Z M16 15Q24 -6 32 15' stroke='black' stroke-width='4' fill='white'/%3E%3C/svg%3E">
 <style>{{STYLE}}</style></head>
-<body id="top"><a href="#cart" class="skip">Skip to cart lab</a>
-<header class="top">
-<nav class="wrap"><a class="brand" href="#top"><svg viewBox="0 0 40 40" width="39" fill="none" stroke="currentColor" stroke-width="3.2"><path d="M5 13H34L37 36H3Z" fill="currentColor"/><path d="M12 14C12 0 27 0 27 14"/><path stroke="var(--sun)" d="M15 19v5m9-5v5m-11 3q6 8 14 0"/></svg>SELLABLE</a>
-<div class="links"><a href="#cart">Cart lab</a><a href="#proof">Challenge</a><a href="#try">Sandbox</a><a href="#connect">Connect</a></div>
-<a class="gh" href="https://github.com/HarshDubey23/SELLABLE"><span aria-hidden="true">★</span> GitHub ↗</a></nav>
-<div class="hero wrap" id="home">
-<div class="intro"><h1><span>CAN YOUR AI</span><span>OVERSPEND?</span></h1>
-<p>Test an AI shopping cart against your own inventory. Catch overspending, blocked categories and stock shortages before checkout.</p>
-<div class="row"><a class="btn" href="#cart">Test my cart <span>↓</span></a><a href="#proof" class="under play">Play the challenge ↘</a></div></div>
-<div class="art">{{RUNNER}}<a id="priceTag" href="#cart"><small>Cart lab ↘</small><b id="tagAmount">₹190 OVER</b></a></div><button id="pause" aria-label="Pause animation">Ⅱ</button></div>
-</header>
-<div class="strip" aria-hidden="true"><div><span>Signed budgets <i>✳</i> One-time approvals <i>✳</i> Simulated checkout <i>✳</i> Open source <i>✳</i> </span><span>Signed budgets <i>✳</i> One-time approvals <i>✳</i> Simulated checkout <i>✳</i> Open source <i>✳</i> </span></div><div><span>Signed budgets <i>✳</i> One-time approvals <i>✳</i> Simulated checkout <i>✳</i> Open source <i>✳</i> </span><span>Signed budgets <i>✳</i> One-time approvals <i>✳</i> Simulated checkout <i>✳</i> Open source <i>✳</i> </span></div></div>
-<main>
+<body id="top"><a href="#main" class="skip">Skip to content</a>
+<header class="mast">
+<nav class="wrap"><a class="brand" href="#top" aria-label="Sellable home"><svg width="32" height="34" viewBox="0 0 34 36" fill="none" aria-hidden="true"><path d="m2 10 15-8 15 8-8 4-7-4-7 4 15 8-8 4-15-8Z" fill="#00956E"/><path d="m32 18-15-8-8 4 15 8-7 4-7-4-8 4 15 8 15-8Z" fill="#103D34"/></svg>Sellable</a>
+<div class="links"><a href="#studio">Playground</a><a href="#cart">My inventory</a><a href="#connect">Integrations</a><a href="#try">MCP inspector</a><a href="#proof">Challenge</a></div>
+<a class="gh" href="https://github.com/HarshDubey23/SELLABLE">GitHub ↗</a></nav></header>
+<main id="main" tabindex="-1">
+{{STUDIO}}
 {{CART}}
 <section class="wrap split" id="proof">
-<div><div class="label">02 / The overspend challenge</div><h2>MAKE<br>THE CALL.</h2>
+<div><div class="label">02 / The overspend challenge</div><h2>Predict the decision</h2>
 <p class="lead">You signed a ₹2,000 limit for books only. Predict three decisions, then compare your score with a friend.</p>
 <p class="fine">Each run uses an isolated catalog. All payments are simulated.</p>
 <a class="under" href="https://github.com/HarshDubey23/SELLABLE/blob/main/CHALLENGE.md">Read the challenge rules ↗</a></div>
@@ -41,7 +35,7 @@
 <a class="under" href="https://github.com/HarshDubey23/SELLABLE/issues/new?template=attack_idea.yml">Submit a harder case ↗</a></div>
 </div></section>
 <section id="try"><div class="wrap">
-<div class="label">03 / Interactive sandbox</div><div class="heading"><h2>YOUR CART.<br>YOUR CALL.</h2>
+<div class="label">03 / Interactive sandbox</div><div class="heading"><h2>Inspect a checkout</h2>
 <p class="lead">Try another product, change the quantity or add a misleading instruction. Watch the MCP server check each rule.</p></div>
 <div id="demo">
 <div class="lab">
@@ -59,7 +53,7 @@
 <p class="metrics">Server instance <span id="stats">Loading counts…</span></p>
 <p class="note">Sessions can reset on a server restart or instance change. <a href="#catalog">Run locally for longer tests.</a></p></div>
 </div></section>
-<section id="connect" class="wrap split"><div><div class="label">04 / Developer setup</div><h2>PLUG<br>IT IN.</h2><p class="lead">Connect an MCP client to the sandbox or run SELLABLE on your machine.</p><a class="under" href="https://pypi.org/project/sellable-mcp/">View Python package ↗</a></div>
+<section id="connect" class="wrap split"><div><div class="label">Developer setup</div><h2>Connect your agent</h2><p class="lead">Connect an MCP client to the sandbox or run SELLABLE on your machine.</p><a class="under" href="https://pypi.org/project/sellable-mcp/">View Python package ↗</a></div>
 <div class="setup"><div class="tabs" role="tablist">
       <button role="tab" id="tab-cursor" aria-selected="true" aria-controls="pane-cursor" data-tab="cursor">Cursor</button>
       <button role="tab" id="tab-claude" aria-selected="false" aria-controls="pane-claude" data-tab="claude">Claude</button>
@@ -95,7 +89,7 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
       <tr><td>get_policy</td><td>the rules, in plain words</td></tr>
       <tr><td>verify_audit_log</td><td>recompute the hash chain over every proposal, verdict and order</td></tr>
     </tbody></table></details></div></section>
-<section id="merchant"><div class="wrap split" id="catalog"><div><div class="label">05 / For merchants</div><h2>CHECK YOUR<br>OWN STOCK.</h2><p class="lead">Load an INR catalog from CSV, WooCommerce or a Shopify dev store. Review each basket locally before a simulated order. Inventory stays unchanged.</p>
+<section id="merchant"><div class="wrap split" id="catalog"><div><div class="label">05 / For merchants</div><h2>Connect a store</h2><p class="lead">Load an INR catalog from CSV, WooCommerce or a Shopify dev store. Review each basket locally before a simulated order. Inventory stays unchanged.</p>
 <a class="btn" href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/merchant.md">Set up local review ↗</a></div>
 <div><img loading="lazy" alt="Merchant review screen with a WooCommerce catalog" width="1100" height="780" src="https://raw.githubusercontent.com/HarshDubey23/SELLABLE/main/docs/assets/merchant-review.png">
 <details><summary>Sample CSV and SDK test</summary><div class="code"><button class="cp" data-copy="#csv" aria-label="Copy sample CSV">Copy</button><pre id="csv">sku,name,category,price_paise,stock
@@ -106,9 +100,9 @@ USB-32,USB drive,electronics,45000,3</pre></div>
 <div class="code"><button class="cp" data-copy="#sdk" aria-label="Copy SDK test command">Copy</button><pre id="sdk">uv run --isolated --no-project --with "mcp&gt;=1.23,&lt;2" --with sellable-mcp==2.4.0 python examples/check_shop.py</pre></div>
 <p class="sub"><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/examples/SHOP.md">Sign a budget and connect your CSV ↗</a></p>
 </details></div></div></section>
-<section class="wrap join"><div class="label">06 / Open source</div><h2>THINK YOU CAN<br>BEAT THE LIMIT?</h2>
+<section class="wrap join" id="community"><div class="label">06 / Open source</div><h2>Test a new scenario</h2>
 <p class="lead">In the published benchmark, 32 of 240 attempts got through a plain payment tool. SELLABLE let zero through. Bring the next test.</p>
 <div class="row"><a class="btn" href="https://github.com/HarshDubey23/SELLABLE/issues/new?template=attack_idea.yml">Submit a test case ↗</a><a class="under" href="https://github.com/HarshDubey23/SELLABLE/blob/main/eval/llm_injection/RESULTS.md">Read the results ↗</a><a class="under" href="https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+label%3A%22good+first+issue%22">First contributions ↗</a></div></section>
 </main>
-<footer><div class="wrap between"><a class="brand" href="#top">SELLABLE ↑</a><div class="row"><a href="https://github.com/HarshDubey23/SELLABLE">GitHub</a><a href="https://github.com/HarshDubey23/SELLABLE/discussions/71">Store pilots</a><a href="/health">Health</a><a href="/stats">Stats</a><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/LICENSE">MIT</a></div></div></footer>
+<footer><div class="wrap between"><a class="brand" href="#top">Sellable ↑</a><a href="#community">Contribute</a><div class="row"><a href="https://github.com/HarshDubey23/SELLABLE">GitHub</a><a href="https://github.com/HarshDubey23/SELLABLE/discussions/71">Store pilots</a><a href="/health">Health</a><a href="/stats">Stats</a><a href="https://github.com/HarshDubey23/SELLABLE/blob/main/LICENSE">MIT</a></div></div></footer>
 <script>{{SCRIPT}}</script></body></html>

@@ -147,9 +147,8 @@
     $('.till').classList.toggle('good',rule==='PENDING');
     $('#state').textContent=!rule?'Incomplete':rule==='PENDING'?'Ready for review':'Blocked / '+rule;
     $('#reason').textContent=reason;
+    $('.cartjump').classList.toggle('blocked',rule!=='PENDING');
     $('.cartjump').textContent=price(total)+' · '+$('#state').textContent+' ↓';
-    $('#tagAmount').textContent=valid && total>limit ? (total-limit<10000000?price(total-limit)+' OVER':'OVER LIMIT') : rule==='PENDING'?'IN BUDGET':'CHECK CART';
-    $('#priceTag').classList.toggle('okCart',rule==='PENDING');
     $('#repair').hidden=!fix;$('#repair').textContent=label||'';
     $('#repair').onclick=()=>{fix();render()};
     $('#exportCase').disabled=!rule;

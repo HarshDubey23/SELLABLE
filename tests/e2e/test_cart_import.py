@@ -15,6 +15,7 @@ def test_local_agent_file_requires_explicit_check():
         page = browser.new_page()
         page.route("**/*", lambda route: route.abort())
         page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
         page.locator("#repair").click()
         page.locator("#agentEntry summary").click()
         with page.expect_file_chooser() as chooser:

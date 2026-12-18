@@ -46,7 +46,7 @@ Without cloning the repo, run the published package with [uv](https://docs.astra
 uvx --from sellable-mcp==2.3.0 sellable-replay cart.json
 ```
 
-To reproduce the README demo, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
+To test the office supply example, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
 
 ```sh
 uvx --from sellable-mcp==2.3.0 sellable-replay cart.json --proposal agent-cart.json
