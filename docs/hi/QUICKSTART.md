@@ -26,7 +26,7 @@ uvx sellable-mcp serve --http --sandbox
 
 ## 3. CLI इंस्टॉल करें और Cursor के लिए सेटअप शुरू करें
 
-Python 3.10 या नया संस्करण इस्तेमाल करें। पहली कमांड आपके मौजूदा Python environment में `sellable-mcp` इंस्टॉल या अपडेट करती है। अगली कमांड मिशन साइन करती है और आख़िरी कमांड Cursor की JSON configuration दिखाती है।
+Python 3.11 या नया संस्करण इस्तेमाल करें। पहली कमांड आपके मौजूदा Python environment में `sellable-mcp` इंस्टॉल या अपडेट करती है। अगली कमांड मिशन साइन करती है और आख़िरी कमांड Cursor की JSON configuration दिखाती है।
 
 ```sh
 python -m pip install --upgrade sellable-mcp

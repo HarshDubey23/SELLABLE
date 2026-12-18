@@ -14,8 +14,8 @@ from pathlib import Path
 
 def check_python_version() -> tuple[bool, str]:
     v = sys.version_info
-    ok = v.major == 3 and v.minor >= 10
-    msg = f"Python {v.major}.{v.minor}.{v.micro} (>= 3.10 required)"
+    ok = v.major == 3 and v.minor >= 11
+    msg = f"Python {v.major}.{v.minor}.{v.micro} (>= 3.11 required)"
     return ok, msg
 
 
@@ -93,7 +93,7 @@ def main() -> int:
     print("=" * 70)
 
     checks = [
-        ("Python Version (>=3.10)", check_python_version),
+        ("Python Version (>=3.11)", check_python_version),
         ("Runtime Dependencies", check_dependencies),
         ("Environment Configuration", check_env_file),
         ("SQLite Database Access", check_sqlite_writable),

@@ -23,6 +23,10 @@ on PyPI as `sellable-mcp`.
 - Landing page accessibility: descriptive `aria-label`s on Copy buttons, complete ARIA tabs pattern, table caption/headers and a separate status region (#127).
 - `HANDBOOK.md` showed a stale test count. It now matches `truth.json`, and `scripts/verify_readme.py` checks it (#204).
 
+### Removed
+
+- Python 3.10 support. It reached end of life in October 2026, and current FastAPI, uvicorn and google-genai releases need 3.11. `requires-python` is now `>=3.11` and CI tests 3.11 and 3.13 on every OS.
+
 Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @Kadafimuamar, @kr-subh, @mahdi-taghi, @sapeyasapeya-create, @vashisht-k, @XNikhil44, @Yarfer800.
 
 ## [2.3.0] - 2026-12-17
