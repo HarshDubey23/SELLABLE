@@ -29,9 +29,20 @@ def transaction():
 
 def initialize(products, budget, allowed, forbidden, hours):
     categories = {p["category"] for p in products.values()}
-    if (not products or not 0 < budget <= 10**9 or not 0 < hours <= 720 or not allowed
-            or not set(allowed + forbidden) <= categories or set(allowed) & set(forbidden)):
-        raise ValueError("Check catalog, categories, budget and lifetime")
+    if not products:
+        raise ValueError("catalog is empty: no products")
+    if not 0 < budget <= 10**9:
+        raise ValueError(f"budget must be between 1 and {10**9} INR (got {budget})")
+    if not 0 < hours <= 720:
+        raise ValueError(f"hours must be between 1 and 720 (got {hours})")
+    if not allowed:
+        raise ValueError("at least one --allow category is required")
+    for category in allowed + forbidden:
+        if category not in categories:
+            raise ValueError(f"unknown category {category}; the catalog has: {', '.join(sorted(categories))}")
+    overlap = sorted(set(allowed) & set(forbidden))
+    if overlap:
+        raise ValueError(f"category {overlap[0]} is both allowed and forbidden")
     config = json.dumps([products, budget, sorted(allowed), sorted(forbidden), hours], sort_keys=True)
     fingerprint = hashlib.sha256(config.encode()).hexdigest()
     with transaction() as db:
@@ -137,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(prog="sellable-merchant")
     parser.add_argument("source", choices=["csv", "shopify", "woo"])
     parser.add_argument("location")
     parser.add_argument("--data", type=Path, required=True)
@@ -151,12 +162,22 @@ def main():
     operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")
     if not agent.isascii() or not operator.isascii() or min(len(agent), len(operator)) < 32 or agent == operator:
         parser.error("Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN (32+ ASCII characters)")
-    args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.environ["SELLABLE_HOME"] = str(args.data.resolve())
-    products = sources.load(args.source, args.location)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as http:
+    try:
+        args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.environ["SELLABLE_HOME"] = str(args.data.resolve())
+        products = sources.load(args.source, args.location)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    try:
+        http = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError as error:
+        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {error.strerror or error}")
+    with http:
         http.agent, http.operator = agent, operator
-        initialize(products, args.budget, args.allow, args.forbid, args.hours)
+        try:
+            initialize(products, args.budget, args.allow, args.forbid, args.hours)
+        except ValueError as error:
+            parser.error(str(error))
         print(f"Review at http://127.0.0.1:{http.server_port}/ | {len(products)} products", flush=True)
         http.serve_forever()
 

@@ -1,0 +1,85 @@
+import errno
+
+import pytest
+
+from mcp_server import merchant
+
+CATALOG = (
+    "sku,name,category,price_paise,stock\n"
+    "A1,Desk,office,1500,3\n"
+    "B1,Mouse,electronics,2500,5\n"
+)
+
+
+def run_main(monkeypatch, capsys, tmp_path, *argv, port=0):
+    monkeypatch.setenv("SELLABLE_AGENT_TOKEN", "a" * 32)
+    monkeypatch.setenv("SELLABLE_REVIEW_TOKEN", "b" * 32)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["sellable-merchant", *argv, "--data", str(tmp_path / "data"),
+         "--budget", "1000", "--port", str(port)],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        merchant.main()
+    captured = capsys.readouterr()
+    assert exit_info.value.code != 0
+    assert "Traceback" not in captured.err
+    return captured.err
+
+
+def write_catalog(tmp_path, text=CATALOG):
+    path = tmp_path / "products.csv"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_main_bad_csv_columns(monkeypatch, capsys, tmp_path):
+    path = write_catalog(tmp_path, "name,sku,category,stock\nDesk,A1,office,3\n")
+    err = run_main(monkeypatch, capsys, tmp_path, "csv", path, "--allow", "office")
+    assert "sellable-merchant: error: CSV is missing column: price_paise" in err
+
+
+def test_main_missing_csv_file(monkeypatch, capsys, tmp_path):
+    missing = str(tmp_path / "missing.csv")
+    err = run_main(monkeypatch, capsys, tmp_path, "csv", missing, "--allow", "office")
+    assert "sellable-merchant: error:" in err
+    assert "missing.csv" in err
+
+
+def test_main_woo_without_credentials(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("WC_KEY", raising=False)
+    monkeypatch.delenv("WC_SECRET", raising=False)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "woo", "https://shop.example.com", "--allow", "office")
+    assert "WC_KEY and WC_SECRET must be set for woo" in err
+
+
+def test_main_port_already_in_use(monkeypatch, capsys, tmp_path):
+    def refuse(address, handler):
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    monkeypatch.setattr(merchant, "ThreadingHTTPServer", refuse)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", port=8795)
+    assert "cannot listen on 127.0.0.1:8795: Address already in use" in err
+
+
+def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "books")
+    assert "unknown category books; the catalog has: electronics, office" in err
+
+
+@pytest.mark.parametrize("products,budget,allowed,forbidden,hours,message", [
+    ({}, 1000, ["office"], [], 24, "catalog is empty"),
+    ({"A1": {"category": "office"}}, 0, ["office"], [], 24, "budget must be between"),
+    ({"A1": {"category": "office"}}, 1000, ["office"], [], 0, "hours must be between"),
+    ({"A1": {"category": "office"}}, 1000, [], [], 24, "--allow category is required"),
+    ({"A1": {"category": "office"}}, 1000, ["office"], ["books"], 24,
+     "unknown category books; the catalog has: office"),
+    ({"A1": {"category": "office"}}, 1000, ["office"], ["office"], 24,
+     "category office is both allowed and forbidden"),
+])
+def test_initialize_names_the_failed_check(products, budget, allowed, forbidden, hours, message):
+    with pytest.raises(ValueError, match=message):
+        merchant.initialize(products, budget, allowed, forbidden, hours)
