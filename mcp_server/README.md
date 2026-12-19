@@ -95,7 +95,12 @@ cd SELLABLE
 uv sync
 ```
 
-Use the absolute path to the environment's executable in your client configuration:
+Run `sellable-mcp config --client cursor` from the installed environment to
+print a configuration with the absolute executable path. Substitute `claude`,
+`vscode` or `windsurf` for other clients. If you set `SELLABLE_HOME`, the
+configuration carries its absolute path so the client sees the same missions.
+
+You can also set the executable path by hand:
 
 `/absolute/path/to/SELLABLE/.venv/bin/sellable-mcp`
 
