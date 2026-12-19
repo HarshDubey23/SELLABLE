@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("host")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--collection", action="store_true", help="Fetch featured products and images")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9.-]+", args.host):
         parser.error("Use the hostname only")
@@ -34,7 +35,11 @@ def main():
     (target / "api").mkdir()
     for rel in ("api/index.py", "vercel.json", "requirements.txt"):
         shutil.copyfile(Path(__file__).parent / rel, target / rel)
-    (target / "index.html").write_text(landing(args.host, True), encoding="utf-8")
+    page = landing(args.host, True)
+    if args.collection:
+        from collection import collection, embed
+        page = embed(page, collection())
+    (target / "index.html").write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":

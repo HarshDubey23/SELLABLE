@@ -1,26 +1,40 @@
 <section id="shop" hidden>
-<div class="shopHero">
-<div class="wrap">
-<div class="edition"><span>01</span> / Shopping assistant</div>
-<h1>Shop within<br><em>your budget.</em></h1>
-<p>Find products at two Indian stores. Build a basket and recheck prices before you head to checkout.</p>
-</div>
-</div>
 <div class="wrap shopBody">
+<section class="spotlight" aria-label="Featured products" aria-roledescription="carousel">
+<div class="scene"><div class="halo"></div><img id="heroPhoto" alt="" hidden></div>
+<div class="caption" aria-live="polite">
+<p id="featureLabel">Shop by budget</p>
+<h1 id="featureName">Find your sound</h1>
+<p id="featureDetails">Compare products and check prices before checkout.</p>
+<div class="buy"><button id="featureBuy">Browse headphones <span>↗</span></button><strong id="featurePrice"></strong></div>
+</div>
+<div id="slideKeys" hidden><button aria-label="Previous feature" id="prevFeature">←</button><span id="position"></span><button aria-label="Next feature" id="nextFeature">→</button></div>
+<div id="basketToast" role="status" hidden></div>
+<dialog id="pairs" aria-labelledby="pairTitle">
+<div class="shelfTitle"><h2 id="pairTitle">Find a pair</h2><form method="dialog"><button aria-label="Close pairs">✕</button></form></div>
+<p id="pairNote"></p><div id="pairList"></div>
+</dialog>
+<dialog id="comparison" aria-labelledby="compareTitle">
+<div class="shelfTitle"><h2 id="compareTitle">Compare products</h2><form method="dialog"><button aria-label="Close comparison">✕</button></form></div>
+<div id="compareRows"></div>
+<button id="resetCompare">Clear comparison</button>
+</dialog>
+</section>
+<div class="catalogHead"><h2 id="matches">Shop products</h2><div class="shopFilters">
+<button id="openCompare" disabled>Compare (0)</button>
+<label><input id="afford" type="checkbox"> Within budget</label>
+<select aria-label="Sort products" id="sortProducts"><option value="">Featured</option><option value="asc">Price ↑</option><option value="desc">Price ↓</option></select>
+</div></div>
 <form id="finder">
 <label>Store<select id="retailer"><option value="boat">boAt Lifestyle</option><option value="bombay">Bombay Shaving Company</option></select></label>
-<label>Looking for<input id="term" type="search" maxlength="64" placeholder="Search by product or model" value="Smartwatch" required></label>
+<label>Search products<input id="term" type="search" maxlength="64" placeholder="Product or model"></label>
 <label>Budget (₹)<input id="ceiling" type="number" inputmode="numeric" min="1" max="9999999" step="1" value="2500" required></label>
-<button class="solid" id="findProducts">Search store <span>↗</span></button>
+<button class="solid" id="findProducts"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search</button>
 </form>
-<div class="suggest"><span>Try</span><div id="suggestions"></div></div>
-<p id="shopNotice" role="status">Search sends your query to the selected store. Your budget stays in this tab.</p>
+<div class="suggest"><button id="pairBtn" hidden>Find a pair ↗</button><button id="collectionBtn">Discover</button><div id="suggestions"></div></div>
+<p id="shopNotice" role="status"></p>
 <button id="jumpBag" hidden></button>
-<div id="shopping">
-<div>
-<div class="shelfTitle"><h2 id="matches">Your shortlist</h2><label><input id="afford" type="checkbox"> Fits remaining budget</label></div>
-<div id="shelf"><p>Search above or choose a suggestion to see available variants and prices.</p></div>
-</div>
+<div id="shopping"><div id="shelf"></div>
 <aside id="bag">
 <div class="shelfTitle"><h2>Basket</h2><button id="emptyBag">Clear</button></div>
 <div id="picks"></div>
@@ -41,4 +55,14 @@
 </div>
 <p class="shopFoot">Independent tool. No store affiliation. <a href="#studio">Test simulated orders</a> · <a href="#batch">Review CSV orders</a></p>
 </div>
+<div id="basketToast" role="status" hidden></div>
+<dialog id="pairs" aria-labelledby="pairTitle">
+<div class="shelfTitle"><h2 id="pairTitle">Find a pair</h2><form method="dialog"><button aria-label="Close pairs">✕</button></form></div>
+<p id="pairNote"></p><div id="pairList"></div>
+</dialog>
+<dialog id="comparison" aria-labelledby="compareTitle">
+<div class="shelfTitle"><h2 id="compareTitle">Compare products</h2><form method="dialog"><button aria-label="Close comparison">✕</button></form></div>
+<div id="compareRows"></div>
+<button id="resetCompare">Clear comparison</button>
+</dialog>
 </section>
