@@ -9,6 +9,10 @@ Four things a reviewer usually wants, in the order they usually want them.
 | [`architecture/security-claims.md`](architecture/security-claims.md) | Every security claim with the file and the test that backs it. `tests/test_security_claims_doc.py` parses this table and fails the build when a path in it stops existing. |
 | [`generated/truth.json`](generated/truth.json) | Every number in the README, produced by `scripts/generate_truth.py` running the thing it measures. Nothing in the README is typed by hand. |
 
+## Setup help
+
+[Fix common install, desktop-client, and audit errors](troubleshooting.md).
+
 ## The rest
 
 | | |
