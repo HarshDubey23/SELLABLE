@@ -19,9 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import shutil
 import sys
 import time
+from pathlib import Path
 
 from mcp_server import store
 
@@ -57,7 +59,7 @@ def _print(obj) -> None:
 
 
 def _inspect(mission_id: str) -> dict | None:
-    from mcp_server.server import _inr
+    from mcp_server.server import _inr, _pending_paise
     rec = store.missions().get(mission_id)
     if rec is None:
         return None
@@ -66,10 +68,9 @@ def _inspect(mission_id: str) -> dict | None:
               if o["mission_id"] == mission_id and o.get("status") == "PAID"]
     apvs = {k: a for k, a in store.approvals().items() if a["mission_id"] == mission_id}
     spent = sum(o["amount_paise"] for o in orders)
-    pending = sum(a["amount_paise"] for a in apvs.values()
-                  if not a["used"] and now < a["expires_at"])
+    pending = _pending_paise(mission_id, now)
     budget = rec["budget_paise"]
-    remaining = budget - spent - pending
+    remaining = max(0, budget - spent - pending)  # same figure list_missions shows
     status = ("REVOKED" if rec.get("revoked") else "EXPIRED" if now >= rec["expires_at"]
               else "EXHAUSTED" if remaining <= 0 else "ACTIVE")
     return {"mission_id": mission_id, "status": status, "budget_paise": budget,
@@ -94,15 +95,23 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
 
 
 def _client_config(client: str | None) -> dict:
-    if shutil.which("uvx"):
-        cmd, args = "uvx", ["sellable-mcp"]
+    # A desktop client won't inherit the shell's activated virtual environment.
+    entry = Path(sys.argv[0])
+    if os.name == "nt" and entry.name.lower() == "sellable-mcp":
+        entry = entry.with_suffix(".exe")
+    if entry.name.lower() in {"sellable-mcp", "sellable-mcp.exe"} and entry.is_file():
+        server = {"command": str(entry.absolute()), "args": []}
+    elif shutil.which("uvx"):
+        server = {"command": "uvx", "args": ["sellable-mcp"]}
     else:
         # Installed with pip and no uv: a config that names uvx would fail to start in the
         # client, so point it at this interpreter, which already has the package.
-        cmd, args = sys.executable, ["-m", "mcp_server.server"]
+        server = {"command": sys.executable, "args": ["-m", "mcp_server.server"]}
+    if home := os.environ.get("SELLABLE_HOME"):
+        server["env"] = {"SELLABLE_HOME": str(Path(home).absolute())}
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
-        return {"servers": {"sellable": {"type": "stdio", "command": cmd, "args": args}}}
-    return {"mcpServers": {"sellable": {"command": cmd, "args": args}}}
+        return {"servers": {"sellable": {"type": "stdio", **server}}}
+    return {"mcpServers": {"sellable": server}}
 
 
 def main(argv: list[str]) -> int:
