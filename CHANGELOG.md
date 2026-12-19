@@ -8,8 +8,17 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Changed
+- The README opens with what SELLABLE is for: testing shopping agents before they touch money. The individual walkthroughs moved to a "More ways to try it" section.
+- `docs/engineering/PROTOCOL_POSITION.md` now states what SELLABLE implements for ACP, AP2, UCP, x402 and NPCI UAP and what it does not, and calls the adapters ACP-style and AP2-inspired rather than implying conformance. AP2 is now maintained at the FIDO Alliance.
+- The hackathon submission files moved from `docs/submission/` to `docs/archive/submission/`, with the other superseded material.
+- The HANDBOOK repository map lists the protocol adapters and persistence layer, marks the negotiation, growth, upsell and chaos modules as demos whose proposals still go through the gateway, and no longer quotes a stale test count.
+- ROADMAP.md groups open issues by what they do for users, and the README links to it.
+
 ### Fixed
 - The reference-client interop tests now pass with version 2 of the official MCP Python SDK as well as version 1. A full stdio and Streamable HTTP purchase was checked against SDK 2.3.0; the 2.x client renamed result fields to snake_case and yields two streams instead of three, which only the tests depended on.
+- The HTTP rate limit no longer trusts a client-supplied `X-Forwarded-For`. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies so the limit keys on the address your own proxy appended (#55).
+- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37).
 
 ## [2.4.0] - 2026-12-19
 
@@ -60,7 +69,6 @@ Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsap
 Thanks to @flaviomartil, @HarshitSaini111, @Pybsama, @riya-mishra10.
 
 ### Fixed
-- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37).
 
 ## [2.2.0] - 2026-12-13
 

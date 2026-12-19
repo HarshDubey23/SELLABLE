@@ -1,8 +1,12 @@
 # SELLABLE
 
-**If a shopping agent retries checkout, does it order twice? Test the retry, block overspending and inspect the audit trail.**
+**Test your AI shopping agent before it touches money.**
 
-[Open playground](https://sellable-mcp.vercel.app/#studio) · [Watch the demo](docs/assets/cart-replay.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+SELLABLE is an open-source MCP server and GitHub Action for teams building shopping agents. Your agent may only propose SKUs and quantities. SELLABLE prices the basket from your own catalog, checks it against the budget and rules the user signed, binds a single-use approval to that exact basket and records every decision in a tamper-evident audit log. Orders are simulated: nothing is charged.
+
+It answers the questions you should ask before an agent goes near checkout. Can a prompt-injected product listing make it overspend? Does a retried checkout order twice? Can it buy from a category the user ruled out? Does a change to your agent alter what it would buy?
+
+[Try it in one minute](#try-it-in-one-minute) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Open playground](https://sellable-mcp.vercel.app/#studio) · [Protocol support](docs/engineering/PROTOCOL_POSITION.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
@@ -11,23 +15,6 @@
 [![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
 [![Find and fix an over-budget order and export the review](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
-
-**Use a real store.** [Run Shop locally](docs/live-shopping.md) to search boAt Lifestyle or Bombay Shaving Company, recheck a proposed basket and open it on the merchant site. The budget covers the merchandise subtotal. Review shipping, taxes and final charges at checkout. [Watch the store flow](docs/assets/live-shopping.mp4).
-
-**Try the retry test.** Select **Run checkout test**. The sandbox places a simulated order, retries the same approval and verifies that only one order exists. A new approval is a separate case. No real payment is made.
-
-**Review a batch.** Open **Order review → Try sample orders**. Filter by budget, inspect A101 and reduce four notebooks to three. Save the edit and download the report. [Use your own files](docs/cart-lab.md#review-a-batch).
-
-**Run it with agent output.** Download **buyer.py** from the playground. In the download folder, use [uv](https://docs.astral.sh/uv/) to run the test. The second command reads your agent’s JSON array instead of the selected basket.
-
-```sh
-uv run buyer.py
-uv run buyer.py agent.json
-```
-
-Try `[{"sku":"XKIDS-001","qty":6}]` in `agent.json`. The order exceeds the ₹2,000 limit. Expect exit code 1 and `R1_BUDGET`. Each invocation uses an isolated sample catalog. This is a local test harness for trusted developers. Keep agent output in the JSON file and give the agent no access to the signing process.
-
-**Use your own inventory.** [Open Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [CSV](docs/cart-lab.md#use-a-private-catalog), then paste your agent’s SKU and quantity list under **Paste an agent's proposed cart**. Prices come from your CSV. The browser preview never places an order.
 
 ## Try it in one minute
 
@@ -103,6 +90,25 @@ To run a similar check through the installed command, over stdio and with missio
 | Build an agent                                                                  | [Python](mcp_server/client.py) · [TypeScript](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) |
 
 Install the merchant service and Python client with `python -m pip install --upgrade sellable-mcp` (2.2.0 or newer). The TypeScript client and sample inventory live in the [GitHub checkout](https://github.com/HarshDubey23/SELLABLE). Public playground sessions can reset on serverless instance changes. For longer tests use a private local instance.
+
+## More ways to try it
+
+**Use a real store.** [Run Shop locally](docs/live-shopping.md) to search boAt Lifestyle or Bombay Shaving Company, recheck a proposed basket and open it on the merchant site. The budget covers the merchandise subtotal. Review shipping, taxes and final charges at checkout. [Watch the store flow](docs/assets/live-shopping.mp4).
+
+**Try the retry test.** Select **Run checkout test**. The sandbox places a simulated order, retries the same approval and verifies that only one order exists. A new approval is a separate case. No real payment is made.
+
+**Review a batch.** Open **Order review → Try sample orders**. Filter by budget, inspect A101 and reduce four notebooks to three. Save the edit and download the report. [Use your own files](docs/cart-lab.md#review-a-batch).
+
+**Run it with agent output.** Download **buyer.py** from the playground. In the download folder, use [uv](https://docs.astral.sh/uv/) to run the test. The second command reads your agent’s JSON array instead of the selected basket.
+
+```sh
+uv run buyer.py
+uv run buyer.py agent.json
+```
+
+Try `[{"sku":"XKIDS-001","qty":6}]` in `agent.json`. The order exceeds the ₹2,000 limit. Expect exit code 1 and `R1_BUDGET`. Each invocation uses an isolated sample catalog. This is a local test harness for trusted developers. Keep agent output in the JSON file and give the agent no access to the signing process.
+
+**Use your own inventory.** [Open Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [CSV](docs/cart-lab.md#use-a-private-catalog), then paste your agent’s SKU and quantity list under **Paste an agent's proposed cart**. Prices come from your CSV. The browser preview never places an order.
 
 ## Evidence
 

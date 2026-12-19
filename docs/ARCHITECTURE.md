@@ -167,7 +167,7 @@ ledger from disk. Restart loses nothing. Tests run against a throwaway DB
 - Upsell offer endpoints resolve the mission from in-memory state; after a
   restart they return "mission not found" until a fresh proposal is
   submitted. Orders/verdicts themselves survive restarts.
-- Protocol adapters (Phase 4): ACP and AP2 are live at
+- Protocol adapters (Phase 4): an ACP-style and an AP2-inspired adapter are live at
   /protocol/acp/checkout_sessions and /protocol/ap2/mandates/evaluate —
   they translate protocol payloads into the canonical executor
   (`tool_submit_proposal`) and the gateway decides; x402 is an honest 501
