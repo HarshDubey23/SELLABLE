@@ -129,7 +129,7 @@ See the [generated evidence](docs/generated/truth.json) for the recorded commit 
 
 - **No code required.** [Try the Overspend Challenge](CHALLENGE.md). Share a synthetic test case that a shopping assistant should refuse.
 - **Integration users.** [Report a setup problem](https://github.com/HarshDubey23/SELLABLE/issues/new?template=bug_report.yml) with your client, version and redacted output.
-- **Developers.** [Run the merchant checks](docs/merchant.md#verify-and-recover) or [pick an open issue](https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22). Check for an existing PR before starting.
+- **Developers.** See the [roadmap](ROADMAP.md) for where help matters most, [run the merchant checks](docs/merchant.md#verify-and-recover) or [pick an open issue](https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22). Check for an existing PR before starting.
 
 Report security issues [privately](SECURITY.md). [MIT license](LICENSE).
 
