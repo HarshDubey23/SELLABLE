@@ -3,6 +3,7 @@ import os
 
 import pytest
 
+from deploy.vercel.collection import embed
 from mcp_server.http_server import landing
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -11,12 +12,21 @@ pw = pytest.importorskip("playwright.sync_api")
 def test_storefront_recheck_changes_and_budget():
     item = dict(name="Watch", sku="123", option="Black", paise=50000, image="", handle="watch")
 
+    second = dict(item, sku="456", name="Buds | </script>", handle="buds", paise=70000)
+    collection = {
+        "date": "2026-12-19",
+        "slides": ["123", "456"],
+        "items": [dict(item, category="Watches", preview="data:,"),
+                  dict(second, category="Earbuds", preview="data:,")],
+    }
+    html = embed(landing("localhost", True), collection)
+    assert "Buds | </script>" not in html
     returned = [item]
 
     def respond(route):
         request = route.request
         if request.url == "http://localhost/":
-            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+            return route.fulfill(content_type="text/html", body=html)
         assert request.url == "http://localhost/storefront"
         if "term" in request.post_data_json:
             return route.fulfill(json={"products": [[item]]})
@@ -29,6 +39,34 @@ def test_storefront_recheck_changes_and_budget():
         page.set_default_timeout(5000)
         page.route("**/*", respond)
         page.goto("http://localhost/")
+        page.click("#nextFeature")
+        pw.expect(page.locator("#featureName")).to_have_text("Buds")
+        page.locator(".heart").first.click()
+        page.reload()
+        page.click("#showSaved")
+        pw.expect(page.locator("#shelf article")).to_have_count(1)
+        page.click("#collectionBtn")
+        page.select_option("#sortProducts", "desc")
+        pw.expect(page.locator("#shelf a").first).to_contain_text("Buds")
+        page.locator(".compare").first.click()
+        page.locator(".compare").last.click()
+        page.click("#openCompare")
+        pw.expect(page.locator("#compareRows article")).to_have_count(2)
+        page.click("#resetCompare")
+        page.fill("#ceiling", "1199")
+        page.click("#pairBtn")
+        pw.expect(page.locator("#pairList button")).to_have_count(0)
+        page.keyboard.press("Escape")
+        page.fill("#ceiling", "1200")
+        page.click("#pairBtn")
+        page.click("#pairList button")
+        pw.expect(page.locator("#bagCount")).to_have_text("2")
+        pw.expect(page.locator("#retailer")).to_be_disabled()
+        pw.expect(page.locator("#handoff")).to_be_hidden()
+        page.check("#afford")
+        pw.expect(page.locator("#shelf article")).to_have_count(0)
+        page.uncheck("#afford")
+        page.click("#emptyBag")
         page.click("#findProducts")
         page.click(".itemPrice button")
         page.fill("#ceiling", "499")

@@ -8,6 +8,8 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+- Let shoppers compare variants, save products per store and find a pair within their remaining budget. The public build can include a dated collection with merchant images. Store cart links still require a fresh price check.
+
 ## [2.4.0] - 2026-12-19
 
 ### Added
