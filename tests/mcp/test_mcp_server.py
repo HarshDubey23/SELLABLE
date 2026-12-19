@@ -582,9 +582,8 @@ def test_config_uses_running_entry_point(tmp_path, monkeypatch, on_path):
 
 
 def test_config_without_installed_entry_point(monkeypatch):
-    from mcp_server.cli import _client_config
-
     import mcp_server.cli as cli_mod
+    from mcp_server.cli import _client_config
 
     monkeypatch.setattr(sys, "argv", ["server.py", "config"])
     monkeypatch.setattr(cli_mod.shutil, "which", lambda name: "/usr/bin/uvx")
