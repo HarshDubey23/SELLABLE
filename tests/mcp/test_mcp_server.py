@@ -300,6 +300,20 @@ def test_expired_approval_releases_its_reservation(setup):
     assert c.tool("place_order", approval_id=first["approval_id"])["status"] == "REFUSED"
 
 
+def test_denied_approval_releases_its_reservation(setup):
+    # A merchant reviewer's DENIED approval can never be placed, so it must not hold budget.
+    c, mid, home = setup
+    sku, _, k = _fill_half_plus_one(c, mid)
+    first = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[first["approval_id"]]["review"] = "DENIED"
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    again = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    assert again["decision"] == "APPROVE", again
+    assert c.tool("list_missions")["missions"][0]["pending"] == f"₹{k * c.tool('get_product', sku=sku)['price_paise'] / 100:,.2f}"
+
+
 def test_list_missions_and_inspect_agree_on_remaining(setup):
     c, mid, home = setup
     sku, price, _ = _fill_half_plus_one(c, mid)

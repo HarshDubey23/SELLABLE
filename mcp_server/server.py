@@ -183,9 +183,11 @@ def _find_sku(sku: str) -> str | None:
 
 
 def _pending_paise(mission_id: str, now: int) -> int:
-    """Budget held by approvals that were minted but are not used or expired yet."""
+    """Budget held by approvals that were minted but are not used, expired or denied yet."""
+    # A human-denied approval (merchant review) can never be placed, so it holds nothing.
     return sum(a["amount_paise"] for a in store.approvals().values()
-               if a["mission_id"] == mission_id and not a["used"] and now < a["expires_at"])
+               if a["mission_id"] == mission_id and not a["used"] and now < a["expires_at"]
+               and a.get("review") != "DENIED")
 
 
 def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
