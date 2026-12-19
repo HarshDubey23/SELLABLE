@@ -46,6 +46,7 @@ See the [changelog](CHANGELOG.md) for differences between PyPI and the developme
 - A plain chat-completions loop on any OpenAI-compatible API: [examples/openai_tools_agent.py](examples/openai_tools_agent.py)
 - LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
 - A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
+- A LangGraph agent that pauses with `interrupt()` while a proposal is PENDING and resumes with the decision the merchant recorded: [examples/langgraph_agent.py](examples/langgraph_agent.py). It runs offline by default, with a local merchant and a scripted model (`pip install langgraph`); `--live` uses a real model (`pip install langgraph "langchain[openai]"`)
 
 ## The problem
 
