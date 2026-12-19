@@ -261,6 +261,87 @@ def test_two_approvals_cannot_sell_more_than_the_stock(tmp_path):
     entries = [json.loads(line) for line in log.splitlines()]
     assert sum(e["body"]["type"] == "ORDER" for e in entries) == 1
 
+
+def _fill_half_plus_one(c: Client, mid: str) -> tuple[str, int, int]:
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    return sku, price, (200000 // price) // 2 + 1  # one basket fits the budget, two do not
+
+
+def test_unused_approvals_reserve_budget(setup):
+    c, mid, home = setup
+    sku, price, k = _fill_half_plus_one(c, mid)
+    first = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    assert first["decision"] == "APPROVE", first
+    # Nothing is paid yet, but the first approval already holds k * price.
+    again = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    assert again["decision"] == "REJECT" and again["rule_id"] == "SPEND", again
+    assert "approval_id" not in again and "unused approvals" in again["reason"]
+    assert len(json.loads((home / "approvals.json").read_text(encoding="utf-8"))) == 1
+    # A basket that fits next to the reservation is still approved.
+    small = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    assert small["decision"] == "APPROVE", small
+    # Paying the first approval moves its amount from pending to spent, without counting it twice.
+    assert c.tool("place_order", approval_id=first["approval_id"])["status"] == "PAID"
+    m = c.tool("list_missions")["missions"][0]
+    assert m["remaining_paise"] == 200000 - (k + 1) * price
+
+
+def test_expired_approval_releases_its_reservation(setup):
+    c, mid, home = setup
+    sku, _, k = _fill_half_plus_one(c, mid)
+    first = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[first["approval_id"]]["expires_at"] = 0
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    again = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    assert again["decision"] == "APPROVE", again
+    assert c.tool("place_order", approval_id=first["approval_id"])["status"] == "REFUSED"
+
+
+def test_denied_approval_releases_its_reservation(setup):
+    # A merchant reviewer's DENIED approval can never be placed, so it must not hold budget.
+    c, mid, home = setup
+    sku, _, k = _fill_half_plus_one(c, mid)
+    first = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[first["approval_id"]]["review"] = "DENIED"
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    again = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    assert again["decision"] == "APPROVE", again
+    assert c.tool("list_missions")["missions"][0]["pending"] == f"₹{k * c.tool('get_product', sku=sku)['price_paise'] / 100:,.2f}"
+
+
+def test_list_missions_and_inspect_agree_on_remaining(setup):
+    c, mid, home = setup
+    sku, price, _ = _fill_half_plus_one(c, mid)
+    paid = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    assert c.tool("place_order", approval_id=paid["approval_id"])["status"] == "PAID"
+    c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 2}])  # left pending
+    m = c.tool("list_missions")["missions"][0]
+    info = json.loads(cli(home, "mission", "inspect", mid).stdout)
+    assert m["remaining_paise"] == info["remaining_paise"] == 200000 - 3 * price
+    assert m["pending"] == f"₹{2 * price / 100:,.2f}"
+
+
+def test_place_order_stays_the_final_budget_check(setup):
+    # A reservation propose_purchase could not see (e.g. two server processes racing) must still
+    # be refused at the money boundary.
+    c, mid, home = setup
+    sku, _, k = _fill_half_plus_one(c, mid)
+    first = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": k}])
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs["apv_twin"] = dict(apvs[first["approval_id"]])
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    assert c.tool("place_order", approval_id=first["approval_id"])["status"] == "PAID"
+    twin = c.tool("place_order", approval_id="apv_twin")
+    assert twin["status"] == "REFUSED" and twin["reason"] == "mission budget already used"
+    assert len(c.tool("list_orders", mission_id=mid)["orders"]) == 1
+
+
 def test_editing_the_budget_on_disk_breaks_the_signature(setup):
     c, mid, home = setup
     f = home / "missions.json"
