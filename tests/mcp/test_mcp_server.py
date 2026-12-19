@@ -616,6 +616,7 @@ def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
 def test_cli_config_with_uv_uses_uvx(monkeypatch):
     from mcp_server import cli as cli_mod
     monkeypatch.setattr(cli_mod.shutil, "which", lambda name: "/usr/bin/uvx")
+    monkeypatch.delenv("SELLABLE_HOME", raising=False)
     entry = cli_mod._client_config(None)["mcpServers"]["sellable"]
     assert entry == {"command": "uvx", "args": ["sellable-mcp"]}
 
