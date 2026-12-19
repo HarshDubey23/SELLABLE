@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
   pull_request:
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
 
 permissions:
   contents: read
@@ -41,3 +41,26 @@ jobs:
         run: |
           python -m pip install pytest==9.1.1
           python -m pytest -q tests/mcp/test_sdk_interop.py
+      - name: Pause a LangGraph agent for human review (scripted model, no key)
+        run: |
+          python -c "import langgraph"  # a failed install fails here, not as a skip
+          python -m pytest -q -rs tests/mcp/test_langgraph_example.py
+
+  # Optional and separate from the checkout job: the same review flow under AgentProbe's
+  # scripted models, which also check what reached the model. Nothing else installs AgentProbe.
+  langgraph-agentprobe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the checkout, LangGraph and AgentProbe
+        run: python -m pip install . langgraph -c sdk/frameworks.txt "agentprobe-toolkit[langchain]==1.9.1" pytest==9.1.1
+      - name: Run the review flow under AgentProbe (scripted models, no key)
+        run: |
+          python -c "import langgraph, agentprobe"  # a failed install fails here, not as a skip
+          python -m pytest -q -rs tests/mcp/test_langgraph_agentprobe.py
