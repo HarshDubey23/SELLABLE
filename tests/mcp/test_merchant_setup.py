@@ -33,6 +33,34 @@ def write_catalog(tmp_path, text=CATALOG):
     return str(path)
 
 
+def test_help_explains_setup_without_credentials(monkeypatch, capsys):
+    monkeypatch.delenv("SELLABLE_AGENT_TOKEN", raising=False)
+    monkeypatch.delenv("SELLABLE_REVIEW_TOKEN", raising=False)
+    monkeypatch.setattr("sys.argv", ["sellable-merchant", "--help"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        merchant.main()
+
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 0
+    assert captured.err == ""
+    help_text = " ".join(captured.out.split())
+    for description in (
+        "Start the local merchant service",
+        "Catalog source to import",
+        "CSV file path, Shopify shop domain, or WooCommerce site URL",
+        "Directory for local merchant data",
+        "Mission budget in whole INR",
+        "Allowed catalog category",
+        "Forbidden catalog category",
+        "Initial mission lifetime in hours (default: 24)",
+        "Local HTTP port (default: 8795)",
+        "SELLABLE_AGENT_TOKEN",
+        "SELLABLE_REVIEW_TOKEN",
+    ):
+        assert description in help_text
+
+
 def test_main_bad_csv_columns(monkeypatch, capsys, tmp_path):
     path = write_catalog(tmp_path, "name,sku,category,stock\nDesk,A1,office,3\n")
     err = run_main(monkeypatch, capsys, tmp_path, "csv", path, "--allow", "office")
