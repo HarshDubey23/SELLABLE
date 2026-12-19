@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,6 +31,13 @@ def client(monkeypatch):
     from apps.api.main import app
     ratelimit.reset()
     return TestClient(app)
+
+@pytest.fixture
+def frozen_rate_limit_clock(monkeypatch):
+    """Freeze only the limiter's clock, not the process-wide clock."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
 
 
 def _mission(**over):
@@ -233,13 +241,23 @@ def test_the_rate_limit_actually_refuses(client):
         assert refusal.json()["detail"]["error"]["error_code"] == "RATE_LIMITED"
 
 
+def test_rate_limit_ceiling_window_expires(frozen_rate_limit_clock, monkeypatch):
+    monkeypatch.setattr(ratelimit, "_buckets", {})
+    kwargs = {"bucket": "clock-test", "limit": 2, "per_seconds": 60}
+    assert ratelimit.allow("test-client", **kwargs)
+    assert ratelimit.allow("test-client", **kwargs)
+    assert not ratelimit.allow("test-client", **kwargs)
+    frozen_rate_limit_clock.now += 60
+    assert ratelimit.allow("test-client", **kwargs)
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Route classification. Everything reachable without a key that can end
 # in a Razorpay call needs a ceiling, because "unauthenticated" and
 # "unbounded" together is how a storefront becomes an expense.
 # ─────────────────────────────────────────────────────────────────────
 
-def test_the_storefront_checkout_has_a_ceiling(client):
+def test_the_storefront_checkout_has_a_ceiling(client, frozen_rate_limit_clock):
     """No API key, by design. Therefore a rate limit, by necessity."""
     ratelimit.reset()
     codes = [client.post("/discovery/checkout",
@@ -250,7 +268,7 @@ def test_the_storefront_checkout_has_a_ceiling(client):
         "throttled; without this a loop is an unbounded spend")
 
 
-def test_the_agent_mission_runner_has_a_ceiling(client):
+def test_the_agent_mission_runner_has_a_ceiling(client, frozen_rate_limit_clock):
     ratelimit.reset()
     codes = [client.post("/agent/run_full_mission",
                          json={"intent": "x", "budget_inr": 10}).status_code
