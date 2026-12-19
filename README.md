@@ -2,7 +2,7 @@
 
 **If a shopping agent retries checkout, does it order twice? Test the retry, block overspending and inspect the audit trail.**
 
-[Open playground](https://sellable-mcp.vercel.app/#studio) · [Watch the demo](docs/assets/cart-replay.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+[Open playground](https://sellable-mcp.vercel.app/#studio) · [Watch the demo](docs/assets/cart-replay.mp4) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Play the checkout challenge](https://sellable-mcp.vercel.app/#proof) · [Try a basket](https://sellable-mcp.vercel.app/#try) · [Use your inventory](docs/merchant.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Agent benchmarks](docs/agent-benchmarks.md) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
