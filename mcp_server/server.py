@@ -274,9 +274,6 @@ def _index_entry(
     return name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t
 
 
-_SEARCH_INDEX = {sku: _index_entry(sku, p) for sku, p in CATALOG.items()}
-
-
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8,
                         cursor: str | None = None) -> dict[str, Any]:
@@ -305,8 +302,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
-        idx = _SEARCH_INDEX.get(sku) or _index_entry(sku, p)
-        name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = idx
+        # Built per call: merchant.py and replay.py replace server.CATALOG after import.
+        name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
         if not all(w in all_t for w in words):
             continue
         score = 0
@@ -322,12 +319,11 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             if fam_t and fam_t == word_set:
                 score += 12
         hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
-    hits.sort(key=lambda h: (h[0], h[1], h[2], h[3]))
+    hits.sort(key=lambda h: h[:4])
     n = max(1, min(25, int(max_results)))
     end = offset + n
     sold = _sold_counts()
-    page = {"count": len(hits),
-            "results": [_product(s, p, sold=sold) for _, _, _, s, p in hits[offset:end]]}
+    page = {"count": len(hits), "results": [_product(s, p, sold=sold) for *_, s, p in hits[offset:end]]}
     if end < len(hits):
         page["next_cursor"] = _search_cursor(end)
     return page

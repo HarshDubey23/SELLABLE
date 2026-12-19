@@ -722,3 +722,15 @@ def test_search_catalog_is_fast_and_ignores_attribute_keys():
         tool_search_catalog(query=q, max_results=8)
     elapsed_ms = (time.perf_counter() - t0) * 1000 / 5
     assert elapsed_ms < 50.0
+
+
+def test_search_uses_the_catalog_in_place_now(monkeypatch):
+    # merchant.py and replay.py swap server.CATALOG after import; search must not use stale words.
+    import mcp_server.server as srv
+
+    sku = next(iter(srv.CATALOG))
+    monkeypatch.setattr(srv, "CATALOG", {sku: {"name": "Brass Teapot", "category": "kitchen",
+                                               "price_paise": 50000, "description": "",
+                                               "attributes": {}, "stock": 3}})
+    monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
+    assert [r["sku"] for r in srv.tool_search_catalog("teapot")["results"]] == [sku]
