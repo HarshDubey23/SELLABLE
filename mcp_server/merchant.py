@@ -148,15 +148,22 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="sellable-merchant")
-    parser.add_argument("source", choices=["csv", "shopify", "woo"])
-    parser.add_argument("location")
-    parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--budget", type=int, required=True, help="whole INR")
-    parser.add_argument("--allow", action="append", required=True)
-    parser.add_argument("--forbid", action="append", default=[])
-    parser.add_argument("--hours", type=int, default=24)
-    parser.add_argument("--port", type=int, default=8795)
+    parser = argparse.ArgumentParser(
+        prog="sellable-merchant",
+        description="Start the local merchant service with a catalog and mission policy.",
+        epilog=(
+            "Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN values "
+            "(at least 32 ASCII characters each) for agent access and operator review, respectively."
+        ),
+    )
+    parser.add_argument("source", choices=["csv", "shopify", "woo"], help="Catalog source to import.")
+    parser.add_argument("location", help="CSV file path, Shopify shop domain, or WooCommerce site URL.")
+    parser.add_argument("--data", type=Path, required=True, help="Directory for local merchant data.")
+    parser.add_argument("--budget", type=int, required=True, help="Mission budget in whole INR.")
+    parser.add_argument("--allow", action="append", required=True, help="Allowed catalog category (repeatable).")
+    parser.add_argument("--forbid", action="append", default=[], help="Forbidden catalog category (repeatable).")
+    parser.add_argument("--hours", type=int, default=24, help="Initial mission lifetime in hours (default: %(default)s).")
+    parser.add_argument("--port", type=int, default=8795, help="Local HTTP port (default: %(default)s).")
     args = parser.parse_args()
     agent = os.environ.get("SELLABLE_AGENT_TOKEN", "")
     operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")
