@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -223,8 +224,8 @@ def _singular(word: str) -> str:
     """Fold simple English plurals so "laptops" meets "laptop".
 
     The same rules as the buyer's planner, kept local because the MCP server
-    is standard library only. Applied to the query only; catalog text is
-    matched as written. Words ending -ss/-us/-is ("glass", "bus") stay put.
+    is standard library only. Applied to both query and catalog tokens.
+    Words ending -ss/-us/-is ("glass", "bus") stay put.
     """
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
@@ -237,6 +238,43 @@ def _singular(word: str) -> str:
 
 def _search_cursor(offset: int) -> str:
     return base64.b64encode(str(offset).encode()).decode()
+
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _tokens(text: str) -> frozenset[str]:
+    return frozenset(_singular(w) for w in _WORD_RE.findall(text.lower()))
+
+
+def _index_entry(
+    sku: str, p: dict[str, Any]
+) -> tuple[
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+]:
+    attrs = p.get("attributes") or {}
+    name_t = _tokens(p["name"])
+    fam_t = _tokens(str(attrs.get("family", "")))
+    cat_t = _tokens(p["category"].replace("_", " "))
+    attr_vals = " ".join(
+        str(v).replace("_", " ")
+        for k, v in attrs.items()
+        if k != "family" and not isinstance(v, bool) and v is not None
+    )
+    attr_t = _tokens(attr_vals)
+    desc_t = _tokens(p.get("description", ""))
+    sku_t = _tokens(sku) | frozenset({sku.lower()})
+    all_t = name_t | fam_t | cat_t | attr_t | desc_t | sku_t
+    return name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t
+
+
+_SEARCH_INDEX = {sku: _index_entry(sku, p) for sku, p in CATALOG.items()}
 
 
 def tool_search_catalog(query: str = "", category: str | None = None,
@@ -252,7 +290,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 raise ValueError("Non-canonical offset")
         except (ValueError, TypeError):
             return {"error": "Invalid cursor: use next_cursor from the previous search page"}
-    words = [_singular(w) for w in (query or "").lower().split()]
+    words = [_singular(w) for w in _WORD_RE.findall((query or "").lower())]
+    word_set = frozenset(words)
     cat = (category or "").strip()
     if cat:
         categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
@@ -260,22 +299,35 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
         cat = categories[cat.casefold()]
-    hits = []
+    hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
     for sku, p in CATALOG.items():
         if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
-        text = f"{sku} {p['name']} {p['category']} {p.get('description', '')} " \
-               f"{json.dumps(p.get('attributes', {}))}".lower()
-        if not all(w in text for w in words):
+        idx = _SEARCH_INDEX.get(sku) or _index_entry(sku, p)
+        name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = idx
+        if not all(w in all_t for w in words):
             continue
-        hits.append((sku, p))
-    hits.sort(key=lambda sp: (-(sp[1].get("rating") or 0), sp[1]["price_paise"], sp[0]))
+        score = 0
+        if words:
+            score = sum(
+                (10 if w in name_t else 0)
+                + (6 if w in fam_t else 0)
+                + (4 if w in cat_t else 0)
+                + (2 if (w in attr_t or w in sku_t) else 0)
+                + (1 if w in desc_t else 0)
+                for w in words
+            )
+            if fam_t and fam_t == word_set:
+                score += 12
+        hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
+    hits.sort(key=lambda h: (h[0], h[1], h[2], h[3]))
     n = max(1, min(25, int(max_results)))
     end = offset + n
     sold = _sold_counts()
-    page = {"count": len(hits), "results": [_product(s, p, sold=sold) for s, p in hits[offset:end]]}
+    page = {"count": len(hits),
+            "results": [_product(s, p, sold=sold) for _, _, _, s, p in hits[offset:end]]}
     if end < len(hits):
         page["next_cursor"] = _search_cursor(end)
     return page
