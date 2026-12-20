@@ -1,16 +1,29 @@
 """Optional adapters. The operator token is never a tool argument."""
 import json
 
+_INSTALL_EXTRAS = {
+    "langchain": "langchain",
+    "crewai": "crewai",
+    "openai": "openai-agents",
+}
+
 
 def tools(client, framework: str):
-    if framework == "langchain":
-        from langchain_core.tools import tool
-    elif framework == "crewai":
-        from crewai.tools import tool
-    elif framework == "openai":
-        from agents import function_tool as tool
-    else:
-        raise ValueError("Expected langchain, crewai or openai")
+    try:
+        if framework == "langchain":
+            from langchain_core.tools import tool
+        elif framework == "crewai":
+            from crewai.tools import tool
+        elif framework == "openai":
+            from agents import function_tool as tool
+        else:
+            raise ValueError("Expected langchain, crewai or openai")
+    except ImportError as exc:
+        extra = _INSTALL_EXTRAS[framework]
+        raise ImportError(
+            f"The {framework!r} adapter requires optional dependencies. "
+            f'Install them with: pip install "sellable-mcp[{extra}]"'
+        ) from exc
 
     def missions() -> str:
         """List signed missions with current budgets and category limits."""
