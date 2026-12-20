@@ -1,7 +1,6 @@
 """Optional adapters. The operator token is never a tool argument."""
 import json
 
-
 _INSTALL_EXTRAS = {
     "langchain": "langchain",
     "crewai": "crewai",
