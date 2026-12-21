@@ -28,20 +28,36 @@ def request(url, headers, data=None):
         raise ValueError(f"Store returned HTTP {error.code}") from None
 
 
-def add(products, sku, name, category, price, stock):
+def safe_text(value, *secrets):
+    """Keep provider error context useful without echoing credentials."""
+    text = str(value or "")
+    for secret in secrets:
+        if secret:
+            text = re.sub(re.escape(str(secret)), "[redacted]", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?i)\b(?:shpat_|shpss_|shpca_|ck_|cs_)[a-z0-9_-]+", "[redacted]", text)
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]", text)
+    text = re.sub(r"(?i)(\b(?:access[_-]?token|api[_-]?key|password|secret)\s*[:=]\s*)[^\s,;&]+",
+                  r"\1[redacted]", text)
+    return " ".join(text.split())[:200]
+
+
+def add(products, sku, name, category, price, stock, label=None, secrets=()):
     sku = str(sku or "").strip().upper()
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku) or sku in products:
-        raise ValueError("Missing, invalid or duplicate SKU")
+    label = safe_text(label or sku or "product", *secrets)
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku):
+        raise ValueError(f"{label}: missing or invalid SKU")
+    if sku in products:
+        raise ValueError(f"{label}: duplicate SKU {safe_text(sku, *secrets)}")
     if type(stock) is not int or stock < 0:
-        raise ValueError(f"{sku}: expected tracked, nonnegative stock")
+        raise ValueError(f"{label}: expected tracked, nonnegative stock")
     if not all(isinstance(s, str) and s.strip() for s in (name, category)):
-        raise ValueError(f"{sku}: name and category required")
+        raise ValueError(f"{label}: name and category required")
     try:
         amount = Decimal(str(price)) * 100
         if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
-            raise ValueError(f"{sku}: expected positive INR with at most two decimals")
+            raise ValueError(f"{label}: expected positive INR with at most two decimals")
     except InvalidOperation:
-        raise ValueError(f"{sku}: invalid price") from None
+        raise ValueError(f"{label}: invalid price") from None
     products[sku] = dict(name=name.strip(), category=category.strip(), stock=stock,
                          price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
 
@@ -60,7 +76,7 @@ def local(path):
             if None in row or not all(re.fullmatch(r"[0-9]{1,12}", row[k] or "") for k in ("price_paise", "stock")):
                 raise ValueError(f"Invalid CSV row {reader.line_num}")
             add(products, row["sku"], row["name"], row["category"],
-                Decimal(row["price_paise"]) / 100, int(row["stock"]))
+                Decimal(row["price_paise"]) / 100, int(row["stock"]), label=f"row {reader.line_num}")
     return products
 
 
@@ -101,7 +117,10 @@ def shopify(domain, token=None, fetch=request):
         else:
             result = cli_query(domain, data)
         if result.get("errors"):
-            raise ValueError("Shopify GraphQL error: check scopes and API version")
+            first = result["errors"][0]
+            message = first.get("message", "") if isinstance(first, dict) else first
+            detail = safe_text(message, token)
+            raise ValueError(f"Shopify GraphQL error: {detail or 'check scopes and API version'}")
         data = result["data"]
         shop = data["shop"]
         if shop["currencyCode"] != "INR" or not shop["plan"]["partnerDevelopment"]:
@@ -110,10 +129,11 @@ def shopify(domain, token=None, fetch=request):
         for v in page["nodes"]:
             if v["product"]["status"] != "ACTIVE":
                 continue
+            label = safe_text(f"Shopify product {v.get('displayName') or v.get('sku') or 'unknown'}", token)
             if not v["inventoryItem"]["tracked"]:
-                raise ValueError("Enable Shopify inventory tracking")
+                raise ValueError(f"{label}: enable Shopify inventory tracking")
             add(products, v["sku"], v["displayName"], v["product"]["productType"],
-                v["price"], v["inventoryQuantity"])
+                v["price"], v["inventoryQuantity"], label=label, secrets=(token,))
         if not page["pageInfo"]["hasNextPage"]:
             return products
         cursor = page["pageInfo"]["endCursor"]
@@ -137,10 +157,15 @@ def woo(site, key, secret, fetch=request):
     while True:
         rows, meta = fetch(base + f"products?status=publish&per_page=100&page={page}", headers)
         for row in rows:
-            if row["type"] != "simple" or row["manage_stock"] is not True or len(row["categories"]) != 1:
-                raise ValueError("Use simple, tracked Woo products with exactly one category")
+            label = safe_text(f"woo product '{row.get('name') or 'unknown'}' (id {row.get('id') or 'unknown'})",
+                              key, secret)
+            if row["type"] != "simple":
+                raise ValueError(f"{label} is a {safe_text(row['type'], key, secret)} product; use a simple product")
+            if row["manage_stock"] is not True or len(row["categories"]) != 1:
+                raise ValueError(f"{label}: use a tracked product with exactly one category")
             add(products, row["sku"], row["name"], row["categories"][0]["slug"],
-                row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0)
+                row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0,
+                label=label, secrets=(key, secret))
         if page >= int(meta["X-WP-TotalPages"]):
             return products
         page += 1

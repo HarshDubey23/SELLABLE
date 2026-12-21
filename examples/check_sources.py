@@ -1,11 +1,41 @@
 """Offline provider contract tests. These fixtures never contact a live store."""
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from mcp_server.sources import shopify, woo
+from mcp_server.sources import local, shopify, woo
 
 
 class SourceContracts(unittest.TestCase):
+    def test_csv_duplicate_identifies_row_and_sku(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.csv"
+            path.write_text("sku,name,category,price_paise,stock\nA1,One,books,100,2\na1,Two,books,100,2\n",
+                            encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "row 3: duplicate SKU A1"):
+                local(path)
+
+    def test_woo_invalid_product_identifies_name_and_id(self):
+        def fetch(url, headers):
+            if "settings/" in url:
+                return {"value": "INR"}, {}
+            return [{"id": 42, "name": "Blue ink", "type": "variable", "manage_stock": True,
+                     "categories": [{"slug": "office"}]}], {"X-WP-TotalPages": "1"}
+
+        with self.assertRaisesRegex(ValueError, r"woo product 'Blue ink' \(id 42\) is a variable product"):
+            woo("https://example.invalid", "fixture-key", "fixture-secret", fetch)
+
+    def test_shopify_error_preserves_context_without_credentials(self):
+        response = {"errors": [{"message": "Access denied shpat_fixture123 api_key=private " + "x" * 250}]}
+        with self.assertRaises(ValueError) as raised:
+            shopify("fixture.myshopify.com", "shpat_fixture123", lambda *_: (response, {}))
+        message = str(raised.exception)
+        self.assertIn("Shopify GraphQL error: Access denied", message)
+        self.assertNotIn("shpat_fixture123", message)
+        self.assertNotIn("private", message)
+        self.assertLessEqual(len(message.removeprefix("Shopify GraphQL error: ")), 200)
+
     def test_shopify_pages_and_exact_price(self):
         def fetch(url, headers, data):
             self.assertTrue(url.endswith("/admin/api/2026-10/graphql.json"))
