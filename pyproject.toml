@@ -69,3 +69,16 @@ py-modules = []
 
 [tool.setuptools.package-data]
 mcp_server = ["landing.html", "review.html", "web/*"]
+
+# Coverage is reported, not gated: CI publishes the number first so a
+# fail-under floor can be agreed from a known baseline (issue #145).
+[tool.coverage.run]
+source = ["apps/api/gateway", "mcp_server"]
+
+[tool.coverage.report]
+show_missing = true
+
+
+
+
+
