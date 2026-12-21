@@ -77,8 +77,3 @@ source = ["apps/api/gateway", "mcp_server"]
 
 [tool.coverage.report]
 show_missing = true
-
-
-
-
-
