@@ -1,4 +1,4 @@
-.PHONY: install run check dev truth verify-readme test smoke seed eval audit-verify audit-trace verify demo-capture clean
+.PHONY: install run check dev truth verify-readme test coverage smoke seed eval audit-verify audit-trace verify demo-capture clean
 
 install:
 	pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
@@ -27,6 +27,11 @@ verify-readme:
 
 test:
 	pytest -q
+
+# Same suite with coverage, mirroring the CI coverage job (issue #145).
+# Writes coverage.xml next to the per-file terminal report.
+coverage:
+	pytest -q --cov=apps/api/gateway --cov=mcp_server --cov-report=term-missing --cov-report=xml:coverage.xml
 
 # Everything CI runs, in the order CI runs it, so a green run here means a
 # green run there. This exists because a README whose test count had

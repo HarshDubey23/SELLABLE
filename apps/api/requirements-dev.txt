@@ -1,7 +1,8 @@
 # Dev/test tooling only (F-07). CI installs both files; production installs
 # requirements.txt alone. Pinned exact — regenerate from a working venv:
-#   pip freeze | grep -iE "^(pytest|httpx|ruff|mypy|playwright)"
+#   pip freeze | grep -iE "^(pytest|pytest-cov|httpx|ruff|mypy|playwright)"
 pytest==9.2.0
+pytest-cov==7.1.0
 httpx==0.29.0
 ruff==0.17.7
 mypy==2.4.1
