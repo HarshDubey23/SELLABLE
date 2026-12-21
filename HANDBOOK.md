@@ -266,6 +266,7 @@ Every variable is listed with a comment in [`.env.example`](.env.example). The s
 from [`Dockerfile`](Dockerfile) and [`Dockerfile.mcp`](Dockerfile.mcp), with
 [`docker-compose.yml`](docker-compose.yml) for the API and [`fly.toml`](fly.toml) for Fly.io.
 Run the shop and cockpit locally with `python run.py`.
+To run the MCP sandbox as one always-on process from `Dockerfile.mcp`, see [Deploy the sandbox on Dockhold](deploy/dockhold/README.md).
 
 ## Evidence
 
