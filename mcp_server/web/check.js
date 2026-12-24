@@ -1,0 +1,48 @@
+(() => {
+  const get=id=>document.getElementById(id);
+  const store=get('checkStore'), country=get('checkCountry'), notice=get('checkNotice'), button=get('runCheck');
+  const names=new Intl.DisplayNames(['en'],{type:'region'});
+  const codes=['US','GB','CA','AU','IN','DE','FR','ES','IT','NL','SE','DK','IE','PL','JP','SG','AE','BR','MX','NZ'];
+  country.replaceChildren(...codes.map(c=>new Option(names.of(c),c)));
+  const asked=new URLSearchParams(location.search);
+  store.value=asked.get('store')||'';
+  if(codes.includes(asked.get('country')))country.value=asked.get('country');
+  const words={ok:'Works',fail:'Problem',skip:'Not tested'};
+  function row(check){
+    const li=document.createElement('li'), state=document.createElement('b'), text=document.createElement('span');
+    li.className='is-'+check.status;
+    state.textContent=words[check.status];
+    text.textContent=check.detail;
+    li.append(state,text);
+    return li;
+  }
+  get('checkForm').onsubmit=async e=>{
+    e.preventDefault();
+    if(button.disabled)return;
+    button.disabled=true;
+    get('checkReport').hidden=true;
+    notice.textContent='Shopping '+store.value.trim()+' like an agent. This takes about 10 seconds.';
+    try{
+      const r=await fetch('/check',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
+        body:JSON.stringify({store:store.value.trim(),country:country.value}),signal:AbortSignal.timeout(70000)});
+      const data=await r.json();
+      if(!r.ok){notice.textContent='Could not check this store: '+data.error;return}
+      const failed=data.checks.filter(c=>c.status==='fail').length;
+      notice.textContent='';
+      get('checkVerdict').textContent=failed
+        ?`${data.store}: ${failed} problem${failed>1?'s':''} an agent would hit before checkout`
+        :`${data.store}: no problems found up to the cart`;
+      get('checkList').replaceChildren(...data.checks.map(row));
+      get('copyCheck').textContent='Copy link to this check';
+      get('copyCheck').onclick=async()=>{
+        const link=location.origin+'/?'+new URLSearchParams({store:data.store,country:data.country})+'#check';
+        try{await navigator.clipboard.writeText(link);get('copyCheck').textContent='Link copied'}
+        catch{get('copyCheck').textContent=link}
+      };
+      get('checkReport').hidden=false;
+      get('checkVerdict').focus();
+    }catch{
+      notice.textContent='No answer in time. The store may be slow or blocking us. Try again in a few minutes.';
+    }finally{button.disabled=false}
+  };
+})();

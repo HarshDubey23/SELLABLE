@@ -178,6 +178,15 @@ def test_landing_bundles_game_and_client_without_external_build(sandbox):
     assert "{{" not in page
 
 
+def test_store_check_route_refuses_bad_input_and_rations_each_client(sandbox):
+    ask = {"store": "localhost", "country": "US"}
+    status, _, body = sandbox.post(ask, path="/check")
+    assert status == 422 and "not a store address" in body
+    assert sandbox.post({**ask, "query": "x"}, path="/check")[0] == 400
+    assert [sandbox.post(ask, path="/check")[0] for _ in range(9)] == [422] * 8 + [429]
+    assert sandbox.post({}, path="/proof")[0] == 200   # the other tools keep their own allowance
+
+
 def test_spoofed_forwarded_for_does_not_escape_the_rate_limit(sandbox):
     """#52: a fresh X-Forwarded-For per request used to be a fresh rate-limit key."""
     codes = [sandbox.post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, "nope",
