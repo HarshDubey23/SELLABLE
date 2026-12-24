@@ -125,6 +125,27 @@ def test_unknown_session_and_bad_requests(sandbox):
     assert e.value.code == 405
 
 
+def test_non_numeric_content_length_returns_bad_request(sandbox):
+    request = (
+        b"POST /mcp HTTP/1.1\r\n"
+        b"Host: 127.0.0.1\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: abc\r\n"
+        b"Connection: close\r\n"
+        b"\r\n"
+        b"{}"
+    )
+    with socket.create_connection(("127.0.0.1", sandbox.port), timeout=5) as conn:
+        conn.sendall(request)
+        response = bytearray()
+        while chunk := conn.recv(4096):
+            response.extend(chunk)
+
+    headers, separator, body = bytes(response).partition(b"\r\n\r\n")
+    assert separator
+    assert headers.split(b"\r\n", 1)[0].startswith(b"HTTP/1.1 400")
+    assert json.loads(body) == {"error": "bad body size"}
+
 def test_url_cannot_widen_beyond_the_catalog(sandbox):
     sid = _init(sandbox, "/mcp?budget=99999999&category=weapons")
     m = sandbox.tool(sid, "list_missions")["missions"][0]
