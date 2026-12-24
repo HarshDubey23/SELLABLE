@@ -146,6 +146,7 @@ def test_non_numeric_content_length_returns_bad_request(sandbox):
     assert headers.split(b"\r\n", 1)[0].startswith(b"HTTP/1.1 400")
     assert json.loads(body) == {"error": "bad body size"}
 
+
 def test_url_cannot_widen_beyond_the_catalog(sandbox):
     sid = _init(sandbox, "/mcp?budget=99999999&category=weapons")
     m = sandbox.tool(sid, "list_missions")["missions"][0]
