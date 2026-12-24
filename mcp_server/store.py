@@ -7,6 +7,7 @@ Everything lives in one directory (SELLABLE_HOME, default ~/.sellable):
     approvals.json single-use approvals minted by the gateway (10-minute expiry)
     orders.json    executed orders
     audit.jsonl    hash-chained log of every proposal, verdict and order
+    lock.db        empty; held while a process reads and updates the files above
 
 The agent talks to the server only through MCP tools, and no tool can create a mission,
 change a budget, read the key, or move money without a fresh gateway APPROVE.
@@ -20,6 +21,7 @@ import os
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -58,6 +60,21 @@ def _write(name: str, data: Any) -> None:
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(f)
+
+
+@contextmanager
+def locked():
+    """Hold the store for one whole tool call or command. Every MCP client starts its own server
+    process on the same directory, so an unlocked check-then-write could spend an approval twice."""
+    if database.get() is not None:  # merchant mode already runs each call in a transaction
+        yield
+        return
+    lock = sqlite3.connect(home() / "lock.db", timeout=30, isolation_level=None)
+    try:
+        lock.execute("BEGIN IMMEDIATE")  # the OS releases it if this process dies
+        yield
+    finally:
+        lock.close()
 
 
 # ---- signing key (user custody) -------------------------------------------------------------

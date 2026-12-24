@@ -541,7 +541,8 @@ def handle_message(msg: dict[str, Any]) -> str | None:
         if fn is None:
             return _error(req_id, -32602, f"unknown tool: {params.get('name')}")
         try:
-            out = fn(**(params.get("arguments") or {}))
+            with store.locked():
+                out = fn(**(params.get("arguments") or {}))
             refused = isinstance(out, dict) and (out.get("decision") == "REJECT"
                                                  or out.get("status") == "REFUSED"
                                                  or "error" in out)
