@@ -1,6 +1,6 @@
 """User-side CLI. This is the only place missions are created or revoked.
 
-    sellable-mcp check <store> [--country US] [--query "..."] [--json]   # shop a live store like an agent
+    sellable-mcp check <store> [--country US] [--query "..."] [--json | --markdown]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
                              [--forbid electronics] [--hours 24] [--intent "..."]
     sellable-mcp mission list
@@ -155,7 +155,9 @@ def _run(argv: list[str]) -> int:
     ck.add_argument("store", help="store address, for example www.allbirds.com")
     ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
-    ck.add_argument("--json", action="store_true", help="print the result as JSON")
+    output = ck.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print the result as JSON")
+    output.add_argument("--markdown", action="store_true", help="print the result as a Markdown table")
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
@@ -194,7 +196,7 @@ def _run(argv: list[str]) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "check":
-        from mcp_server.check import CannotCheck, check, report
+        from mcp_server.check import CannotCheck, check, report, report_markdown
         try:
             result = check(a.store, a.country, a.query)
         except CannotCheck as exc:
@@ -203,7 +205,7 @@ def _run(argv: list[str]) -> int:
         if a.json:
             _print(result)
         else:
-            print(report(result))
+            print(report_markdown(result) if a.markdown else report(result))
         return 0 if result["ok"] else 1
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main

@@ -297,11 +297,30 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
     return done()
 
 
+def _summary(result: dict) -> str:
+    failed = sum(c["status"] == "fail" for c in result["checks"])
+    return (f"{failed} problem{'s' * (failed != 1)} an agent would hit before checkout." if failed
+            else "No problems found up to the cart. Checkout, shipping and tax were not tested.")
+
+
+def _code(value) -> str:
+    """Store text is untrusted: a code span shows links, tags, mentions and formulas as plain characters."""
+    text = _text(value)
+    fence = "`" * (max(map(len, re.findall("`+", text)), default=0) + 1)
+    return f"{fence} {text} {fence}".replace("|", "\\|")  # a cell ends at a bare pipe, even inside a code span
+
+
+def report_markdown(result: dict) -> str:
+    """The same result as a table, for a GitHub Actions run's summary page."""
+    lines = [f"### {result['store']}, buyer in {result['country']}", "",
+             "| Status | Check | Detail |", "| --- | --- | --- |"]
+    lines += [f"| {'**FAIL**' if c['status'] == 'fail' else c['status']} | {c['name']} | {_code(c['detail'])} |"
+              for c in result["checks"]]
+    return "\n".join([*lines, "", _summary(result)])
+
+
 def report(result: dict) -> str:
     lines = [f"{result['store']}, buyer in {result['country']}", ""]
     lines += [f"  {c['status'].upper() if c['status'] == 'fail' else c['status']:<5} {c['name']:<9} {c['detail']}"
               for c in result["checks"]]
-    failed = sum(c["status"] == "fail" for c in result["checks"])
-    lines += ["", f"{failed} problem{'s' * (failed != 1)} an agent would hit before checkout." if failed
-              else "No problems found up to the cart. Checkout, shipping and tax were not tested."]
-    return "\n".join(lines)
+    return "\n".join([*lines, "", _summary(result)])
