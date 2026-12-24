@@ -8,7 +8,7 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
-## [2.4.0] - 2026-12-19
+## [2.4.0] - 2026-12-24
 
 ### Added
 - `sellable-mcp check <store>` shops a live store the way an AI agent does and stops before checkout. It reports items the cart refuses although search lists them in stock, and prices or currencies that differ between search and cart. See [the guide](docs/store-check.md).
