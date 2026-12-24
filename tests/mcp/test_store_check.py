@@ -116,6 +116,20 @@ def test_store_that_cannot_be_judged_is_not_reported_as_broken(shop, monkeypatch
         assert cli.main(["check", bad]) == 2
 
 
+@pytest.mark.parametrize("line", [
+    {"item": {"id": "a"}, "totals": []},
+    {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 10 ** 400}]},
+    {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": "20"}]},
+    {"item": None},
+])
+def test_malformed_cart_is_not_blamed_on_the_store(shop, monkeypatch, capsys, line):
+    """A traceback would exit 1, which means "an agent would hit a problem"."""
+    store = shop([[_variant("a")]], {})
+    monkeypatch.setattr(store, "create_cart", lambda args: {"id": "c", "currency": "USD", "line_items": [line]})
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "does not match UCP" in capsys.readouterr().err
+
+
 def test_endpoint_must_be_https():
     with pytest.raises(sc.CannotCheck, match="not an https address"):
         sc._fetch("http://shop.example/api")

@@ -56,7 +56,7 @@ def _fetch(url: str, payload: dict | None = None) -> dict:
         raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
     except (URLError, OSError) as exc:
         raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise CannotCheck(f"{_text(url)} did not return JSON") from exc
     if not isinstance(body, dict):
         raise CannotCheck(f"{_text(url)} returned unexpected JSON")
@@ -99,7 +99,7 @@ def check(store: str, country: str = "US", query: str = "") -> dict:
         raise CannotCheck(f"{_text(store)} is not a store address")
     try:
         return _walk(host, country, query)
-    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+    except (KeyError, TypeError, AttributeError, IndexError, StopIteration, OverflowError) as exc:
         raise CannotCheck(f"{host} sent a response that does not match UCP ({type(exc).__name__}: {_text(exc)})") from exc
 
 
