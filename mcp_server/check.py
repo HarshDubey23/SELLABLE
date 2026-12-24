@@ -8,8 +8,10 @@ checkout is created and no buyer details are sent.
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 import ipaddress
 import json
+import math
 import re
 import socket
 import time
@@ -23,6 +25,8 @@ SAMPLES = 3
 REUSE_S = 60
 _recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
 MAX_BYTES = 5_000_000
+MAX_RETRY_AFTER_S = 10
+_wait_on_429: ContextVar[bool] = ContextVar("wait_on_429", default=True)
 MINOR_DIGITS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
 
 
@@ -49,26 +53,45 @@ def _money(amount, currency) -> str:
     return f"{amount / 10 ** digits:.{digits}f} {_text(currency)}"
 
 
+def _retry_after_seconds(headers) -> float | None:
+    raw = headers.get("Retry-After") if headers else None
+    if raw is None:
+        return None
+    try:
+        seconds = float(str(raw).strip())
+    except ValueError:
+        return None
+    if not math.isfinite(seconds) or seconds < 0 or seconds > MAX_RETRY_AFTER_S:
+        return None
+    return seconds
+
+
 def _fetch(url: str, payload: dict | None = None) -> dict:
     if urlsplit(url).scheme != "https":
         raise CannotCheck(f"{_text(url)} is not an https address")
     req = Request(url, json.dumps(payload).encode() if payload else None, {
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "sellable-check"})
-    try:
-        with build_opener(_NoRedirect).open(req, timeout=20) as response:
-            body = json.loads(response.read(MAX_BYTES))
-    except HTTPError as exc:
-        if exc.code in (301, 302, 307, 308):
-            raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}. "
-                              "Agents must not follow that, so check the final host") from exc
-        if exc.code == 429:
-            raise CannotCheck(f"{urlsplit(url).netloc} is turning away requests for now (HTTP 429). "
-                              "Try again in a few minutes") from exc
-        raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
-    except (URLError, OSError) as exc:
-        raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
-    except (ValueError, RecursionError) as exc:
-        raise CannotCheck(f"{_text(url)} did not return JSON") from exc
+    for attempt in range(2):
+        try:
+            with build_opener(_NoRedirect).open(req, timeout=20) as response:
+                body = json.loads(response.read(MAX_BYTES))
+            break
+        except HTTPError as exc:
+            if exc.code in (301, 302, 307, 308):
+                raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}. "
+                                  "Agents must not follow that, so check the final host") from exc
+            if exc.code == 429:
+                delay = _retry_after_seconds(exc.headers) if attempt == 0 and _wait_on_429.get() else None
+                if delay is not None:
+                    time.sleep(delay)
+                    continue
+                raise CannotCheck(f"{urlsplit(url).netloc} is turning away requests for now (HTTP 429). "
+                                  "Try again in a few minutes") from exc
+            raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
+        except (URLError, OSError) as exc:
+            raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
+        except (ValueError, RecursionError) as exc:
+            raise CannotCheck(f"{_text(url)} did not return JSON") from exc
     if not isinstance(body, dict):
         raise CannotCheck(f"{_text(url)} returned unexpected JSON")
     return body
@@ -150,10 +173,13 @@ def check(store: str, country: str = "US", query: str = "", public: bool = False
     if not re.fullmatch(r"[A-Z]{2}", country):
         raise CannotCheck("country must be a two-letter code such as US")
     host = _host(store)
+    token = _wait_on_429.set(not public)
     try:
         return _walk(host, country, query, public)
     except (KeyError, TypeError, AttributeError, IndexError, StopIteration, OverflowError) as exc:
         raise CannotCheck(f"{host} sent a response that does not match UCP ({type(exc).__name__}: {_text(exc)})") from exc
+    finally:
+        _wait_on_429.reset(token)
 
 
 def _walk(host: str, country: str, query: str, public: bool) -> dict:
