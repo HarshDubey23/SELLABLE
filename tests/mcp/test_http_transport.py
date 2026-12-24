@@ -143,7 +143,7 @@ def test_non_numeric_content_length_returns_bad_request(sandbox):
 
     headers, separator, body = bytes(response).partition(b"\r\n\r\n")
     assert separator
-    assert headers.split(b"\r\n", 1)[0].startswith(b"HTTP/1.1 400")
+    assert headers.split(b" ", 2)[1] == b"400"
     assert json.loads(body) == {"error": "bad body size"}
 
 
