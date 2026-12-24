@@ -10,9 +10,13 @@ on PyPI as `sellable-mcp`.
 
 ### Added
 - The sandbox website opens on a store check: enter a store address and see what an AI agent would hit before checkout, without installing anything. It only contacts public hosts, walks a store at most once a minute and allows each client 10 checks a minute.
+- The store check covers stores that offer UCP over REST, which is what WooCommerce 11.4 does (#252).
+- An address the store publishes for agents that is missing or crashes is reported as a problem with the store. It used to end as "could not check".
 
 ### Fixed
 - The Vercel deployment counts each visitor separately for rate limits. All visitors shared one allowance before.
+- The store check no longer reports every item on a Salla store as refused, and no longer reports tax or an automatic discount listed on its own cart line as a price mismatch.
+- The store check sends the `UCP-Agent` header and a browse filter, which strict UCP stores require, and repeats the store's own explanation when it refuses.
 
 ## [2.4.0] - 2026-12-24
 

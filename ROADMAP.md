@@ -12,7 +12,6 @@ Last updated: December 2026.
 `sellable-mcp check` ([guide](docs/store-check.md)) tells a store owner where
 an AI agent gets stuck. Results from real stores decide what comes next.
 
-- Support UCP's REST transport, which WooCommerce uses
 - Check several buyer countries in one run
 - Compare the agent's price with the price on the product page
 - Follow the cart link and confirm a person can finish the purchase

@@ -8,7 +8,7 @@ Shoppers can now ask an assistant to find and buy things. The assistant talks to
 uvx sellable-mcp@latest check www.your-store.com
 ```
 
-It needs version 2.4.0 or newer. With pip: `python -m pip install --upgrade sellable-mcp`, then `sellable-mcp check www.your-store.com`.
+It needs version 2.4.0 or newer, and 2.5.0 for WooCommerce. With pip: `python -m pip install --upgrade sellable-mcp`, then `sellable-mcp check www.your-store.com`.
 
 The [website](https://sellable-mcp.vercel.app/) runs the same check with nothing to install. Use the command to search for a particular product, get JSON or run it every day.
 
@@ -16,7 +16,7 @@ The [website](https://sellable-mcp.vercel.app/) runs the same check with nothing
 
 1. Reads the store's [UCP](https://ucp.dev/) profile at `/.well-known/ucp` and finds its agent endpoint.
 2. Searches the catalog the way an agent does.
-3. Puts one unit of up to three in-stock products in a throwaway cart, one at a time. The cart must accept each one at the price and currency search gave.
+3. Puts one unit of up to three in-stock products in a throwaway cart, one at a time. The cart must accept each one at the price and currency search gave. Tax or a discount that the cart lists on its own line is not a mismatch.
 4. Tries one sold-out variant. The cart must refuse it.
 
 Each cart is cancelled right away. The check never creates a checkout, never places an order and sends no buyer details beyond a country.
@@ -34,6 +34,7 @@ Each cart is cancelled right away. The check never creates a checkout, never pla
 | Search says in stock, the cart refused it | A bundle, free gift, promo or subscription item listed as an ordinary product, a deleted variant still in the catalog, or a market you do not sell to |
 | The cart charges a different price or currency | Market pricing, automatic price rules or cart scripts that the catalog does not show |
 | Search says sold out, the cart accepted it | Inventory policy and catalog sync |
+| The store sends agents to an address that does not work, or the cart does not work | The store's profile names an endpoint that is missing (HTTP 404) or crashes (HTTP 500). Look at the plugin or app that publishes it, and its error log |
 | "Could not check" with HTTP 403 or 429 | A bot rule on your CDN is blocking agents, or you ran the check too often. Wait a few minutes and try once more |
 
 Some refusals are deliberate, such as a gift that needs a minimum spend. The agent still promised it to a buyer, so consider hiding it from the agent catalog.
@@ -70,7 +71,8 @@ jobs:
 
 ## Limits
 
-- It needs a UCP endpoint that speaks MCP. Shopify stores have one by default. WooCommerce's REST endpoint is not supported yet.
+- It needs a UCP endpoint that offers product search and a cart, over MCP or REST. Shopify stores have one by default. In WooCommerce 11.4 or newer it is under **WooCommerce > Settings > AI tools**. On 25 December 2026 the check also completed on live Wix, Tiendanube and Salla stores.
+- Some stores answer only agents they have approved, such as WooCommerce stores hosted on WordPress.com. The check then repeats the refusal and exits with 2.
 - It samples three products. A pass is not proof that every product works.
 - It stops at the cart. Checkout, payment, shipping and tax are not tested.
 - It does not cover agents that click through your web pages.
