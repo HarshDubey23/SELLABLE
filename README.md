@@ -21,7 +21,7 @@ www.your-store.com, buyer in US
 1 problem an agent would hit before checkout.
 ```
 
-That is a real result from 24 December 2026 with the store and product names shortened. No account, API key or AI model is needed, and no order is placed. It works with Shopify stores and any other store that offers [UCP](https://ucp.dev/) over MCP. You need [uv](https://docs.astral.sh/uv/) or Python 3.11+.
+That is a real result from 24 December 2026 with the store and product names shortened. No account, API key or AI model is needed, and no order is placed. It works with Shopify and any other store that offers [UCP](https://ucp.dev/), including WooCommerce 11.4 from version 2.5.0. You need [uv](https://docs.astral.sh/uv/) or Python 3.11+.
 
 [How the check works](docs/store-check.md) · [Run it every morning](docs/store-check.md#run-it-every-morning) · [Test your own agent](#test-your-own-shopping-agent) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
