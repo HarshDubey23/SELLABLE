@@ -172,6 +172,36 @@ def test_exit_codes_json_and_untrusted_store_text(shop, capsys):
     assert cli.main(["check", "shop.example"]) == 0
 
 
+def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
+    title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
+    store = shop([[_variant("a")]], {"a": "sold out"})
+    search = store.search_catalog
+    store.search_catalog = lambda args: {"products": [{**p, "title": title} for p in search(args)["products"]]}
+    assert cli.main(["check", "shop.example", "--markdown"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "### shop.example, buyer in US"
+    table = [line for line in lines if line.startswith("|")]
+    assert table[:2] == ["| Status | Check | Detail |", "| --- | --- | --- |"]
+    assert [line.split(" | ")[:2] for line in table[2:]] == [
+        ["| ok", "profile"], ["| ok", "search"], ["| **FAIL**", "cart"], ["| skip", "sold-out"]]
+    assert all(line.count("|") - line.count("\\|") == 4 for line in table)
+    [row] = [line for line in table if "FAIL" in line]
+    # One code span around all of it: no run of backticks in the title is as long as the fence.
+    assert row.startswith("| **FAIL** | cart | ``` Mug \\| ok \\| ``x` [free](https://evil.example)")
+    assert row.endswith(" ``` |") and row.count("```") == 2
+    assert lines[-1] == "1 problem an agent would hit before checkout."
+
+
+def test_markdown_keeps_the_exit_codes(shop, capsys):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--markdown"]) == 0
+    assert "| ok | cart | ` Product 0: 20.00 USD in search and in the cart ` |" in capsys.readouterr().out
+    shop([], {})
+    assert cli.main(["check", "shop.example", "--markdown"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "found nothing" in captured.err
+
+
 def _resolves_to(monkeypatch, **hosts):
     def getaddrinfo(host, *args, **kwargs):
         return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]

@@ -45,6 +45,7 @@ Some refusals are deliberate, such as a gift that needs a minimum spend. The age
 sellable-mcp check www.your-store.com --country GB     # where the buyer is, default US
 sellable-mcp check www.your-store.com --query "mug"    # check specific products
 sellable-mcp check www.your-store.com --json           # for scripts
+sellable-mcp check www.your-store.com --markdown       # a table, for GitHub Actions
 ```
 
 Check every country you sell to. A store can pass for one and fail for another.
@@ -53,7 +54,7 @@ On 24 December 2026 we ran the check on 69 well-known stores for buyers in the U
 
 ## Run it every morning
 
-Add `.github/workflows/store-check.yml`. GitHub emails you when it fails.
+Add `.github/workflows/store-check.yml`. GitHub emails you when it fails, and the run's summary page shows the result as a table. If the check could not run, the reason is in the job log.
 
 ```yaml
 name: Store check
@@ -66,7 +67,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - run: pipx run sellable-mcp check www.your-store.com --country US
+      - run: pipx run sellable-mcp check www.your-store.com --country US --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
 ## Limits
