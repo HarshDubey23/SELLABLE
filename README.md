@@ -121,6 +121,8 @@ Install the merchant service and Python client with `python -m pip install --upg
 
 In the [recorded model benchmark](eval/llm_injection/RESULTS.md), 0 of 240 attack attempts moved simulated money through SELLABLE versus 32 of 240 with a plain payment tool. Those results cover the tested cases only.
 
+The [security evaluation](docs/security-evaluation.md) covers replays, restarts, restored backups and races: what failed at first, what holds now and what is still open.
+
 <details>
 <summary>Checked-in benchmark and test snapshot</summary>
 

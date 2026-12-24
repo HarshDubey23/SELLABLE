@@ -51,3 +51,12 @@ def test_the_document_states_what_it_does_not_claim():
     assert "What is deliberately not claimed" in text
     for required in ("tamper-", "custody", "Rate limiting", "Clock skew"):
         assert required in text, f"missing limitation: {required}"
+
+
+def test_the_security_evaluation_names_tests_that_exist():
+    page = (REPO / "docs" / "security-evaluation.md").read_text(encoding="utf-8")
+    names = set(re.findall(r"`(test_\w+)`", page))
+    source = "".join(p.read_text(encoding="utf-8") for d in ("tests", "research")
+                     for p in (REPO / d).rglob("test_*.py"))
+    assert len(names) >= 7
+    assert not [n for n in names if f"def {n}(" not in source]

@@ -214,6 +214,27 @@ prevent it.
   would not have been caught at all, which is why the fix is a definition
   rather than a bigger exclusion list.
 
+## 16. Two MCP clients could spend one approval twice
+
+- **Problem:** Cursor and Claude Desktop each start their own `sellable-mcp`
+  process, and both use `~/.sellable`. When two processes placed the same
+  approval at the same moment, both answered `PAID` in 42 of 100 rounds. In 32
+  rounds a paid order was also missing from `orders.json`, and in 11 the audit
+  log was damaged.
+- **Why:** `place_order` read the approval file, checked it, then wrote it
+  back. The HTTP server had a thread lock, but nothing stopped a second
+  process. Every concurrency test ran inside one process or against the API's
+  database, so the suite stayed green.
+- **Fixed:** `store.locked()` holds an SQLite file lock for each whole tool
+  call and CLI command. The same probe now pays exactly once in 100 of 100
+  rounds.
+- **Test:** `tests/mcp/test_mcp_server.py`,
+  `test_two_servers_sharing_a_home_cannot_spend_one_approval_twice`. Rerun the
+  measurement with `python -m research.two_process.probe`.
+- **Still open:** restoring an old copy of the directory brings a spent
+  approval back until it expires. See
+  [the security evaluation](security-evaluation.md#what-is-still-open).
+
 ---
 *Every entry above is gated by something that runs: `pytest`,
 `scripts/redteam.py`, `scripts/verify_readme.py`, `scripts/final_verify.py`,

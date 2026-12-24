@@ -1,10 +1,11 @@
 # Documentation
 
-Four things a reviewer usually wants, in the order they usually want them.
+Five things a reviewer usually wants, in the order they usually want them.
 
 | | |
 |---|---|
-| [`WHAT_BROKE.md`](WHAT_BROKE.md) | Fifteen real failures from building this, including the two that would have cost someone money. Start here if you want to know whether the engineering is honest. |
+| [`WHAT_BROKE.md`](WHAT_BROKE.md) | Sixteen real failures from building this, including the ones that would have cost someone money. Start here if you want to know whether the engineering is honest. |
+| [`security-evaluation.md`](security-evaluation.md) | Replays, revoked missions, restarts, restored backups and races: what failed at first, what holds now and what is still open. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the pieces fit, and which of them can reach a payment API. |
 | [`architecture/security-claims.md`](architecture/security-claims.md) | Every security claim with the file and the test that backs it. `tests/test_security_claims_doc.py` parses this table and fails the build when a path in it stops existing. |
 | [`generated/truth.json`](generated/truth.json) | Every number in the README, produced by `scripts/generate_truth.py` running the thing it measures. Nothing in the README is typed by hand. |

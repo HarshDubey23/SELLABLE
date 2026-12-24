@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -734,3 +735,41 @@ def test_search_uses_the_catalog_in_place_now(monkeypatch):
                                                "attributes": {}, "stock": 3}})
     monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
     assert [r["sku"] for r in srv.tool_search_catalog("teapot")["results"]] == [sku]
+
+
+def test_two_servers_sharing_a_home_cannot_spend_one_approval_twice(tmp_path):
+    """Every MCP client starts its own server process, and they all share SELLABLE_HOME."""
+    rounds = 8
+    servers = [Client(tmp_path), Client(tmp_path)]
+    try:
+        for i in range(rounds):
+            r = cli(tmp_path, "mission", "new", "--budget", "500", "--category", "books")
+            approval = servers[0].tool("propose_purchase", mission_id=json.loads(r.stdout)["mission_id"],
+                                       items=[{"sku": "XKIDS-001", "qty": 1}])
+            request = json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {
+                "name": "place_order", "arguments": {"approval_id": approval["approval_id"]}}})
+            for s in servers:
+                s.p.stdin.write(request + "\n")
+                s.p.stdin.flush()
+            replies = [json.loads(s.p.stdout.readline())["result"] for s in servers]
+            assert sorted(x.get("structuredContent", x).get("status", str(x)) for x in replies) == [
+                "PAID", "REFUSED"]
+        assert len(json.loads(cli(tmp_path, "orders").stdout)) == rounds, "a paid order is missing"
+        assert json.loads(cli(tmp_path, "audit", "verify").stdout)["ok"]
+    finally:
+        for s in servers:
+            s.close()
+
+
+def test_an_order_waits_while_another_process_holds_the_store(setup, monkeypatch):
+    from mcp_server import store
+    c, mid, home = setup
+    ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": "XKIDS-001", "qty": 1}])
+    monkeypatch.setenv("SELLABLE_HOME", str(home))
+    with store.locked():
+        c.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {
+            "name": "place_order", "arguments": {"approval_id": ok["approval_id"]}}}) + "\n")
+        c.p.stdin.flush()
+        time.sleep(0.5)
+        assert store.orders() == {}
+    assert json.loads(c.p.stdout.readline())["result"]["structuredContent"]["status"] == "PAID"
