@@ -17,6 +17,7 @@ on PyPI as `sellable-mcp`.
 - `sellable-mcp check` waits up to 10 seconds and tries once more when a store answers HTTP 429 with a `Retry-After` header (#257, by [RealAkhlys](https://github.com/RealAkhlys)).
 
 ### Fixed
+- Two MCP clients that share one `SELLABLE_HOME` could spend a single-use approval twice. Tool calls and CLI commands now take turns (#261). See the [security evaluation](docs/security-evaluation.md).
 - The Vercel deployment counts each visitor separately for rate limits. All visitors shared one allowance before.
 - The store check no longer reports every item on a Salla store as refused, and no longer reports tax or an automatic discount listed on its own cart line as a price mismatch.
 - The store check sends the `UCP-Agent` header and a browse filter, which strict UCP stores require, and repeats the store's own explanation when it refuses.
