@@ -237,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            return self._send(400, json.dumps({"error": "invalid body size"}))
+            return self._send(400, json.dumps({"error": "bad body size"}))
         if length <= 0 or length > MAX_BODY:
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
