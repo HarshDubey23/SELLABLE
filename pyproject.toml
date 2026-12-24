@@ -20,12 +20,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sellable-mcp"
 version = "2.4.0"
-description = "Test AI shopping agents with signed budgets, human review and simulated checkout over MCP"
+description = "Check whether AI agents can buy from an online store, and test your own shopping agent safely"
 readme = "mcp_server/README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Harsh Dubey", email = "harshimp123455@gmail.com" }]
-keywords = ["mcp", "mcp-server", "ai-agents", "agentic-commerce", "prompt-injection", "llm-security", "payments"]
+keywords = ["mcp", "mcp-server", "ai-agents", "agentic-commerce", "ucp", "shopify", "prompt-injection", "llm-security", "payments"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

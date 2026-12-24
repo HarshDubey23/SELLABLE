@@ -8,29 +8,35 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
-### Changed
-- The README opens with what SELLABLE is for: testing shopping agents before they touch money. The individual walkthroughs moved to a "More ways to try it" section.
-- `docs/engineering/PROTOCOL_POSITION.md` now states what SELLABLE implements for ACP, AP2, UCP, x402 and NPCI UAP and what it does not, and calls the adapters ACP-style and AP2-inspired rather than implying conformance. AP2 is now maintained at the FIDO Alliance.
-- The hackathon submission files moved from `docs/submission/` to `docs/archive/submission/`, with the other superseded material.
-- The HANDBOOK repository map lists the protocol adapters and persistence layer, marks the negotiation, growth, upsell and chaos modules as demos whose proposals still go through the gateway, and no longer quotes a stale test count.
-- ROADMAP.md groups open issues by what they do for users, and the README links to it.
-
-### Fixed
-- The reference-client interop tests now pass with version 2 of the official MCP Python SDK as well as version 1. A full stdio and Streamable HTTP purchase was checked against SDK 2.3.0; the 2.x client renamed result fields to snake_case and yields two streams instead of three, which only the tests depended on.
-- The HTTP rate limit no longer trusts a client-supplied `X-Forwarded-For`. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies so the limit keys on the address your own proxy appended (#55).
-- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37).
-
-## [2.4.0] - 2026-12-19
+## [2.4.0] - 2026-12-24
 
 ### Added
+- `sellable-mcp check <store>` shops a live store the way an AI agent does and stops before checkout. It reports items the cart refuses although search lists them in stock, and prices or currencies that differ between search and cart. See [the guide](docs/store-check.md).
 - Command summaries and argument descriptions in `sellable-mcp --help` and every subcommand help page (#155).
 - `langchain-sellable`, a LangChain toolkit package in `integrations/langchain-sellable`. It reuses the existing merchant client and framework adapter, and its tests check that no tool takes an amount, price or payee and that an order needs a human approval.
 - [OWASP Agentic Top 10 mapping](docs/owasp-agentic-top10.md) for the eight adversarial scenarios, with a test that fails when a scenario is missing from it.
 - An asynchronous Python merchant client with concurrent requests and no additional dependencies (#176).
 - Page through `search_catalog` results by passing `next_cursor` back as `cursor`. Python's `search_page` and TypeScript's `searchPage` expose the cursor (#168).
+- A LangGraph example that pauses for human review on `PENDING` (#230).
+- Optional `langchain`, `crewai`, `openai-agents` and `mcp-client` install extras, with a clear hint when one is missing (#237).
+- `sellable-merchant` option reference (#235), a Dockhold deployment guide (#241) and test coverage in CI (#238).
 - Dependabot now opens weekly update PRs for the root Python package and the root Dockerfiles (#202).
 
+### Changed
+- `docs/engineering/PROTOCOL_POSITION.md` now states what SELLABLE implements for ACP, AP2, UCP, x402 and NPCI UAP and what it does not, and calls the adapters ACP-style and AP2-inspired rather than implying conformance. AP2 is now maintained at the FIDO Alliance.
+- The hackathon submission files moved from `docs/submission/` to `docs/archive/submission/`, with the other superseded material.
+- The HANDBOOK repository map lists the protocol adapters and persistence layer, marks the negotiation, growth, upsell and chaos modules as demos whose proposals still go through the gateway, and no longer quotes a stale test count.
+- ROADMAP.md groups open issues by what they do for users, and the README links to it.
+- The README leads with the store check. The remaining playground walkthroughs moved to `docs/walkthroughs.md`.
+
 ### Fixed
+- The reference-client interop tests now pass with version 2 of the official MCP Python SDK as well as version 1. A full stdio and Streamable HTTP purchase was checked against SDK 2.3.0; the 2.x client renamed result fields to snake_case and yields two streams instead of three, which only the tests depended on.
+- The HTTP rate limit no longer trusts a client-supplied `X-Forwarded-For`. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies so the limit keys on the address your own proxy appended (#55).
+- `search_catalog` now matches whole words, ignores attribute keys and JSON booleans, and ranks name/family matches ahead of description matches (#37, #77).
+- Unused approvals now reserve budget, so two proposals cannot together exceed a mission (#46).
+- `sellable-mcp config` works from a virtual environment in desktop clients (#75).
+- Buyer budget ceilings are parsed exactly, and oversized amounts are capped (#220).
+- Source import errors name the product that failed (#239), and a non-numeric `Content-Length` gets the standard error (#248).
 - `sellable-merchant` setup mistakes (bad or missing CSV, missing WooCommerce credentials, port in use, unknown category) exit with a one-line error naming the problem instead of a traceback (#160).
 - `sellable-mcp mission new` writes JSON to stdout and the signing confirmation to stderr (#154).
 - CSV catalog imports accept required columns in any order, ignore extra columns and identify missing required columns (#162).
@@ -41,7 +47,7 @@ on PyPI as `sellable-mcp`.
 
 - Python 3.10 support. It reached end of life in October 2026, and current FastAPI, uvicorn and google-genai releases need 3.11. `requires-python` is now `>=3.11` and CI tests 3.11 and 3.13 on every OS.
 
-Thanks to @A3GlS, @Brilliancoder, @Gauravkkaushal, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @Kadafimuamar, @kr-subh, @mahdi-taghi, @sapeyasapeya-create, @vashisht-k, @XNikhil44, @Yarfer800.
+Thanks to @A3GlS, @Brilliancoder, @Chandan-yad, @chhayankjain, @dantebo3010, @Gauravkkaushal, @HarshitSaini111, @hunkyukang, @ItxJack, @itsapexdanav, @Jiteshhh001, @k48561276-a11y, @Kadafimuamar, @kr-subh, @mahdi-taghi, @Maziar110, @Narasimhamanam, @Pybsama, @riya-mishra10, @sameershaik22, @sapeyasapeya-create, @vashisht-k, @Vedantaware15, @XNikhil44, @Yarfer800.
 
 ## [2.3.0] - 2026-12-17
 

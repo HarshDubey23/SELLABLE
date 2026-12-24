@@ -1,18 +1,43 @@
 # SELLABLE
 
-**Test your AI shopping agent before it touches money.**
+**Can an AI agent buy from your store?** Find out with one command.
 
-SELLABLE is an open-source MCP server and GitHub Action for teams building shopping agents. Your agent may only propose SKUs and quantities. SELLABLE prices the basket from your own catalog, checks it against the budget and rules the user signed, binds a single-use approval to that exact basket and records every decision in a tamper-evident audit log. Orders are simulated: nothing is charged.
+```sh
+uvx sellable-mcp@latest check www.your-store.com
+```
 
-It answers the questions you should ask before an agent goes near checkout. Can a prompt-injected product listing make it overspend? Does a retried checkout order twice? Can it buy from a category the user ruled out? Does a change to your agent alter what it would buy?
+Assistants now shop through a store's agent endpoint instead of its web pages. When that path breaks, the storefront still looks fine and your analytics stay quiet. SELLABLE shops the store the way an agent does, stops before checkout and shows what broke:
 
-[Try it in one minute](#try-it-in-one-minute) · [Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Open playground](https://sellable-mcp.vercel.app/#studio) · [Protocol support](docs/engineering/PROTOCOL_POSITION.md) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
+```text
+www.your-store.com, buyer in US
+
+  ok    profile   UCP 2026-08-25, agents can connect
+  ok    search    10 products, 66 variants with a price and stock state
+  FAIL  cart      Lounge Bundle: search says in stock at 178.00 USD, the cart refused it. The store said: Invalid cart, please contact customer service.
+  ok    cart      Waffle Duvet Cover: 199.00 USD in search and in the cart
+  ok    cart      Waffle Sham Set: 69.00 USD in search and in the cart
+  ok    sold-out  Throw Blanket (Cream / Throw): the cart refuses it, as search says
+
+1 problem an agent would hit before checkout.
+```
+
+That is a real result from 24 December 2026 with the store and product names shortened. No account, API key or AI model is needed, and no order is placed. It works with Shopify stores and any other store that offers [UCP](https://ucp.dev/) over MCP. You need [uv](https://docs.astral.sh/uv/) or Python 3.11+.
+
+[How the check works](docs/store-check.md) · [Run it every morning](docs/store-check.md#run-it-every-morning) · [Test your own agent](#test-your-own-shopping-agent) · [PyPI](https://pypi.org/project/sellable-mcp/) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/ci.yml)
 [![Cart replay](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/cart.yml)
 [![Merchant integration](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml/badge.svg)](https://github.com/HarshDubey23/SELLABLE/actions/workflows/merchant.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
+
+## Test your own shopping agent
+
+Building the agent instead of the store? SELLABLE is also an MCP server and GitHub Action that tests an agent before it touches money. Your agent may only propose SKUs and quantities. SELLABLE prices the basket from your catalog, checks it against the budget and rules the user signed, binds a single-use approval to that exact basket and records every decision in a tamper-evident audit log. Orders are simulated: nothing is charged.
+
+It answers three questions. Can a prompt-injected product listing make the agent overspend? Does a retried checkout order twice? Does a change to your agent alter what it would buy?
+
+[Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Open playground](https://sellable-mcp.vercel.app/#studio) · [More walkthroughs](docs/walkthroughs.md) · [Protocol support](docs/engineering/PROTOCOL_POSITION.md)
 
 [![Find and fix an over-budget order and export the review](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
 
@@ -83,6 +108,7 @@ To run a similar check through the installed command, over stdio and with missio
 
 | What you want to do                                                             | Start here                                                                                                                                  |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Check a live store                                                              | `uvx sellable-mcp@latest check www.your-store.com` · [guide](docs/store-check.md) |
 | Try the published MCP server locally                                            | Run `uvx sellable-mcp serve --http --sandbox` with [uv](https://docs.astral.sh/uv/) and open [localhost](http://127.0.0.1:8765/)            |
 | Connect a desktop client to a signed mission                                    | [MCP setup and client configuration](mcp_server/README.md)                                                                                  |
 | Test your own products without uploading them                                   | [CSV adapter and SDK test](examples/SHOP.md)                                                                                                |
@@ -90,25 +116,6 @@ To run a similar check through the installed command, over stdio and with missio
 | Build an agent                                                                  | [Python](mcp_server/client.py) · [TypeScript](sdk/typescript/index.ts) · [LangChain, CrewAI and OpenAI Agents](docs/merchant.md#frameworks) |
 
 Install the merchant service and Python client with `python -m pip install --upgrade sellable-mcp` (2.2.0 or newer). The TypeScript client and sample inventory live in the [GitHub checkout](https://github.com/HarshDubey23/SELLABLE). Public playground sessions can reset on serverless instance changes. For longer tests use a private local instance.
-
-## More ways to try it
-
-**Use a real store.** [Run Shop locally](docs/live-shopping.md) to search boAt Lifestyle or Bombay Shaving Company, recheck a proposed basket and open it on the merchant site. The budget covers the merchandise subtotal. Review shipping, taxes and final charges at checkout. [Watch the store flow](docs/assets/live-shopping.mp4).
-
-**Try the retry test.** Select **Run checkout test**. The sandbox places a simulated order, retries the same approval and verifies that only one order exists. A new approval is a separate case. No real payment is made.
-
-**Review a batch.** Open **Order review → Try sample orders**. Filter by budget, inspect A101 and reduce four notebooks to three. Save the edit and download the report. [Use your own files](docs/cart-lab.md#review-a-batch).
-
-**Run it with agent output.** Download **buyer.py** from the playground. In the download folder, use [uv](https://docs.astral.sh/uv/) to run the test. The second command reads your agent’s JSON array instead of the selected basket.
-
-```sh
-uv run buyer.py
-uv run buyer.py agent.json
-```
-
-Try `[{"sku":"XKIDS-001","qty":6}]` in `agent.json`. The order exceeds the ₹2,000 limit. Expect exit code 1 and `R1_BUDGET`. Each invocation uses an isolated sample catalog. This is a local test harness for trusted developers. Keep agent output in the JSON file and give the agent no access to the signing process.
-
-**Use your own inventory.** [Open Cart Lab](https://sellable-mcp.vercel.app/#cart), load a [CSV](docs/cart-lab.md#use-a-private-catalog), then paste your agent’s SKU and quantity list under **Paste an agent's proposed cart**. Prices come from your CSV. The browser preview never places an order.
 
 ## Evidence
 
@@ -133,6 +140,7 @@ See the [generated evidence](docs/generated/truth.json) for the recorded commit 
 
 ## Help improve the checks
 
+- **Store owners and agencies.** Run the check on your store. If the result is wrong or it cannot run, [tell us](https://github.com/HarshDubey23/SELLABLE/issues/new?template=store_check.yml). No code needed.
 - **No code required.** [Try the Overspend Challenge](CHALLENGE.md). Share a synthetic test case that a shopping assistant should refuse.
 - **Integration users.** [Report a setup problem](https://github.com/HarshDubey23/SELLABLE/issues/new?template=bug_report.yml) with your client, version and redacted output.
 - **Developers.** See the [roadmap](ROADMAP.md) for where help matters most, [run the merchant checks](docs/merchant.md#verify-and-recover) or [pick an open issue](https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22). Check for an existing PR before starting.

@@ -15,7 +15,7 @@ mistakes an adapter for conformance.
 | :--- | :--- | :--- | :--- |
 | **ACP** (Agentic Commerce Protocol) | OpenAI and Stripe | An ACP-style adapter at `/protocol/acp/checkout_sessions` that maps `{id, quantity}` line items to `{sku, qty}` and runs the normal gateway | Conformance with the published ACP schemas, delegated payment tokens, order webhooks |
 | **AP2** (Agent Payments Protocol) | Created by Google, contributed to the FIDO Alliance in 2026 | An AP2-inspired adapter at `/protocol/ap2/mandates/evaluate` that verifies SELLABLE's own signed intent and cart mandates and binds their ceiling, scope and expiry through rule R12 | The official AP2 types and JSON schemas, the current checkout and payment mandate names, interoperability tests against the AP2 samples |
-| **UCP** (Universal Commerce Protocol) | Google with retail partners | Nothing yet | A checkout adapter and conformance checks |
+| **UCP** (Universal Commerce Protocol) | Google with retail partners | [`sellable-mcp check`](../store-check.md) shops a live store over UCP's MCP transport: profile, catalog search and cart | A checkout adapter, conformance checks and the REST transport |
 | **x402** | Coinbase, now the x402 Foundation | A deliberate `501` stub. SELLABLE refuses rather than simulate an irreversible crypto rail | Everything; out of scope until there is a safe test rail |
 | **NPCI UAP** (UPI agent payments) | NPCI | Signed missions, rupee budgets and paise-exact arithmetic that a UPI agent flow would need | Any UAP message format; SELLABLE has nothing to test against yet |
 

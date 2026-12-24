@@ -13,6 +13,8 @@ Four things a reviewer usually wants, in the order they usually want them.
 
 | | |
 |---|---|
+| [`store-check.md`](store-check.md) | Check whether AI agents can buy from a live store. |
+| [`walkthroughs.md`](walkthroughs.md) | More ways to try the agent playground. |
 | `architecture/` | Diagrams and the deeper notes: the trust boundary, the execution lifecycle, the money-safety argument, and the Mermaid sources they render from. |
 | `engineering/` | Failure recovery in detail, and where SELLABLE sits relative to the agent-payment protocols. |
 | `submission/` | Buildathon form answers, the pitch script, and the deploy runbook. |

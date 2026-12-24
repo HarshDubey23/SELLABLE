@@ -50,7 +50,7 @@ No model is needed. Create a mission with a budget, then call the MCP tools or t
 - reuse an approval, or use one after the mission was revoked or expired;
 - change the audit log without `sellable-mcp audit verify` noticing.
 
-See the [60-second start](README.md#60-second-start) to run it locally. Found a way? Report it privately through [SECURITY.md](SECURITY.md). Once it's fixed, you're credited here and in the release notes.
+See the [one-minute start](README.md#try-it-in-one-minute) to run it locally. Found a way? Report it privately through [SECURITY.md](SECURITY.md). Once it's fixed, you're credited here and in the release notes.
 
 ## Hall of fame
 
