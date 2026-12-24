@@ -11,7 +11,15 @@ python -m mcp_server.proof
 
 The proof runs offline with a temporary signing key. Look for one simulated order, a refused replay and a verified audit. No model, card or merchant credentials are needed.
 
-**Let an AI agent shop within a signed budget.**
+## Check a live store
+
+```sh
+uvx sellable-mcp@latest check www.your-store.com
+```
+
+This shops a store the way an AI agent does and stops before checkout. It reports items that search lists as in stock but the cart refuses, and prices or currencies that change on the way. No account, API key or AI model. Needs 2.4.0 or newer. [Guide and limits](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/store-check.md).
+
+## Let an AI agent shop within a signed budget
 
 [Try the browser sandbox](https://sellable-mcp.vercel.app/#try) · [Connect your client](https://sellable-mcp.vercel.app/#connect) · [Source and tests](https://github.com/HarshDubey23/SELLABLE)
 

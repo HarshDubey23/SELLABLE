@@ -1,0 +1,167 @@
+"""Shop a live store the way an AI agent does, and stop before checkout.
+
+    sellable-mcp check www.allbirds.com --country US
+
+Reads the store's UCP profile, searches its catalog, puts single items in a
+throwaway cart and compares what search promised with what the cart says. No
+checkout is created and no buyer details are sent.
+"""
+from __future__ import annotations
+
+import json
+import re
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+# UCP stores fetch this URL to learn what the calling agent supports. Shopify hosts it for testing.
+AGENT = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json"
+SAMPLES = 3
+MAX_BYTES = 5_000_000
+MINOR_DIGITS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
+
+
+class CannotCheck(Exception):
+    """The walk could not run, so it says nothing about the store."""
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _text(value) -> str:
+    """Store text is untrusted: one printable line, so it cannot drive a terminal or a CI log."""
+    line = "".join(c if c.isprintable() else " " for c in str(value))
+    return " ".join(line.split())[:160]
+
+
+def _money(amount, currency) -> str:
+    digits = MINOR_DIGITS.get(currency, 2)
+    return f"{amount / 10 ** digits:.{digits}f} {_text(currency)}"
+
+
+def _fetch(url: str, payload: dict | None = None) -> dict:
+    if urlsplit(url).scheme != "https":
+        raise CannotCheck(f"{_text(url)} is not an https address")
+    req = Request(url, json.dumps(payload).encode() if payload else None, {
+        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "sellable-check"})
+    try:
+        with build_opener(_NoRedirect).open(req, timeout=20) as response:
+            body = json.loads(response.read(MAX_BYTES))
+    except HTTPError as exc:
+        if exc.code in (301, 302, 307, 308):
+            raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}. "
+                              "Agents must not follow that, so check the final host") from exc
+        raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
+    except (URLError, OSError) as exc:
+        raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
+    except ValueError as exc:
+        raise CannotCheck(f"{_text(url)} did not return JSON") from exc
+    if not isinstance(body, dict):
+        raise CannotCheck(f"{_text(url)} returned unexpected JSON")
+    return body
+
+
+def _call(endpoint: str, tool: str, **arguments) -> dict:
+    arguments["meta"] = {"ucp-agent": {"profile": AGENT}}
+    body = _fetch(endpoint, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": tool, "arguments": arguments}})
+    if "error" in body:
+        raise CannotCheck(f"{tool} failed: {_text((body['error'] or {}).get('message'))}")
+    return body["result"]["structuredContent"]
+
+
+def _add_to_cart(endpoint: str, variant_id: str, context: dict) -> tuple[dict, dict | None]:
+    """The cart, and the line for this variant if the store accepted it."""
+    cart = _call(endpoint, "create_cart", cart={
+        "line_items": [{"quantity": 1, "item": {"id": variant_id}}], "context": context})
+    if cart.get("id"):
+        try:
+            _call(endpoint, "cancel_cart", id=cart["id"])
+        except (CannotCheck, KeyError, TypeError):
+            pass  # an empty session cart expires by itself
+    line = next((x for x in cart.get("line_items") or [] if x["item"]["id"] == variant_id), None)
+    return cart, line
+
+
+def _reason(cart: dict) -> str:
+    said = "; ".join(_text(m.get("content")) for m in cart.get("messages") or [])
+    return f"The store said: {said}" if said else "The store gave no reason"
+
+
+def check(store: str, country: str = "US", query: str = "") -> dict:
+    """Walk one store. Raises CannotCheck when there is nothing to judge."""
+    if not re.fullmatch(r"[A-Z]{2}", country):
+        raise CannotCheck("country must be a two-letter code such as US")
+    host = urlsplit(store if "//" in store else f"https://{store}").netloc
+    if not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", host):
+        raise CannotCheck(f"{_text(store)} is not a store address")
+    try:
+        return _walk(host, country, query)
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise CannotCheck(f"{host} sent a response that does not match UCP ({type(exc).__name__}: {_text(exc)})") from exc
+
+
+def _walk(host: str, country: str, query: str) -> dict:
+    checks: list[dict] = []
+
+    def note(name, status, detail):
+        checks.append({"name": name, "status": status, "detail": detail})
+
+    ucp = _fetch(f"https://{host}/.well-known/ucp")["ucp"]
+    services = ucp["services"].get("dev.ucp.shopping") or []
+    endpoint = next((s["endpoint"] for s in services if s["transport"] == "mcp"), None)
+    if endpoint is None:
+        offered = ", ".join(_text(s["transport"]) for s in services) or "none"
+        raise CannotCheck(f"{host} has no MCP shopping endpoint (offers: {offered})")
+    note("profile", "ok", f"UCP {_text(ucp['version'])}, agents can connect")
+
+    context = {"address_country": country}
+    products = _call(endpoint, "search_catalog", catalog={
+        "query": query, "pagination": {"limit": 10}, "context": context})["products"]
+    if not products:
+        raise CannotCheck(f"search for {_text(query)!r} found nothing; pass --query with something the store sells")
+    variants = [(p, v) for p in products for v in p["variants"]]
+    note("search", "ok", f"{len(products)} products, {len(variants)} variants with a price and stock state")
+
+    # One variant per product, so a single odd product cannot decide the result.
+    for_sale = list({p["id"]: (p, v) for p, v in reversed(variants) if v["availability"]["available"]}.values())[::-1]
+    if not for_sale:
+        note("cart", "skip", "Search listed nothing in stock")
+    for product, variant in for_sale[:SAMPLES]:
+        amount, currency = variant["price"]["amount"], variant["price"]["currency"]
+        quoted = f"{_text(product['title'])}: search says in stock at {_money(amount, currency)}"
+        cart, line = _add_to_cart(endpoint, variant["id"], context)
+        if line is None:
+            note("cart", "fail", f"{quoted}, the cart refused it. {_reason(cart)}")
+            continue
+        subtotal = next(t["amount"] for t in line["totals"] if t["type"] == "subtotal")
+        if (subtotal, cart["currency"]) == (amount, currency):
+            note("cart", "ok", f"{_text(product['title'])}: {_money(amount, currency)} in search and in the cart")
+        else:
+            note("cart", "fail", f"{quoted}, the cart charges {_money(subtotal, cart['currency'])}")
+
+    sold_out = next(((p, v) for p, v in variants if not v["availability"]["available"]), None)
+    if sold_out is None:
+        note("sold-out", "skip", "Search listed nothing sold out")
+    else:
+        product, variant = sold_out
+        name = f"{_text(product['title'])} ({_text(variant['title'])})"
+        _, line = _add_to_cart(endpoint, variant["id"], context)
+        if line is None:
+            note("sold-out", "ok", f"{name}: the cart refuses it, as search says")
+        else:
+            note("sold-out", "fail", f"{name}: search says sold out, the cart accepted it")
+
+    return {"store": host, "country": country, "ok": all(c["status"] != "fail" for c in checks), "checks": checks}
+
+
+def report(result: dict) -> str:
+    lines = [f"{result['store']}, buyer in {result['country']}", ""]
+    lines += [f"  {c['status'].upper() if c['status'] == 'fail' else c['status']:<5} {c['name']:<9} {c['detail']}"
+              for c in result["checks"]]
+    failed = sum(c["status"] == "fail" for c in result["checks"])
+    lines += ["", f"{failed} problem{'s' * (failed != 1)} an agent would hit before checkout." if failed
+              else "No problems found up to the cart. Checkout, shipping and tax were not tested."]
+    return "\n".join(lines)

@@ -1,5 +1,6 @@
 """User-side CLI. This is the only place missions are created or revoked.
 
+    sellable-mcp check <store> [--country US] [--query "..."] [--json]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
                              [--forbid electronics] [--hours 24] [--intent "..."]
     sellable-mcp mission list
@@ -126,8 +127,11 @@ def _run(argv: list[str]) -> int:
     from mcp_server.server import SERVER_INFO  # single source of truth for the version
     ap = argparse.ArgumentParser(
         prog="sellable-mcp",
-        description="Let an AI agent shop inside a budget you sign. Orders are simulated.",
+        description="Check whether AI agents can buy from a store, and test your own shopping agent safely.",
         epilog=(
+            "check a live store:\n"
+            "  sellable-mcp check www.allbirds.com   shop it like an agent, stop before checkout\n"
+            "\n"
             "run the server:\n"
             "  sellable-mcp                          MCP over stdio, for desktop clients\n"
             "  sellable-mcp serve --http --sandbox   local browser demo on http://127.0.0.1:8765/\n"
@@ -147,6 +151,11 @@ def _run(argv: list[str]) -> int:
         return group.add_parser(name, help=summary, description=summary)
 
     sub = ap.add_subparsers(dest="cmd", required=True)
+    ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
+    ck.add_argument("store", help="store address, for example www.allbirds.com")
+    ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
+    ck.add_argument("--json", action="store_true", help="print the result as JSON")
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
@@ -184,6 +193,18 @@ def _run(argv: list[str]) -> int:
             "one approved and one rejected, audit verified")
     a = ap.parse_args(argv)
 
+    if a.cmd == "check":
+        from mcp_server.check import CannotCheck, check, report
+        try:
+            result = check(a.store, a.country, a.query)
+        except CannotCheck as exc:
+            print(f"Could not check: {exc}", file=sys.stderr)
+            return 2
+        if a.json:
+            _print(result)
+        else:
+            print(report(result))
+        return 0 if result["ok"] else 1
     if a.cmd == "mission" and a.action == "new":
         # Refuse missions that could never buy anything instead of signing them.
         from apps.api.products import CATALOG
