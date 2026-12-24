@@ -26,7 +26,7 @@ MAX_BYTES = 5_000_000
 MINOR_DIGITS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
 
 
-HOST = re.compile(r"[a-z0-9.-]+\.[a-z]{2,}", re.I)
+HOST = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}", re.I)
 
 
 class CannotCheck(Exception):
