@@ -1,6 +1,6 @@
 # SELLABLE
 
-**Can an AI agent buy from your store?** Find out with one command.
+**Can an AI agent buy from your store?** [Check it in your browser](https://sellable-mcp.vercel.app/) or with one command:
 
 ```sh
 uvx sellable-mcp@latest check www.your-store.com

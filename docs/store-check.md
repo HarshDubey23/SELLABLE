@@ -10,6 +10,8 @@ uvx sellable-mcp@latest check www.your-store.com
 
 It needs version 2.4.0 or newer. With pip: `python -m pip install --upgrade sellable-mcp`, then `sellable-mcp check www.your-store.com`.
 
+The [website](https://sellable-mcp.vercel.app/) runs the same check with nothing to install. Use the command to search for a particular product, get JSON or run it every day.
+
 ## What it does
 
 1. Reads the store's [UCP](https://ucp.dev/) profile at `/.well-known/ucp` and finds its agent endpoint.
