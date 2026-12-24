@@ -8,10 +8,13 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-25
+
 ### Added
 - The sandbox website opens on a store check: enter a store address and see what an AI agent would hit before checkout, without installing anything. It only contacts public hosts, walks a store at most once a minute and allows each client 10 checks a minute.
 - The store check covers stores that offer UCP over REST, which is what WooCommerce 11.4 does (#252).
 - An address the store publishes for agents that is missing or crashes is reported as a problem with the store. It used to end as "could not check".
+- `sellable-mcp check` waits up to 10 seconds and tries once more when a store answers HTTP 429 with a `Retry-After` header (#257, by [RealAkhlys](https://github.com/RealAkhlys)).
 
 ### Fixed
 - The Vercel deployment counts each visitor separately for rate limits. All visitors shared one allowance before.
@@ -170,7 +173,8 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.1.0...v2.2.0
