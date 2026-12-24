@@ -205,6 +205,15 @@ def _run(argv: list[str]) -> int:
         else:
             print(report(result))
         return 0 if result["ok"] else 1
+    if a.cmd == "demo":
+        from mcp_server.demo import main as demo_main
+        return demo_main()
+    with store.locked():
+        return _local(ap, a)
+
+
+def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
+    """The commands that use the local store."""
     if a.cmd == "mission" and a.action == "new":
         # Refuse missions that could never buy anything instead of signing them.
         from apps.api.products import CATALOG
@@ -267,7 +276,4 @@ def _run(argv: list[str]) -> int:
         return 0 if res["ok"] else 2
     elif a.cmd == "config":
         _print(_client_config(a.client))
-    elif a.cmd == "demo":
-        from mcp_server.demo import main as demo_main
-        return demo_main()
     return 0
