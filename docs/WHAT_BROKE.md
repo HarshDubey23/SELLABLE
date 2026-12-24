@@ -216,7 +216,7 @@ prevent it.
 
 ## 16. Two MCP clients could spend one approval twice
 
-- **Problem:** Cursor and Claude Desktop each start their own `sellable-mcp`
+- **Problem:** Cursor and VS Code each start their own `sellable-mcp`
   process, and both use `~/.sellable`. When two processes placed the same
   approval at the same moment, both answered `PAID` in 42 of 100 rounds. In 32
   rounds a paid order was also missing from `orders.json`, and in 11 the audit
