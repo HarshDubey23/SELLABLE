@@ -224,3 +224,77 @@ def test_rate_limit_is_explained_in_plain_words(monkeypatch):
     monkeypatch.setattr("urllib.request.OpenerDirector.open", refuse)
     with pytest.raises(sc.CannotCheck, match="shop.example is turning away requests.*Try again in a few minutes"):
         sc.check("shop.example")
+
+
+def test_fetch_waits_and_retries_once_on_429(monkeypatch):
+    slept = []
+    calls = 0
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _limit):
+            return b'{"ok": true}'
+
+    def open_url(self, request, timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "3"}, None)
+        return _Response()
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    assert sc._fetch("https://shop.example/.well-known/ucp") == {"ok": True}
+    assert calls == 2
+    assert slept == [3.0]
+
+
+def test_fetch_fails_at_once_if_retry_also_returns_429(monkeypatch):
+    slept = []
+    calls = 0
+
+    def open_url(self, request, timeout):
+        nonlocal calls
+        calls += 1
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc._fetch("https://shop.example/.well-known/ucp")
+    assert calls == 2
+    assert slept == [2.0]
+
+
+@pytest.mark.parametrize("retry_after", [None, "", "11", "-1", "abc", "nan", "inf", "Wed, 21 Oct 2015 07:28:00 GMT"])
+def test_fetch_does_not_wait_on_missing_long_or_malformed_retry_after(monkeypatch, retry_after):
+    slept = []
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+
+    def open_url(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", headers, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc._fetch("https://shop.example/.well-known/ucp")
+    assert slept == []
+
+
+def test_website_route_does_not_wait_on_429(monkeypatch):
+    slept = []
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+
+    def open_url(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc.check_public({"store": "shop.example", "country": "US"})
+    assert slept == []
