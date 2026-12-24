@@ -8,8 +8,11 @@ checkout is created and no buyer details are sent.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+import socket
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -17,8 +20,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 # UCP stores fetch this URL to learn what the calling agent supports. Shopify hosts it for testing.
 AGENT = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json"
 SAMPLES = 3
+REUSE_S = 60
+_recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
 MAX_BYTES = 5_000_000
 MINOR_DIGITS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
+
+
+HOST = re.compile(r"[a-z0-9.-]+\.[a-z]{2,}", re.I)
 
 
 class CannotCheck(Exception):
@@ -53,6 +61,9 @@ def _fetch(url: str, payload: dict | None = None) -> dict:
         if exc.code in (301, 302, 307, 308):
             raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}. "
                               "Agents must not follow that, so check the final host") from exc
+        if exc.code == 429:
+            raise CannotCheck(f"{urlsplit(url).netloc} is turning away requests for now (HTTP 429). "
+                              "Try again in a few minutes") from exc
         raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
     except (URLError, OSError) as exc:
         raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
@@ -90,38 +101,85 @@ def _reason(cart: dict) -> str:
     return f"The store said: {said}" if said else "The store gave no reason"
 
 
-def check(store: str, country: str = "US", query: str = "") -> dict:
+def _require_public(url: str) -> None:
+    """Refuse hosts that are not plain public names, so the website cannot be aimed at a private network.
+
+    The name could resolve differently a moment later. That still cannot reach a private service,
+    because the request goes out only after its certificate matches the name.
+    """
+    host = urlsplit(url).netloc
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        public = bool(HOST.fullmatch(host)) and all(ipaddress.ip_address(a).is_global for a in found)
+    except (OSError, ValueError) as exc:
+        raise CannotCheck(f"{_text(host)} was not found") from exc
+    if not public:
+        raise CannotCheck(f"{_text(host)} is not a public store address")
+
+
+def check_public(payload) -> dict:
+    """`check` for the website, where a stranger names the store: public hosts only, and one walk per
+    store and country a minute, failed ones included, so the site cannot be used to flood a store."""
+    if (not isinstance(payload, dict) or set(payload) != {"store", "country"}
+            or not all(isinstance(v, str) for v in payload.values())):
+        raise ValueError("Send a store and a country.")
+    key = (_host(payload["store"]), payload["country"])
+    for old in [k for k, (at, _) in list(_recent.items()) if time.monotonic() - at > REUSE_S]:
+        _recent.pop(old, None)
+    outcome = _recent.get(key, (0, None))[1]
+    if outcome is None:
+        try:
+            outcome = check(*key, public=True)
+        except CannotCheck as exc:
+            outcome = str(exc)
+        _recent[key] = (time.monotonic(), outcome)
+    if isinstance(outcome, str):
+        raise CannotCheck(outcome)
+    return outcome
+
+
+def _host(store: str) -> str:
+    host = urlsplit(store if "//" in store else f"https://{store}").netloc.lower()
+    if not HOST.fullmatch(host):
+        raise CannotCheck(f"{_text(store)} is not a store address")
+    return host
+
+
+def check(store: str, country: str = "US", query: str = "", public: bool = False) -> dict:
     """Walk one store. Raises CannotCheck when there is nothing to judge."""
     if not re.fullmatch(r"[A-Z]{2}", country):
         raise CannotCheck("country must be a two-letter code such as US")
-    host = urlsplit(store if "//" in store else f"https://{store}").netloc
-    if not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", host):
-        raise CannotCheck(f"{_text(store)} is not a store address")
+    host = _host(store)
     try:
-        return _walk(host, country, query)
+        return _walk(host, country, query, public)
     except (KeyError, TypeError, AttributeError, IndexError, StopIteration, OverflowError) as exc:
         raise CannotCheck(f"{host} sent a response that does not match UCP ({type(exc).__name__}: {_text(exc)})") from exc
 
 
-def _walk(host: str, country: str, query: str) -> dict:
+def _walk(host: str, country: str, query: str, public: bool) -> dict:
     checks: list[dict] = []
 
     def note(name, status, detail):
         checks.append({"name": name, "status": status, "detail": detail})
 
+    if public:
+        _require_public(f"https://{host}")
     ucp = _fetch(f"https://{host}/.well-known/ucp")["ucp"]
     services = ucp["services"].get("dev.ucp.shopping") or []
     endpoint = next((s["endpoint"] for s in services if s["transport"] == "mcp"), None)
     if endpoint is None:
         offered = ", ".join(_text(s["transport"]) for s in services) or "none"
         raise CannotCheck(f"{host} has no MCP shopping endpoint (offers: {offered})")
+    if public:
+        _require_public(endpoint)
     note("profile", "ok", f"UCP {_text(ucp['version'])}, agents can connect")
 
     context = {"address_country": country}
     products = _call(endpoint, "search_catalog", catalog={
         "query": query, "pagination": {"limit": 10}, "context": context})["products"]
     if not products:
-        raise CannotCheck(f"search for {_text(query)!r} found nothing; pass --query with something the store sells")
+        hint = "" if public else "; pass --query with something the store sells"
+        raise CannotCheck(f"search for {_text(query)!r} found nothing{hint}")
     variants = [(p, v) for p in products for v in p["variants"]]
     note("search", "ok", f"{len(products)} products, {len(variants)} variants with a price and stock state")
 

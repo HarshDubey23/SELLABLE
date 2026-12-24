@@ -149,5 +149,78 @@ def test_exit_codes_json_and_untrusted_store_text(shop, capsys):
     assert cli.main(["check", "shop.example"]) == 0
 
 
+def _resolves_to(monkeypatch, **hosts):
+    def getaddrinfo(host, *args, **kwargs):
+        return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]
+    monkeypatch.setattr(sc.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(sc, "_recent", {})
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "::1", "fd00::1"])
+def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address):
+    _resolves_to(monkeypatch, shop=address)
+    monkeypatch.setattr(sc, "_fetch", lambda *a: pytest.fail("contacted a private host"))
+    with pytest.raises(sc.CannotCheck, match="not a public store address"):
+        sc.check_public({"store": "shop.example", "country": "US"})
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://inside.example/mcp", "https://shop.example:8443/mcp", "https://a@shop.example/mcp", "https://10.0.0.5/mcp"])
+def test_website_does_not_follow_a_profile_to_a_private_endpoint(monkeypatch, endpoint):
+    _resolves_to(monkeypatch, shop="93.184.216.34", inside="10.0.0.5", **{"a@shop": "93.184.216.34", "10": "10.0.0.5"})
+    contacted = []
+
+    def fetch(url, payload=None):
+        contacted.append(url)
+        return {"ucp": {"version": "1", "services": {"dev.ucp.shopping": [{"transport": "mcp", "endpoint": endpoint}]}}}
+    monkeypatch.setattr(sc, "_fetch", fetch)
+    with pytest.raises(sc.CannotCheck):
+        sc.check_public({"store": "shop.example", "country": "US"})
+    assert contacted == ["https://shop.example/.well-known/ucp"]
+
+
+def test_website_walks_a_store_once_a_minute(shop, monkeypatch):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+    first = sc.check_public({"store": "shop.example", "country": "US"})
+    calls = len(store.calls)
+    assert sc.check_public({"store": "https://SHOP.example/products/x", "country": "US"}) == first
+    assert len(store.calls) == calls
+    sc.check_public({"store": "shop.example", "country": "GB"})
+    assert len(store.calls) == 2 * calls
+    sc._recent[("shop.example", "US")] = (sc.time.monotonic() - sc.REUSE_S - 1, first)
+    sc.check_public({"store": "shop.example", "country": "US"})
+    assert len(store.calls) == 3 * calls
+
+
+def test_website_does_not_retry_a_failing_store_at_once(monkeypatch):
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+    contacted = []
+
+    def fetch(url, payload=None):
+        contacted.append(url)
+        raise sc.CannotCheck("answered HTTP 429")
+    monkeypatch.setattr(sc, "_fetch", fetch)
+    for _ in range(3):
+        with pytest.raises(sc.CannotCheck, match="answered HTTP 429"):
+            sc.check_public({"store": "shop.example", "country": "US"})
+    assert len(contacted) == 1
+
+
+@pytest.mark.parametrize("payload", [None, [], {}, {"store": "shop.example"}, {"store": 1, "country": "US"},
+                                     {"store": "shop.example", "country": "US", "query": "x"}])
+def test_website_rejects_other_payloads(payload):
+    with pytest.raises(ValueError):
+        sc.check_public(payload)
+
+
 def test_money_uses_the_currency_minor_unit():
     assert [sc._money(1500, c) for c in ("USD", "JPY", "KWD")] == ["15.00 USD", "1500 JPY", "1.500 KWD"]
+
+
+def test_rate_limit_is_explained_in_plain_words(monkeypatch):
+    def refuse(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {}, None)
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", refuse)
+    with pytest.raises(sc.CannotCheck, match="shop.example is turning away requests.*Try again in a few minutes"):
+        sc.check("shop.example")

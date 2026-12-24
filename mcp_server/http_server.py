@@ -34,6 +34,7 @@ from mcp_server import store
 SESSION_TTL_S = 2 * 3600
 MAX_SESSIONS = 400
 RATE_PER_MIN = 90
+CHECKS_PER_MIN = 10         # each one makes about ten calls to somebody's store
 MAX_BODY = 256 * 1024
 CATEGORIES = sorted({p["category"] for p in CATALOG.values()})
 
@@ -68,7 +69,7 @@ def _gc() -> None:
         _sessions.pop(sid, None)
 
 
-def _limited(ip: str) -> bool:
+def _limited(ip: str, per_min: int = RATE_PER_MIN) -> bool:
     now = time.time()
     with _hits_lock:
         hits = [t for t in _hits.get(ip, []) if now - t < 60]
@@ -79,7 +80,7 @@ def _limited(ip: str) -> bool:
             # would let a burst of new addresses reset every active counter.
             for k in [k for k, v in _hits.items() if now - v[-1] >= 60]:
                 del _hits[k]
-        return len(hits) > RATE_PER_MIN
+        return len(hits) > per_min
 
 
 def _client_ip(peer: str, forwarded: str, hops: int) -> str:
@@ -196,17 +197,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
-        if url.path == "/storefront" and self.sandbox:
+        if url.path in ("/storefront", "/check") and self.sandbox:
+            from mcp_server.check import CannotCheck, check_public
             from mcp_server.storefront import StoreUnavailable, lookup
 
-            if self._allowed_origin() is None or _limited(self._ip()):
-                return self._send(429, json.dumps({"error": "Wait a minute before searching again."}))
+            if (self._allowed_origin() is None or _limited(self._ip())
+                    or url.path == "/check" and _limited("check " + self._ip(), CHECKS_PER_MIN)):
+                return self._send(429, json.dumps({"error": "Wait a minute before trying again."}))
             length = self.headers.get("Content-Length", "")
             if (not length.isascii() or not length.isdigit() or len(length) > 4
                     or not 1 <= int(length) <= 2048 or self.headers.get_content_type() != "application/json"):
                 return self._send(400, json.dumps({"error": "Expected a small JSON request."}))
             try:
-                result = lookup(json.loads(self.rfile.read(int(length))))
+                run = lookup if url.path == "/storefront" else check_public
+                result = run(json.loads(self.rfile.read(int(length))))
+            except CannotCheck as exc:
+                return self._send(422, json.dumps({"error": f"{exc}."}))
             except (json.JSONDecodeError, UnicodeError, RecursionError):
                 return self._send(400, json.dumps({"error": "Invalid JSON."}))
             except ValueError as exc:
@@ -315,6 +321,9 @@ def landing(host: str, sandbox: bool) -> str:
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
     style += (web / "studio.css").read_text(encoding="utf-8")
     page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
+    page = page.replace("{{CHECK}}", (web / "check.html").read_text(encoding="utf-8"))
+    style += (web / "check.css").read_text(encoding="utf-8")
+    script += "\n" + (web / "check.js").read_text(encoding="utf-8")
     page = page.replace("{{SHOP}}", (web / "shop.html").read_text(encoding="utf-8"))
     style += (web / "shop.css").read_text(encoding="utf-8")
     script += "\n" + (web / "shop.js").read_text(encoding="utf-8")

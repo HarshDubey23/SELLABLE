@@ -1,0 +1,22 @@
+<section id="check" hidden>
+<div class="wrap">
+<div class="edition">Free store check</div>
+<h1>Can AI agents<br><em>buy from you?</em></h1>
+<p class="intro">Enter a store. We shop it the way an AI agent does, stop before checkout and show you what broke.</p>
+<form id="checkForm">
+<label>Store address<input id="checkStore" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="www.your-store.com" required></label>
+<label>Buyer is in<select id="checkCountry"></select></label>
+<button class="solid" id="runCheck">Check store <span aria-hidden="true">→</span></button>
+</form>
+<p id="checkNotice" role="status">No account needed. We never place an order. Works with Shopify and other stores that support UCP over MCP.</p>
+<div id="checkReport" hidden>
+<h2 id="checkVerdict" tabindex="-1"></h2>
+<ul id="checkList"></ul>
+<p id="checkLimits">This samples up to three products and stops at the cart. Checkout, shipping and tax are not tested.</p>
+<div class="checkActions"><button id="copyCheck" type="button">Copy link to this check</button>
+<a href="https://github.com/HarshDubey23/SELLABLE/issues/new?template=store_check.yml">Result looks wrong?</a>
+<a href="https://github.com/HarshDubey23/SELLABLE/blob/main/docs/store-check.md#run-it-every-morning">Run it every morning</a></div>
+</div>
+<p class="checkFoot">Prefer the terminal? <code>uvx sellable-mcp@latest check www.your-store.com</code> · Building an agent instead? <a href="#studio">Open the sandbox</a></p>
+</div>
+</section>

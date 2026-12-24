@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/check",
+      "destination": "/api/index?route=check"
+    },
+    {
       "source": "/storefront",
       "destination": "/api/index?route=storefront"
     },
@@ -27,7 +31,8 @@
   ],
   "functions": {
     "api/index.py": {
-      "includeFiles": "index.html"
+      "includeFiles": "index.html",
+      "maxDuration": 60
     }
   }
 }

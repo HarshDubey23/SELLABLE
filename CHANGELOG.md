@@ -8,6 +8,12 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- The sandbox website opens on a store check: enter a store address and see what an AI agent would hit before checkout, without installing anything. It only contacts public hosts, walks a store at most once a minute and allows each client 10 checks a minute.
+
+### Fixed
+- The Vercel deployment counts each visitor separately for rate limits. All visitors shared one allowance before.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
