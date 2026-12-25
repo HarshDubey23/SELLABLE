@@ -438,9 +438,9 @@ def test_cli_help_describes_commands_and_arguments(tmp_path, monkeypatch):
         "mission revoke": ["mission_id"],
         "mission inspect": ["mission_id"],
         "catalog": ["search", "get"],
-        "catalog search": ["--query", "--category", "--limit"],
+        "catalog search": ["--query", "--category", "--max-price", "--limit"],
         "catalog get": ["sku"],
-        "orders": [],
+        "orders": ["--mission"],
         "audit": ["verify", "log"],
         "audit verify": [],
         "audit log": ["--limit", "--mission"],
@@ -773,3 +773,56 @@ def test_an_order_waits_while_another_process_holds_the_store(setup, monkeypatch
         time.sleep(0.5)
         assert store.orders() == {}
     assert json.loads(c.p.stdout.readline())["result"]["structuredContent"]["status"] == "PAID"
+
+
+@pytest.mark.parametrize("price", ["0", "500", "499.50"])
+def test_cli_catalog_price_matches_tool(tmp_path, price):
+    result = cli(tmp_path, "catalog", "search", "--max-price", price, "--limit", "3")
+    assert result.returncode == 0, result.stderr
+    client = Client(tmp_path)
+    try:
+        assert json.loads(result.stdout) == client.tool("search_catalog", max_price_inr=float(price), max_results=3)
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("price", ["-1", "nan", "inf", "abc"])
+def test_cli_invalid_max_price(tmp_path, price):
+    result = cli(tmp_path, "catalog", "search", "--max-price", price)
+    assert result.returncode == 2 and "--max-price" in result.stderr
+    assert result.stdout == ""
+
+
+def test_cli_orders_by_mission_matches_tool(tmp_path):
+    orders = {"a": {"mission_id": "m_a", "created_at": 3},
+              "b": {"mission_id": "m_b", "created_at": 2},
+              "c": {"mission_id": "m_a", "created_at": 1}}
+    (tmp_path / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
+    assert json.loads(cli(tmp_path, "orders").stdout) == list(orders.values())
+    client = Client(tmp_path)
+    try:
+        for mission in ("m_a", "m_missing"):
+            result = cli(tmp_path, "orders", "--mission", mission)
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout) == client.tool("list_orders", mission_id=mission)
+    finally:
+        client.close()
+
+
+def test_cli_blank_mission_does_not_list_all_orders(tmp_path):
+    result = cli(tmp_path, "orders", "--mission", "")
+    assert result.returncode == 2 and "--mission" in result.stderr
+    assert result.stdout == ""
+
+
+def test_cli_max_price_includes_exact_price_with_other_filters(tmp_path):
+    result = cli(tmp_path, "catalog", "search", "--query", "Kashmir Willow", "--category", "cricket",
+                 "--limit", "1", "--max-price", "1499")
+    assert result.returncode == 0, result.stderr
+    client = Client(tmp_path)
+    try:
+        expected = client.tool("search_catalog", query="Kashmir Willow", category="cricket", max_results=1, max_price_inr=1499)
+        assert expected["results"][0]["sku"] == "BAT-001"
+        assert json.loads(result.stdout) == expected
+    finally:
+        client.close()
