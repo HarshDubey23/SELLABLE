@@ -17,7 +17,7 @@ The proof runs offline with a temporary signing key. Look for one simulated orde
 uvx sellable-mcp@latest check www.your-store.com
 ```
 
-This shops a store the way an AI agent does and stops before checkout. It reports items that search lists as in stock but the cart refuses, and prices or currencies that change on the way. No account, API key or AI model. Needs 2.4.0 or newer. [Guide and limits](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/store-check.md).
+This shops a store the way an AI agent does and stops before checkout. It reports items that search lists as in stock but the cart refuses, and prices or currencies that change on the way. No account, API key or AI model. Needs 2.4.0 or newer, and 2.5.0 for WooCommerce. [Guide and limits](https://github.com/HarshDubey23/SELLABLE/blob/main/docs/store-check.md).
 
 ## Let an AI agent shop within a signed budget
 
