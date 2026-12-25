@@ -6,9 +6,9 @@
     sellable-mcp mission list
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
-    sellable-mcp catalog search [--query "..."] [--category books] [--limit 8]
+    sellable-mcp catalog search [--query "..."] [--category books] [--max-price 500] [--limit 8]
     sellable-mcp catalog get <sku>
-    sellable-mcp orders
+    sellable-mcp orders [--mission <id>]
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
     sellable-mcp config [--client claude|cursor|vscode|windsurf]   # MCP client config snippet
@@ -177,11 +177,13 @@ def _run(argv: list[str]) -> int:
     cs = command(c, "search", "find products by keyword or category")
     cs.add_argument("--query", default="", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
+    cs.add_argument("--max-price", type=float, help="maximum price in rupees, inclusive")
     cs.add_argument("--limit", type=_search_limit, default=8,
                     help="results to return, 1-25 (default 8)")
     product = command(c, "get", "show details for one product")
     product.add_argument("sku", help="product code from a catalog search")
-    command(sub, "orders", "list simulated orders")
+    orders = command(sub, "orders", "list simulated orders")
+    orders.add_argument("--mission", help="return the list_orders JSON object for this mission instead of the full array")
     audit = command(sub, "audit", "inspect the audit log and check its integrity")
     au = audit.add_subparsers(dest="action", required=True)
     command(au, "verify", "verify the audit log chain")
@@ -257,14 +259,23 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         _print(res)
     elif a.cmd == "catalog" and a.action == "search":
         from mcp_server.server import tool_search_catalog
-        _print(tool_search_catalog(query=a.query, category=a.category, max_results=a.limit))
+        if a.max_price is not None and (not math.isfinite(a.max_price) or a.max_price < 0):
+            ap.error("--max-price must be a non-negative number of rupees")
+        _print(tool_search_catalog(query=a.query, category=a.category,
+                                   max_price_inr=a.max_price, max_results=a.limit))
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
         res = tool_get_product(a.sku)
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":
-        _print(list(store.orders().values()))
+        if a.mission is None:
+            _print(list(store.orders().values()))
+        else:
+            from mcp_server.server import tool_list_orders
+            if not a.mission.strip():
+                ap.error("--mission requires a non-empty mission ID")
+            _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
         entries, report = store.inspect_audit()
         _print(_audit_rows(entries, a.limit, a.mission))
