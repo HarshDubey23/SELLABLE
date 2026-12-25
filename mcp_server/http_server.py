@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -36,6 +37,7 @@ MAX_SESSIONS = 400
 RATE_PER_MIN = 90
 CHECKS_PER_MIN = 10         # each one makes about ten calls to somebody's store
 MAX_BODY = 256 * 1024
+LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?")
 CATEGORIES = sorted({p["category"] for p in CATALOG.values()})
 
 _lock = threading.Lock()          # the store reads SELLABLE_HOME from the environment
@@ -120,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "sellable-mcp/2.2"
     sandbox = False
     token = ""
-    origins: tuple[str, ...] = ()
+    origins: tuple[str, ...] = ()  # empty: only pages served from this machine
 
     # ---- helpers ----
     def _ip(self) -> str:
@@ -146,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if not origin:
             return "*"
-        if "*" in self.origins or origin in self.origins:
+        if "*" in self.origins or origin in self.origins or not self.origins and LOCAL_ORIGIN.fullmatch(origin):
             return origin
         return None
 
@@ -342,7 +344,9 @@ def landing(host: str, sandbox: bool) -> str:
 def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> None:
     Handler.sandbox = sandbox
     Handler.token = os.environ.get("SELLABLE_MCP_TOKEN", "")
-    Handler.origins = tuple(o.strip() for o in os.environ.get("SELLABLE_ALLOWED_ORIGINS", "*").split(",") if o.strip())
+    # Without a token, the Origin header is all that separates the user from any website they visit.
+    default = "*" if sandbox or Handler.token else ""
+    Handler.origins = tuple(o.strip() for o in os.environ.get("SELLABLE_ALLOWED_ORIGINS", default).split(",") if o.strip())
     if not sandbox and not Handler.token and host not in ("127.0.0.1", "localhost"):
         raise SystemExit("Refusing to expose your private missions without a token. "
                          "Set SELLABLE_MCP_TOKEN, bind to 127.0.0.1, or use --sandbox.")

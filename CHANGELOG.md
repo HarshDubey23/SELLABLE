@@ -13,6 +13,9 @@ on PyPI as `sellable-mcp`.
 - Filter catalog searches by maximum price and list the orders of a single mission from the CLI (#131, by [Anshieee](https://github.com/Anshieee)).
 - `python -m mcp_server` starts the server and runs every CLI command, for when `sellable-mcp` is not on PATH (#110, by [Nandanaaaah](https://github.com/Nandanaaaah)).
 
+### Security
+- `sellable-mcp serve --http` without a token accepted requests from any website. If your browser let a page reach local servers, that page could read your missions and place simulated orders in them. The server now answers only programs and pages on your own computer. If you connect a web page from another address, list it in `SELLABLE_ALLOWED_ORIGINS`. Servers with a token, the sandbox and desktop clients are not affected.
+
 ## [2.5.0] - 2026-12-25
 
 ### Added
