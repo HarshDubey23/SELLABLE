@@ -11,6 +11,7 @@ on PyPI as `sellable-mcp`.
 ### Added
 - `sellable-mcp check --markdown` prints the result as a Markdown table, and the example workflow shows it on the GitHub Actions run's summary page (#256, by [ysfce](https://github.com/ysfce)).
 - Filter catalog searches by maximum price and list the orders of a single mission from the CLI (#131, by [Anshieee](https://github.com/Anshieee)).
+- `python -m mcp_server` starts the server and runs every CLI command, for when `sellable-mcp` is not on PATH (#110, by [Nandanaaaah](https://github.com/Nandanaaaah)).
 
 ## [2.5.0] - 2026-12-25
 
