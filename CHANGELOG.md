@@ -8,6 +8,10 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- `sellable-mcp check --markdown` prints the result as a Markdown table, and the example workflow shows it on the GitHub Actions run's summary page (#256, by [ysfce](https://github.com/ysfce)).
+- Filter catalog searches by maximum price and list the orders of a single mission from the CLI (#131, by [Anshieee](https://github.com/Anshieee)).
+
 ## [2.5.0] - 2026-12-25
 
 ### Added
