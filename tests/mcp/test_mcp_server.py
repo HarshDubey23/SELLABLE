@@ -418,6 +418,16 @@ def test_version_flag_matches_server_info(tmp_path):
     assert r.stdout.strip() == f"sellable-mcp {version}"
 
 
+def test_package_entrypoint_help(tmp_path):
+    env = {**os.environ, "SELLABLE_HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-m", "mcp_server", "--help"],
+        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "usage: sellable-mcp" in result.stdout
+
+
 def test_help_lists_how_to_start_the_server(tmp_path):
     # `serve` is handled before argparse, so the help text is the only place a new user learns it.
     r = cli(tmp_path, "--help")
