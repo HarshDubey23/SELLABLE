@@ -861,3 +861,19 @@ def test_cli_max_price_includes_exact_price_with_other_filters(tmp_path):
         assert json.loads(result.stdout) == expected
     finally:
         client.close()
+
+
+def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkeypatch):
+    from mcp_server import cli as cli_mod
+    from mcp_server import store as store_mod
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("SELLABLE_HOME", "~/shop")
+    monkeypatch.chdir(tmp_path)
+
+    expected = (tmp_path / "shop").absolute()
+    assert store_mod.home().absolute() == expected
+    assert not (tmp_path / "~").exists()
+    cfg = cli_mod._client_config("cursor")
+    assert cfg["mcpServers"]["sellable"]["env"]["SELLABLE_HOME"] == str(expected)
