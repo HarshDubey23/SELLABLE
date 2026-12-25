@@ -426,6 +426,24 @@ def test_rest_requests_carry_what_ucp_requires(monkeypatch):
     assert keys[0] is None and len(set(keys[1:])) == 4
 
 
+def test_sold_out_cart_http_500_keeps_the_earlier_report(monkeypatch, capsys):
+    cart = {"id": "cart-a", "currency": "USD", "line_items": [
+        {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 2000}]}]}
+    _answers(monkeypatch, (200, PROFILE), (200, FOUND), (200, cart), (200, {}),
+             (500, {"message": "Sold-out cart crashed"}))
+    assert cli.main(["check", "shop.example"]) == 1
+    out = capsys.readouterr()
+    assert "Could not check" not in out.err
+    lines = out.out.splitlines()
+    assert any(line.split()[:2] == ["ok", "profile"] for line in lines)
+    assert any(line.split()[:2] == ["ok", "search"] for line in lines)
+    assert any(line.split()[:2] == ["ok", "cart"] and "Mug: 20.00 USD in search and in the cart" in line for line in lines)
+    [sold] = [line for line in lines if "sold-out" in line]
+    assert sold.split()[:2] == ["FAIL", "sold-out"]
+    assert "Mug (gone): search says sold out, the cart does not work: " in sold
+    assert "Sold-out cart crashed" in sold
+
+
 @pytest.mark.parametrize("status", [404, 500])
 def test_published_address_that_does_not_work_is_the_stores_problem(monkeypatch, status):
     _answers(monkeypatch, (200, PROFILE), (status, {"message": "<p>Critical error</p>"}))
