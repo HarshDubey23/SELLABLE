@@ -52,6 +52,28 @@ def test_cli_mission_new_prints_json_on_stdout(tmp_path):
     assert r.stderr.strip() == f"Signed. Your agent can now shop inside mission {mission_id}."
 
 
+def test_cli_mission_new_drops_repeated_categories_and_forbids(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100",
+            "--category", "books", "--category", "books",
+            "--forbid", "electronics", "--forbid", "electronics")
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["intent"] == "Buy books items within ₹100"
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+
+def test_cli_mission_new_keeps_first_category_order(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100",
+            "--category", "stationery", "--category", "books", "--category", "stationery",
+            "--forbid", "groceries", "--forbid", "electronics", "--forbid", "groceries")
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["intent"] == "Buy stationery, books items within ₹100"
+    assert mission["allowed_categories"] == ["books", "stationery"]
+    assert mission["forbidden_categories"] == ["electronics", "groceries"]
+
+
 @pytest.mark.parametrize("paise, expected", [
     (0, "₹0.00"),
     (9_900, "₹99.00"),
