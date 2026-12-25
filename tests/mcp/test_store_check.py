@@ -269,6 +269,8 @@ def test_website_rejects_other_payloads(payload):
 
 def test_money_uses_the_currency_minor_unit():
     assert [sc._money(1500, c) for c in ("USD", "JPY", "KWD")] == ["15.00 USD", "1500 JPY", "1.500 KWD"]
+    assert [sc._money(5000, c) for c in ("XOF", "UGX")] == ["5000 XOF", "5000 UGX"]
+    assert sc._money(5000, "IQD") == "5.000 IQD"
 
 
 def test_rate_limit_is_explained_in_plain_words(monkeypatch):
