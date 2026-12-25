@@ -81,6 +81,31 @@ def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, ex
     assert mission["intent"] == f"Buy books items within {expected}"
 
 
+def test_cli_mission_new_deduplicates_categories_and_forbid_in_order(tmp_path):
+    r = cli(
+        tmp_path,
+        "mission", "new",
+        "--budget", "100",
+        "--category", "stationery",
+        "--category", "books",
+        "--category", "stationery",
+        "--forbid", "electronics",
+        "--forbid", "cricket",
+        "--forbid", "electronics",
+    )
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["allowed_categories"] == ["books", "stationery"]
+    assert mission["forbidden_categories"] == ["cricket", "electronics"]
+    assert mission["intent"] == "Buy stationery, books items within ₹100"
+
+    r_single = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--category", "books")
+    assert r_single.returncode == 0, r_single.stderr
+    single = json.loads(r_single.stdout)
+    assert single["allowed_categories"] == ["books"]
+    assert single["intent"] == "Buy books items within ₹100"
+
+
 @pytest.fixture
 def setup(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "2000", "--category", "books",

@@ -230,11 +230,13 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
         from mcp_server.server import _inr
+        categories = list(dict.fromkeys(a.category))
+        forbidden = list(dict.fromkeys(a.forbid))
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
-        intent = a.intent or f"Buy {', '.join(a.category)} items within {amount}"
+        intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
-                                allowed=a.category, forbidden=a.forbid, hours=a.hours)
+                                allowed=categories, forbidden=forbidden, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
                                      "forbidden_categories", "expires_at")})
         print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
