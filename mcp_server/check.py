@@ -31,7 +31,15 @@ _recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
 MAX_BYTES = 5_000_000
 MAX_RETRY_AFTER_S = 10
 _wait_on_429: ContextVar[bool] = ContextVar("wait_on_429", default=True)
-MINOR_DIGITS = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
+MINOR_DIGITS = {
+    # ISO 4217 currencies with zero minor units.
+    **dict.fromkeys(
+        ("BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"),
+        0,
+    ),
+    # ISO 4217 currencies with three minor units.
+    **dict.fromkeys(("BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"), 3),
+}
 
 
 HOST = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}", re.I)
