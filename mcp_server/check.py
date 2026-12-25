@@ -288,7 +288,11 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
     else:
         product, variant = sold_out
         name = f"{_text(product['title'])} ({_text(variant['title'])})"
-        _, line = _add_to_cart(service, variant["id"], context)
+        try:
+            _, line = _add_to_cart(service, variant["id"], context)
+        except Broken as exc:
+            note("sold-out", "fail", f"{name}: search says sold out, the cart does not work: {exc}")
+            return done()
         if line is None:
             note("sold-out", "ok", f"{name}: the cart refuses it, as search says")
         else:
