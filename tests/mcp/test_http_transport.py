@@ -212,3 +212,27 @@ def test_new_addresses_do_not_reset_an_active_client(monkeypatch):
     for i in range(5001):
         hs._limited(f"fake-{i}")
     assert hs._limited("9.9.9.9") is True
+
+
+@pytest.mark.parametrize("mode, env, origin, status", [
+    ((), {}, "https://other-site.example", 403),
+    ((), {}, "http://other-site.example:8765", 403),   # a name rebound to 127.0.0.1
+    ((), {}, "http://localhost.other-site.example", 403),
+    ((), {}, "null", 403),                             # a sandboxed frame
+    ((), {}, None, 200),                               # desktop clients and SDKs send no Origin
+    ((), {}, "http://localhost:6274", 200),
+    ((), {}, "http://127.0.0.1:8765", 200),
+    ((), {"SELLABLE_ALLOWED_ORIGINS": "https://my-app.example"}, "https://my-app.example", 200),
+    ((), {"SELLABLE_ALLOWED_ORIGINS": "https://my-app.example"}, "https://other-site.example", 403),
+    ((), {"SELLABLE_MCP_TOKEN": "t"}, "https://other-site.example", 200),   # the token is the guard
+    (("--sandbox",), {}, "https://other-site.example", 200),
+])
+def test_websites_cannot_reach_a_private_server_that_has_no_token(tmp_path, mode, env, origin, status):
+    s = Server(tmp_path, *mode, env=env)
+    try:
+        headers = {"Authorization": "Bearer t", **({"Origin": origin} if origin else {})}
+        got, sent, _ = s.post(INIT, headers=headers)
+        assert got == status
+        assert (sent.get("Mcp-Session-Id") is not None) == (status == 200)
+    finally:
+        s.close()
