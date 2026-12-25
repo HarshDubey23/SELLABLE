@@ -253,7 +253,13 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
         hint = "" if public else "; pass --query with something the store sells"
         raise CannotCheck(f"search for {_text(query)!r} found nothing{hint}")
     variants = [(p, v) for p in products for v in p["variants"]]
-    note("search", "ok", f"{len(products)} products, {len(variants)} variants with a price and stock state")
+    n_products, n_variants = len(products), len(variants)
+    note(
+        "search",
+        "ok",
+        f"{n_products} product{'s' * (n_products != 1)}, "
+        f"{n_variants} variant{'s' * (n_variants != 1)} with a price and stock state",
+    )
 
     # One variant per product, so a single odd product cannot decide the result.
     for_sale = list({p["id"]: (p, v) for p, v in reversed(variants) if v["availability"]["available"]}.values())[::-1]

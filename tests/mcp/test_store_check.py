@@ -92,6 +92,19 @@ def test_healthy_store_passes_and_checkout_is_never_touched(shop, transports):
     assert contexts == [{"address_country": "GB"}] * 4
 
 
+def test_search_detail_pluralizes_product_and_variant_counts(shop):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    one = sc.check("https://shop.example", "US")
+    search_one = next(c["detail"] for c in one["checks"] if c["name"] == "search")
+    assert search_one == "1 product, 1 variant with a price and stock state"
+
+    shop([[_variant("a")], [_variant("b", 500), _variant("c", 700)]],
+         {"a": (2000, "USD"), "b": (500, "USD"), "c": (700, "USD")})
+    many = sc.check("https://shop.example", "US")
+    search_many = next(c["detail"] for c in many["checks"] if c["name"] == "search")
+    assert search_many == "2 products, 3 variants with a price and stock state"
+
+
 @pytest.mark.parametrize("answer, expected", [
     ("Only sold in a set", "the cart refused it. The store said: Only sold in a set"),
     ((2500, "USD"), "search says in stock at 20.00 USD, the cart charges 25.00 USD"),
