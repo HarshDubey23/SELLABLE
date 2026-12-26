@@ -236,3 +236,29 @@ def test_websites_cannot_reach_a_private_server_that_has_no_token(tmp_path, mode
         assert (sent.get("Mcp-Session-Id") is not None) == (status == 200)
     finally:
         s.close()
+
+
+def _post_bytes(s: Server, body: bytes, sid: str | None = None):
+    headers = {"Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    req = urllib.request.Request(s.base + "/mcp", data=body, headers=headers)
+    try:
+        r = urllib.request.urlopen(req, timeout=10)
+        return r.status, r.read()
+    except urllib.error.HTTPError as err:
+        return err.code, err.read()
+
+
+@pytest.mark.parametrize("body", [
+    b'{"a":"\xff"}',                      # not UTF-8
+    b"[" * 100000 + b"]" * 100000,        # nested past the recursion limit
+])
+def test_bad_body_bytes_get_a_parse_error_and_the_server_keeps_serving(sandbox, body):
+    sid = _init(sandbox)
+    status, raw = _post_bytes(sandbox, body, sid)
+    assert status == 400
+    assert json.loads(raw)["error"]["code"] == -32700
+
+    status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid)
+    assert status == 200 and reply["result"] == {}
