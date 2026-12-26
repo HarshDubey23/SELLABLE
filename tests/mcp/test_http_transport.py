@@ -164,6 +164,19 @@ def test_private_mode_requires_the_token(tmp_path):
         s.close()
 
 
+@pytest.mark.parametrize(("host", "scheme"), [
+    ("192.168.1.5:8765", "http"),
+    ("[::1]:8765", "http"),
+    ("localhost:8765", "http"),
+    ("example.com", "https"),
+])
+def test_landing_uses_http_for_localhost_and_ip_addresses(host, scheme):
+    from mcp_server.http_server import landing
+
+    page = landing(host, True)
+    assert f"{scheme}://{host}/mcp" in page
+
+
 @pytest.mark.parametrize("sandbox", [False, True])
 def test_landing_bundles_game_and_client_without_external_build(sandbox):
     from mcp_server.http_server import landing
