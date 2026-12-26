@@ -15,6 +15,7 @@ belongs to that session alone. Payments are always simulated.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -26,7 +27,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from apps.api.products import CATALOG
 from mcp_server import server as core
@@ -301,8 +302,20 @@ def _private_home() -> Path:
     return Path(os.environ.get("SELLABLE_PRIVATE_HOME") or store.home())
 
 
+def _serves_plain_http(host: str) -> bool:
+    """The server has no TLS on localhost or an IP literal, but a domain may sit behind a proxy."""
+    name = urlsplit(f"//{host}").hostname or ""
+    if name.lower() == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
 def landing(host: str, sandbox: bool) -> str:
-    scheme = "http" if host.startswith(("localhost", "127.")) else "https"
+    scheme = "http" if _serves_plain_http(host) else "https"
     url = f"{scheme}://{host}/mcp"
     cfg = json.dumps({"mcpServers": {"sellable": {"url": url}}}, indent=2)
     mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
