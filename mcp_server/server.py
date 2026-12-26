@@ -241,6 +241,7 @@ def _search_cursor(offset: int) -> str:
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_SEARCH_FILLER_WORDS = frozenset({"a", "an", "the", "about", "for", "of", "on", "with"})
 
 
 def _tokens(text: str) -> frozenset[str]:
@@ -288,6 +289,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
         except (ValueError, TypeError):
             return {"error": "Invalid cursor: use next_cursor from the previous search page"}
     words = [_singular(w) for w in _WORD_RE.findall((query or "").lower())]
+    # Keep filler-only queries literal rather than turning them into catalog browsing.
+    words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
     word_set = frozenset(words)
     cat = (category or "").strip()
     if cat:
