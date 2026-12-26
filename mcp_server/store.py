@@ -33,7 +33,7 @@ database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", defa
 
 
 def home() -> Path:
-    p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable")
+    p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
     p.mkdir(parents=True, exist_ok=True)
     return p
 
