@@ -158,7 +158,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.sandbox or not self.token:
             return True
         auth = self.headers.get("Authorization", "")
-        return secrets.compare_digest(auth, f"Bearer {self.token}")
+        # Bytes, because compare_digest raises on a str with non-ASCII characters.
+        return secrets.compare_digest(auth.encode(), f"Bearer {self.token}".encode())
 
     def log_message(self, fmt: str, *args: Any) -> None:  # keep logs short and free of bodies
         if os.environ.get("SELLABLE_MCP_QUIET") != "1":

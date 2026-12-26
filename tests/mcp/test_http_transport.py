@@ -186,6 +186,16 @@ def test_landing_uses_http_for_localhost_and_ip_addresses(host, scheme):
     assert f"{scheme}://{host}/mcp" in page
 
 
+def test_a_wrong_token_with_a_non_ascii_letter_gets_401(tmp_path):
+    s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "s3cret"})
+    try:
+        assert s.post(INIT, headers={"Authorization": "Bearer café"})[0] == 401
+        st, headers, _ = s.post(INIT, headers={"Authorization": "Bearer s3cret"})
+        assert st == 200 and headers.get("Mcp-Session-Id")
+    finally:
+        s.close()
+
+
 @pytest.mark.parametrize("sandbox", [False, True])
 def test_landing_bundles_game_and_client_without_external_build(sandbox):
     from mcp_server.http_server import landing
