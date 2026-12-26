@@ -558,13 +558,21 @@ def handle_message(msg: dict[str, Any]) -> str | None:
 
 
 def serve() -> None:
-    for line in sys.stdin:
+    # Decode one line at a time so a byte that is not UTF-8 is a parse error for that line,
+    # not the end of the whole session (the text stream would raise before we could answer).
+    for raw in getattr(sys.stdin, "buffer", sys.stdin):
+        try:
+            line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        except UnicodeDecodeError:
+            sys.stdout.write(_error(None, -32700, "parse error") + "\n")
+            sys.stdout.flush()
+            continue
         line = line.strip()
         if not line:
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             sys.stdout.write(_error(None, -32700, "parse error") + "\n")
             sys.stdout.flush()
             continue
