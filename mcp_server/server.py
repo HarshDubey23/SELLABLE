@@ -296,6 +296,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
         cat = categories[cat.casefold()]
+    if (query or "").strip() and not words:
+        return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
     for sku, p in CATALOG.items():
         if cat and p["category"] != cat:
@@ -526,8 +528,11 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     req_id = msg.get("id")
     if req_id is None:  # notifications need no reply
         return None
+    params = msg.get("params")
+    if params is not None and not isinstance(params, dict):
+        return _error(req_id, -32602, "invalid params: expected an object")
     if method == "initialize":
-        asked = (msg.get("params") or {}).get("protocolVersion")
+        asked = (params or {}).get("protocolVersion")
         version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
         return _result(req_id, {"protocolVersion": version, "capabilities": {"tools": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
@@ -536,10 +541,13 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/list":
         return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":
-        params = msg.get("params") or {}
-        fn = TOOL_FUNCS.get(params.get("name", ""))
+        params = params or {}
+        name = params.get("name", "")
+        if not isinstance(name, str):
+            return _error(req_id, -32602, "invalid params: tool name must be a string")
+        fn = TOOL_FUNCS.get(name)
         if fn is None:
-            return _error(req_id, -32602, f"unknown tool: {params.get('name')}")
+            return _error(req_id, -32602, f"unknown tool: {name}")
         try:
             with store.locked():
                 out = fn(**(params.get("arguments") or {}))
@@ -585,7 +593,7 @@ def main() -> None:
         ap = argparse.ArgumentParser(prog="sellable-mcp serve --http")
         ap.add_argument("--http", action="store_true")
         ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
-        ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
+        ap.add_argument("--port", type=int, default=os.environ.get("PORT", 8765))
         ap.add_argument("--sandbox", action="store_true",
                         help="public demo: a throwaway store and signed demo mission per session")
         a = ap.parse_args(argv[1:])

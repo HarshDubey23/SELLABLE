@@ -32,6 +32,10 @@ GENESIS = "0" * 64
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
 
 
+class StoreError(ValueError):
+    """A store file exists but cannot be read."""
+
+
 def home() -> Path:
     p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
     p.mkdir(parents=True, exist_ok=True)
@@ -46,7 +50,10 @@ def _read(name: str, default: Any) -> Any:
     f = home() / name
     if not f.exists():
         return default
-    return json.loads(f.read_text(encoding="utf-8"))
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StoreError(f"{f}: {exc}") from exc
 
 
 def _write(name: str, data: Any) -> None:

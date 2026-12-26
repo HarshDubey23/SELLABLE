@@ -1,8 +1,9 @@
 import errno
+import subprocess
 
 import pytest
 
-from mcp_server import merchant
+from mcp_server import merchant, sources
 
 CATALOG = (
     "sku,name,category,price_paise,stock\n"
@@ -111,3 +112,18 @@ def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
 def test_initialize_names_the_failed_check(products, budget, allowed, forbidden, hours, message):
     with pytest.raises(ValueError, match=message):
         merchant.initialize(products, budget, allowed, forbidden, hours)
+
+
+@pytest.mark.parametrize(("failure", "message"), [
+    (subprocess.CalledProcessError(1, ["shopify"], stderr=b"Not logged in for shpat_abc123\n"),
+     "Shopify CLI failed: Not logged in for [redacted]"),
+    (subprocess.TimeoutExpired(["shopify"], 90), "Shopify CLI timed out after 90 seconds"),
+])
+def test_cli_query_explains_a_shopify_failure(monkeypatch, failure, message):
+    def fail(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(sources.subprocess, "run", fail)
+    with pytest.raises(ValueError) as caught:
+        sources.cli_query("shop.myshopify.com", {"query": "query { shop { id } }", "variables": {}})
+    assert str(caught.value) == message
