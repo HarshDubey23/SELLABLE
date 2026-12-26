@@ -7,23 +7,58 @@ inputs:
   proposal:
     description: Optional repository-relative agent output JSON array
     required: false
+outputs:
+  matched:
+    description: Whether the cart matches the saved expectation (true or false)
+    value: ${{ steps.replay.outputs.matched }}
+  decision:
+    description: Policy decision or refusal rule
+    value: ${{ steps.replay.outputs.decision }}
+  total_paise:
+    description: Catalog total in integer paise
+    value: ${{ steps.replay.outputs.total_paise }}
+  result_json:
+    description: Complete single-cart replay result
+    value: ${{ steps.replay.outputs.result_json }}
 runs:
   using: composite
   steps:
     - name: Check policy, total and audit trail
-      shell: bash
+      id: replay
+      shell: python
       env:
         CART_OUTPUT: ${{ inputs.proposal }}
         CART_CASE: ${{ inputs.fixture }}
       run: |
-        set -euo pipefail
-        file="$GITHUB_WORKSPACE/$CART_CASE"
-        cd "$GITHUB_ACTION_PATH"
-        args=("$file")
-        if [[ -n "$CART_OUTPUT" ]]; then
-          args+=(--proposal "$GITHUB_WORKSPACE/$CART_OUTPUT")
-        fi
-        python -m mcp_server.replay "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        workspace = Path(os.environ["GITHUB_WORKSPACE"])
+        fixture = workspace / os.environ["CART_CASE"]
+        if fixture.is_dir():
+            print("Expected one cart fixture file, got a directory.", file=sys.stderr)
+            sys.exit(2)
+        command = [sys.executable, "-m", "mcp_server.replay", str(fixture)]
+        if os.environ["CART_OUTPUT"]:
+            command.extend(["--proposal", str(workspace / os.environ["CART_OUTPUT"])])
+        proc = subprocess.run(command, cwd=os.environ["GITHUB_ACTION_PATH"], stdout=subprocess.PIPE)
+        # A mismatch still produces a useful result. Invalid input does not.
+        if proc.returncode not in (0, 1) or not proc.stdout:
+            sys.exit(proc.returncode or 1)
+        result = json.loads(proc.stdout)
+        line = json.dumps(result)
+        print(line)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(line, file=summary)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+            print("matched=" + json.dumps(result["matched"]), file=outputs)
+            print("decision=" + result["decision"], file=outputs)
+            print("total_paise=" + str(result["total_paise"]), file=outputs)
+            print("result_json=" + line, file=outputs)
+        sys.exit(proc.returncode)
 branding:
   icon: shopping-cart
   color: yellow

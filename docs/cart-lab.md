@@ -119,4 +119,31 @@ jobs:
           proposal: examples/agent-cart.json
 ```
 
+### Use the result in a later step
+
+The pin above predates action outputs. To try them from a checkout of this
+revision, replace the replay step with the following two steps. For another
+repository, replace `./` with the action pinned to a reviewed commit containing
+the outputs.
+
+```yaml
+      - uses: ./
+        id: cart
+        with:
+          fixture: examples/cart.json
+          proposal: examples/agent-cart.json
+      - name: Report the policy result
+        if: ${{ !cancelled() && steps.cart.outputs.result_json != '' }}
+        env:
+          MATCHED: ${{ steps.cart.outputs.matched }}
+          DECISION: ${{ steps.cart.outputs.decision }}
+          TOTAL: ${{ steps.cart.outputs.total_paise }}
+        run: echo "Matched=$MATCHED, decision=$DECISION, total=$TOTAL paise"
+```
+
+`matched` is a string (`true` or `false`). An expected rejection is a match.
+`result_json` also includes `same_items` and `audit_ok`. A mismatch still
+fails the replay step. Invalid input produces no outputs. This example uses
+read-only permissions and keeps the total in the workflow log.
+
 For review of actual proposals by an operator, continue to [the merchant workspace](merchant.md). For a public example, share only the steps to reproduce a synthetic case in [the discussion](https://github.com/HarshDubey23/SELLABLE/discussions/71).
