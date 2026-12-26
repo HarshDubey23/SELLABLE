@@ -69,6 +69,18 @@ def verify() -> None:
         if not isinstance(price, int) or isinstance(price, bool):
             errors.append(f"{sku}: price_paise {price!r} is not int paise")
 
+    # 3c. Names identify a product: an agent that picks by name cannot tell
+    #     two products with the same name apart.
+    by_name: dict[str, str] = {}
+    for sku, p in CATALOG.items():
+        name = p.get("name")
+        if not isinstance(name, str):
+            continue
+        if name in by_name:
+            errors.append(f"{sku}: duplicate product name {name!r} (also {by_name[name]})")
+        else:
+            by_name[name] = sku
+
     # 4. Ratings in valid range
     for sku, p in CATALOG.items():
         r = p.get("rating", 0)
