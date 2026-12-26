@@ -31,6 +31,8 @@ That is a real result from 24 December 2026 with the store and product names sho
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![mcptry](https://mcptry.com/badge/io.github.HarshDubey23/sellable)](https://mcptry.com/servers/io.github.HarshDubey23/sellable)
 
+New contributor? Start with a [good first issue](https://github.com/HarshDubey23/SELLABLE/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) (Winter of Code Social 2026 project).
+
 ## Test your own shopping agent
 
 Building the agent instead of the store? SELLABLE is also an MCP server and GitHub Action that tests an agent before it touches money. Your agent may only propose SKUs and quantities. SELLABLE prices the basket from your catalog, checks it against the budget and rules the user signed, binds a single-use approval to that exact basket and records every decision in a tamper-evident audit log. Orders are simulated: nothing is charged.
