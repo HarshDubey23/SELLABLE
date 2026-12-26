@@ -173,6 +173,25 @@ def test_search_rejects_invalid_cursor(setup, cursor):
     assert "invalid cursor" in result["structuredContent"]["error"].lower()
 
 
+@pytest.mark.parametrize("query", ["चाय", "شاي", "₹", "!!!"])
+def test_search_nonempty_query_without_words_returns_no_results(setup, query):
+    c, _, _ = setup
+    assert c.tool("search_catalog", query=query, max_results=1) == {
+        "count": 0, "results": [],
+    }
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_search_blank_query_still_lists_catalog(setup, query):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    page = c.tool("search_catalog", query=query, max_results=1)
+    assert page["count"] == len(CATALOG)
+    assert len(page["results"]) == 1
+    assert "next_cursor" in page
+
+
 def test_search_returns_real_skus(setup):
     c, _, _ = setup
     res = c.tool("search_catalog", query="bat", max_results=3)["results"]

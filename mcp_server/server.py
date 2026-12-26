@@ -296,6 +296,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
         cat = categories[cat.casefold()]
+    if (query or "").strip() and not words:
+        return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
     for sku, p in CATALOG.items():
         if cat and p["category"] != cat:
