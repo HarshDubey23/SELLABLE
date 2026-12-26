@@ -710,7 +710,7 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
 
 
 @pytest.mark.parametrize("args, message", [
-    (["--budget", "2000", "--category", "Books"], "unknown category Books"),
+    (["--budget", "2000", "--category", "toyz"], "unknown category toyz"),
     (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
      "unknown category electronic"),
     (["--budget", "-500", "--category", "books"], "--budget must be"),
@@ -1011,3 +1011,17 @@ def test_cli_catalog_search_cursor_paginates_and_rejects_invalid(tmp_path):
               "--cursor", "not-a-valid-cursor")
     assert bad.returncode == 1
     assert "error" in json.loads(bad.stdout)
+
+
+def test_cli_mission_new_accepts_any_category_case(tmp_path):
+    ok = cli(tmp_path, "mission", "new", "--budget", "1000",
+             "--category", "Books", "--category", "BOOKS", "--forbid", "Electronics")
+    assert ok.returncode == 0, ok.stderr
+    mission = json.loads(ok.stdout)
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["electronics"]
+    assert "books" in mission["intent"]
+
+    bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
+    assert bad.returncode == 2
+    assert "unknown category NotACategory" in bad.stderr
