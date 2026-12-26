@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
             payload = json.loads(self.rfile.read(length))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             return self._send(400, core._error(None, -32700, "parse error"))
 
         batch = payload if isinstance(payload, list) else [payload]
