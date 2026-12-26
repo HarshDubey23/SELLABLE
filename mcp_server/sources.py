@@ -98,7 +98,19 @@ def cli_query(domain, data):
         variables.write_text(json.dumps(data["variables"]), encoding="utf-8")
         args = [shutil.which("shopify") or "shopify", "store", "execute", "--no-input", "--json", "--store", domain,
                 "--version", "2026-10", "--query-file", str(query), "--variable-file", str(variables)]
-        result = subprocess.run(args, capture_output=True, timeout=90, check=True)
+        try:
+            result = subprocess.run(args, capture_output=True, timeout=90, check=True)
+        except subprocess.TimeoutExpired:
+            raise ValueError("Shopify CLI timed out after 90 seconds") from None
+        except subprocess.CalledProcessError as error:
+            output = error.stderr or error.stdout or b""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", "replace")
+            detail = safe_text(output)
+            raise ValueError("Shopify CLI failed" + (f": {detail}" if detail
+                                                     else f" (exit status {error.returncode})")) from None
+        except OSError as error:
+            raise ValueError(f"Shopify CLI could not run: {safe_text(error)}") from None
         return json.loads(result.stdout)
 
 
