@@ -599,17 +599,33 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     argv = sys.argv[1:]
-    if argv and argv[0] == "serve" and "--http" in argv:
+    if argv and argv[0] == "serve":
+        if len(argv) == 1:
+            serve()
+            return
         import argparse
-        ap = argparse.ArgumentParser(prog="sellable-mcp serve --http")
-        ap.add_argument("--http", action="store_true")
-        ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
-        ap.add_argument("--port", type=int, default=os.environ.get("PORT", 8765))
+        ap = argparse.ArgumentParser(
+            prog="sellable-mcp serve",
+            description="Run the SELLABLE MCP server (stdio by default, or Streamable HTTP with --http).",
+        )
+        ap.add_argument("--http", action="store_true",
+                        help="serve MCP over Streamable HTTP instead of stdio")
+        ap.add_argument("--host", default=None,
+                        help="bind host for --http (default HOST env var or 127.0.0.1)")
+        ap.add_argument("--port", type=int, default=None,
+                        help="bind port for --http (default PORT env var or 8765)")
         ap.add_argument("--sandbox", action="store_true",
-                        help="public demo: a throwaway store and signed demo mission per session")
+                        help="public demo: a throwaway store and signed demo mission per session (requires --http)")
         a = ap.parse_args(argv[1:])
+        if not a.http:
+            if a.host is not None or a.port is not None or a.sandbox:
+                ap.error("--host, --port, and --sandbox require --http")
+            serve()
+            return
+        host = a.host if a.host is not None else os.environ.get("HOST", "127.0.0.1")
+        port = a.port if a.port is not None else int(os.environ.get("PORT", 8765))
         from mcp_server.http_server import run
-        run(a.host, a.port, a.sandbox)
+        run(host, port, a.sandbox)
         return
     if argv and argv[0] not in ("serve",):
         from mcp_server.cli import main as cli_main

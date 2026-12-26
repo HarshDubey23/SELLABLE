@@ -302,3 +302,28 @@ def test_bad_body_bytes_get_a_parse_error_and_the_server_keeps_serving(sandbox, 
 
     status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid)
     assert status == 200 and reply["result"] == {}
+
+
+def test_serve_help_and_http_only_options(tmp_path):
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "SELLABLE_HOME": str(tmp_path)}
+    help_res = subprocess.run(
+        [sys.executable, "-m", "mcp_server.server", "serve", "--help"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert help_res.returncode == 0
+    assert "--http" in help_res.stdout and "--sandbox" in help_res.stdout
+
+    for extra in (["--sandbox"], ["--host", "127.0.0.1"], ["--port", "8765"]):
+        bad = subprocess.run(
+            [sys.executable, "-m", "mcp_server.server", "serve", *extra],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=10,
+        )
+        assert bad.returncode == 2
+        assert "--http" in bad.stderr
+
+    # Plain `serve` still runs the stdio server cleanly and exits on EOF.
+    stdio_res = subprocess.run(
+        [sys.executable, "-m", "mcp_server.server", "serve"],
+        cwd=ROOT, env=env, input="", capture_output=True, text=True, timeout=10,
+    )
+    assert stdio_res.returncode == 0 and stdio_res.stderr == ""
