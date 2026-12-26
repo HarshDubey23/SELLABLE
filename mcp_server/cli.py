@@ -221,8 +221,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     if a.cmd == "mission" and a.action == "new":
         # Refuse missions that could never buy anything instead of signing them.
         from apps.api.products import CATALOG
+        categories = list(dict.fromkeys(a.category))
+        forbidden = list(dict.fromkeys(a.forbid))
         known = sorted({p["category"] for p in CATALOG.values()})
-        unknown = sorted(set(a.category + a.forbid) - set(known))
+        unknown = sorted(set(categories + forbidden) - set(known))
         if unknown:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
         if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
