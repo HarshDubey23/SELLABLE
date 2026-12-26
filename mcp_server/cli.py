@@ -222,19 +222,18 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     if a.cmd == "mission" and a.action == "new":
         # Refuse missions that could never buy anything instead of signing them.
         from apps.api.products import CATALOG
-        categories = list(dict.fromkeys(a.category))
-        forbidden = list(dict.fromkeys(a.forbid))
         known = sorted({p["category"] for p in CATALOG.values()})
-        unknown = sorted(set(categories + forbidden) - set(known))
+        by_casefold = {k.casefold(): k for k in known}
+        unknown = sorted({c for c in (a.category + a.forbid) if c.casefold() not in by_casefold})
         if unknown:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
+        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.category))
+        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.forbid))
         if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
         from mcp_server.server import _inr
-        categories = list(dict.fromkeys(a.category))
-        forbidden = list(dict.fromkeys(a.forbid))
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
         intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
