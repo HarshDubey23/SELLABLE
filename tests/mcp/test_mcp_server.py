@@ -899,3 +899,17 @@ def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkey
     assert not (tmp_path / "~").exists()
     cfg = cli_mod._client_config("cursor")
     assert cfg["mcpServers"]["sellable"]["env"]["SELLABLE_HOME"] == str(expected)
+
+
+def test_cli_catalog_search_exits_nonzero_for_unknown_category_only(tmp_path):
+    bad = cli(tmp_path, "catalog", "search", "--category", "toyz")
+    assert bad.returncode == 1
+    bad_data = json.loads(bad.stdout)
+    assert bad_data["count"] == 0 and bad_data["results"] == []
+    assert "valid_categories" in bad_data
+
+    empty = cli(tmp_path, "catalog", "search", "--category", "books", "--query", "zzznonexistentitem")
+    assert empty.returncode == 0
+    empty_data = json.loads(empty.stdout)
+    assert empty_data["count"] == 0 and empty_data["results"] == []
+    assert "valid_categories" not in empty_data

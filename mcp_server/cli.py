@@ -265,8 +265,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from mcp_server.server import tool_search_catalog
         if a.max_price is not None and (not math.isfinite(a.max_price) or a.max_price < 0):
             ap.error("--max-price must be a non-negative number of rupees")
-        _print(tool_search_catalog(query=a.query, category=a.category,
-                                   max_price_inr=a.max_price, max_results=a.limit))
+        res = tool_search_catalog(query=a.query, category=a.category,
+                                  max_price_inr=a.max_price, max_results=a.limit)
+        _print(res)
+        return 1 if "valid_categories" in res else 0
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
         res = tool_get_product(a.sku)
