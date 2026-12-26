@@ -8,10 +8,18 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-26
+
 ### Added
 - `sellable-mcp check --markdown` prints the result as a Markdown table, and the example workflow shows it on the GitHub Actions run's summary page (#256, by [ysfce](https://github.com/ysfce)).
 - Filter catalog searches by maximum price and list the orders of a single mission from the CLI (#131, by [Anshieee](https://github.com/Anshieee)).
 - `python -m mcp_server` starts the server and runs every CLI command, for when `sellable-mcp` is not on PATH (#110, by [Nandanaaaah](https://github.com/Nandanaaaah)).
+
+### Fixed
+- The store check shows prices in 14 more currencies with the right number of decimals, including the CFA francs, the Ugandan shilling and the Iraqi dinar (#280, by [jay23606](https://github.com/jay23606)).
+- The store check keeps its report when a store's cart crashes on a sold-out item. That is now reported as a problem with the store (#281, by [jay23606](https://github.com/jay23606)).
+- The store check says "1 product" and "1 variant" instead of "1 products" and "1 variants" (#283, by [haseeb786-code](https://github.com/haseeb786-code)).
+- `mission new` no longer repeats a category in the signed mission when `--category` or `--forbid` names it twice (#273, by [haseeb786-code](https://github.com/haseeb786-code) and [saftman](https://github.com/saftman)).
 
 ### Security
 - `sellable-mcp serve --http` without a token accepted requests from any website. If your browser let a page reach local servers, that page could read your missions and place simulated orders in them. The server now answers only programs and pages on your own computer. If you connect a web page from another address, list it in `SELLABLE_ALLOWED_ORIGINS`. Servers with a token, the sandbox and desktop clients are not affected.
@@ -182,7 +190,8 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.2.0...v2.3.0
