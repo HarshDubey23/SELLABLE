@@ -52,7 +52,7 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
     def ints(name: str, default: int, lo: int, hi: int) -> int:
         try:
             return max(lo, min(hi, int(float(q.get(name, [default])[0]))))
-        except ValueError:
+        except (ValueError, OverflowError):
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)

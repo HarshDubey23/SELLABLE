@@ -154,6 +154,13 @@ def test_url_cannot_widen_beyond_the_catalog(sandbox):
     assert m["allowed_categories"] == ["books"]   # unknown categories ignored
 
 
+@pytest.mark.parametrize("value", ["inf", "nan", "-inf"])
+def test_non_finite_sandbox_budget_falls_back_to_the_default(sandbox, value):
+    sid = _init(sandbox, f"/mcp?budget={value}&hours={value}")
+    m = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert m["budget"] == "₹2,000.00"
+
+
 def test_private_mode_requires_the_token(tmp_path):
     s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "s3cret"})
     try:
