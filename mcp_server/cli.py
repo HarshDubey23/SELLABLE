@@ -109,7 +109,7 @@ def _client_config(client: str | None) -> dict:
         # client, so point it at this interpreter, which already has the package.
         server = {"command": sys.executable, "args": ["-m", "mcp_server.server"]}
     if home := os.environ.get("SELLABLE_HOME"):
-        server["env"] = {"SELLABLE_HOME": str(Path(home).absolute())}
+        server["env"] = {"SELLABLE_HOME": str(Path(home).expanduser().absolute())}
     if client == "vscode":  # VS Code's .vscode/mcp.json uses "servers" and an explicit type
         return {"servers": {"sellable": {"type": "stdio", **server}}}
     return {"mcpServers": {"sellable": server}}
@@ -118,7 +118,7 @@ def _client_config(client: str | None) -> dict:
 def main(argv: list[str]) -> int:
     try:
         return _run(argv)
-    except store.AuditError as exc:
+    except (store.AuditError, store.StoreError) as exc:
         print(exc, file=sys.stderr)
         return 2
 
