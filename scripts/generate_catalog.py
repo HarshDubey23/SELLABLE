@@ -170,7 +170,7 @@ FAMILIES: list[tuple[str, str, str, list[tuple]]] = [
          "Spring-loaded base returns the stumps upright, no ground fixing needed."),
     ]),
     ("XGRIP", "cricket", "bat grip", [
-        ("Chevron Bat Grip (Pack of 2)", 299, 3.7,
+        ("Chevron Bat Grip (Pack of 2, X-Series)", 299, 3.7,
          {"grip_type": "chevron", "pack_size": 2},
          "Standard chevron rubber grips, fits all senior handles."),
         ("SG Players Octopus Grip", 449, 4.1,
@@ -660,7 +660,7 @@ FAMILIES: list[tuple[str, str, str, list[tuple]]] = [
         ("Dabur Honey 1kg", 449, 4.1,
          {"weight_g": 1000, "kind": "processed", "organic": False},
          "Filtered honey tested against twenty-two quality parameters."),
-        ("Raw Forest Honey 500g", 749, 4.5,
+        ("Organic Raw Forest Honey 500g", 749, 4.5,
          {"weight_g": 500, "kind": "raw", "organic": True},
          "Unheated, unfiltered forest honey that crystallises naturally."),
     ]),
