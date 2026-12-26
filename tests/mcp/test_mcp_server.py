@@ -691,6 +691,28 @@ def test_cli_config_client(tmp_path):
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
 
 
+@pytest.mark.parametrize("home_name", ["with spaces", "owner's missions", "dollar $HOME"])
+def test_cli_config_vscode_prints_matching_install_command(tmp_path, home_name):
+    import shlex
+
+    result = cli(tmp_path / home_name, "config", "--client", "vscode")
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)["servers"]["sellable"]
+    command = shlex.split(result.stderr.strip())
+    assert command[:2] == ["code", "--add-mcp"]
+    assert len(command) == 3
+    assert json.loads(command[2]) == {"name": "sellable", **config}
+
+
+@pytest.mark.parametrize("args", [(), ("--client", "claude"), ("--client", "cursor"),
+                                  ("--client", "windsurf")])
+def test_cli_config_other_clients_keep_stderr_empty(tmp_path, args):
+    result = cli(tmp_path, "config", *args)
+    assert result.returncode == 0
+    assert "sellable" in json.loads(result.stdout)["mcpServers"]
+    assert result.stderr == ""
+
+
 @pytest.mark.parametrize("client", [None, "cursor", "vscode"])
 def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
     from mcp_server import cli as cli_mod

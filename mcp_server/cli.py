@@ -296,5 +296,11 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         _print(res)
         return 0 if res["ok"] else 2
     elif a.cmd == "config":
-        _print(_client_config(a.client))
+        config = _client_config(a.client)
+        _print(config)
+        if a.client == "vscode":
+            payload = json.dumps({"name": "sellable", **config["servers"]["sellable"]})
+            # Keep apostrophes inside JSON so the entire argument can be single-quoted.
+            payload = payload.replace("'", "\\u0027")
+            print(f"code --add-mcp '{payload}'", file=sys.stderr)
     return 0
