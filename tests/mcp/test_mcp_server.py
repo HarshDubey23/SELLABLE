@@ -983,7 +983,8 @@ def test_cli_names_a_damaged_missions_file_and_leaves_it_alone(tmp_path):
 def test_stdio_server_answers_parse_errors_and_keeps_going(tmp_path):
     env = {**os.environ, "SELLABLE_HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
     ping = b'{"jsonrpc":"2.0","id":9,"method":"ping"}\n'
-    for bad in (b'{"a":"\xff"}\n', b'[' * 100000 + b']' * 100000 + b'\n'):
+    for bad in (b'{"a":"\xff"}\n', b'[' * 100000 + b']' * 100000 + b'\n',
+                b'{"a":' + b'1' * 5000 + b'}\n'):
         result = subprocess.run([sys.executable, "-m", "mcp_server.server"], cwd=ROOT, env=env,
                                 input=bad + ping, capture_output=True, timeout=30)
         assert result.returncode == 0, result.stderr

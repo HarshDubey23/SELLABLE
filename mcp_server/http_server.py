@@ -109,7 +109,8 @@ def _trusted_proxy_hops() -> int:
 def _count(msg: dict[str, Any], resp: str | None) -> None:
     if msg.get("method") != "tools/call" or not resp:
         return
-    name = (msg.get("params") or {}).get("name")
+    params = msg.get("params")
+    name = params.get("name") if isinstance(params, dict) else None
     out = (json.loads(resp).get("result") or {}).get("structuredContent") or {}
     if name == "propose_purchase":
         _stats["proposals"] += 1
@@ -251,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
             payload = json.loads(self.rfile.read(length))
-        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 
         batch = payload if isinstance(payload, list) else [payload]
@@ -304,10 +305,10 @@ def _private_home() -> Path:
 
 def _serves_plain_http(host: str) -> bool:
     """The server has no TLS on localhost or an IP literal, but a domain may sit behind a proxy."""
-    name = urlsplit(f"//{host}").hostname or ""
-    if name.lower() == "localhost":
-        return True
     try:
+        name = urlsplit(f"//{host}").hostname or ""
+        if name.lower() == "localhost":
+            return True
         ipaddress.ip_address(name)
     except ValueError:
         return False

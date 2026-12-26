@@ -176,6 +176,8 @@ def test_private_mode_requires_the_token(tmp_path):
     ("[::1]:8765", "http"),
     ("localhost:8765", "http"),
     ("example.com", "https"),
+    ("[::1", "https"),        # malformed: urlsplit raises, the page must still load
+    ("[foo]:1", "https"),
 ])
 def test_landing_uses_http_for_localhost_and_ip_addresses(host, scheme):
     from mcp_server.http_server import landing
@@ -293,6 +295,7 @@ def _post_bytes(s: Server, body: bytes, sid: str | None = None):
 @pytest.mark.parametrize("body", [
     b'{"a":"\xff"}',                      # not UTF-8
     b"[" * 100000 + b"]" * 100000,        # nested past the recursion limit
+    b'{"a":' + b"1" * 5000 + b"}",        # more digits than int() accepts
 ])
 def test_bad_body_bytes_get_a_parse_error_and_the_server_keeps_serving(sandbox, body):
     sid = _init(sandbox)
@@ -302,3 +305,9 @@ def test_bad_body_bytes_get_a_parse_error_and_the_server_keeps_serving(sandbox, 
 
     status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid)
     assert status == 200 and reply["result"] == {}
+
+
+def test_tool_call_with_non_object_params_gets_an_error_reply(sandbox):
+    sid = _init(sandbox)
+    status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": [1]}, sid)
+    assert status == 200 and reply["id"] == 2 and reply["error"]["code"] == -32602

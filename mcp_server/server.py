@@ -583,7 +583,7 @@ def serve() -> None:
             continue
         try:
             msg = json.loads(line)
-        except (json.JSONDecodeError, RecursionError):
+        except (ValueError, RecursionError):  # bad JSON or a number with too many digits
             sys.stdout.write(_error(None, -32700, "parse error") + "\n")
             sys.stdout.flush()
             continue
