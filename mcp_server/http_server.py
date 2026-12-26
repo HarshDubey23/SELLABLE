@@ -354,7 +354,10 @@ def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> Non
         core.INSTRUCTIONS = (core.INSTRUCTIONS + " This is a public sandbox: the mission was signed "
                              "for this session by the person who configured the server URL, and "
                              "payments are simulated.")
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    try:
+        httpd = ThreadingHTTPServer((host, port), Handler)
+    except (OSError, OverflowError) as error:
+        raise SystemExit(f"cannot listen on {host}:{port}: {getattr(error, 'strerror', None) or error}")
     print(f"sellable-mcp: Streamable HTTP on http://{host}:{port}/mcp "
           f"({'sandbox' if sandbox else 'private'})", flush=True)
     try:

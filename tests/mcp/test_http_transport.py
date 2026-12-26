@@ -236,3 +236,23 @@ def test_websites_cannot_reach_a_private_server_that_has_no_token(tmp_path, mode
         assert (sent.get("Mcp-Session-Id") is not None) == (status == 200)
     finally:
         s.close()
+
+
+def _serve(tmp_path, *args: str, env: dict | None = None):
+    e = {**os.environ, "PYTHONPATH": str(ROOT), "SELLABLE_HOME": str(tmp_path), **(env or {})}
+    return subprocess.run([sys.executable, "-m", "mcp_server.server", "serve", "--http", *args],
+                          cwd=ROOT, env=e, capture_output=True, text=True, encoding="utf-8",
+                          timeout=30)
+
+
+def test_out_of_range_port_is_one_clear_error(tmp_path):
+    r = _serve(tmp_path, "--sandbox", "--port", "70000")
+    assert r.returncode != 0
+    assert "cannot listen on 127.0.0.1:70000:" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_bad_port_env_is_an_argparse_error(tmp_path):
+    r = _serve(tmp_path, "--sandbox", env={"PORT": "abc"})
+    assert r.returncode == 2
+    assert "argument --port: invalid int value: 'abc'" in r.stderr
