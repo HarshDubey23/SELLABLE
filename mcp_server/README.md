@@ -173,8 +173,8 @@ The following local configurations were checked on macOS. Tool discovery and ser
 
 Screenshots captured during local setup:
 
-- [Cline](../screenshots/cline-local-mcp.png)
-- [Continue](../screenshots/continue-local-mcp.png)
+- [Cline](https://github.com/HarshDubey23/SELLABLE/blob/main/screenshots/cline-local-mcp.png)
+- [Continue](https://github.com/HarshDubey23/SELLABLE/blob/main/screenshots/continue-local-mcp.png)
 
 Tool discovery was verified in Cline and Continue. An actual tool invocation was not part of this verification.
 
