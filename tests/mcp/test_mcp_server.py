@@ -796,6 +796,28 @@ def test_search_matches_whole_words_and_ranks_by_quality(setup):
     assert all("sandisk" not in r["name"].lower() for r in pens)
 
 
+@pytest.mark.parametrize("plain,natural", [
+    ("laptop", "the laptop"),
+    ("laptop", "a laptop"),
+    ("habits book", "book about habits"),
+    ("laptops", "The LAPTOPS"),
+    ("habits book", "a book on habits"),
+])
+def test_search_ignores_filler_words_in_mixed_queries(setup, plain, natural):
+    c, _, _ = setup
+    expected = c.tool("search_catalog", query=plain, max_results=25)
+    assert expected["results"]
+    assert c.tool("search_catalog", query=natural, max_results=25) == expected
+
+
+@pytest.mark.parametrize("query", ["the", "a the"])
+def test_search_keeps_filler_only_queries(setup, query):
+    c, _, _ = setup
+    result = c.tool("search_catalog", query=query, max_results=25)
+    browse = c.tool("search_catalog", max_results=25)
+    assert result["count"] < browse["count"]
+
+
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
     import time
 
