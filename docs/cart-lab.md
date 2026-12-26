@@ -48,6 +48,27 @@ Limits are 1 MB, 5,000 products, 20 distinct lines and 1–50 units per line. Us
 
 The cart editor reads the CSV in the tab. The public MCP sandbox is separate and uses its own catalog. Downloads include the selected SKUs, categories, prices, stock, quantities, policy and expected result. When every item is forbidden, one reference product from the allowed category is included. Keep real fixtures and output private. Use synthetic data in public repositories. CI logs include totals and rule names.
 
+## Replay a folder of saved carts
+
+Keep one trusted Cart Lab export per JSON file. To try two cases, run these
+commands from the repository root.
+
+```sh
+python -m mcp_server.replay examples/cart-cases
+```
+
+The last line should be `{"summary": {"matched": 2, "failed": 0}}`.
+The over-budget cart counts as a match because the rejection was expected.
+The other cart is exactly at the budget and stops at `PENDING`. Copy the
+folder and change one saved total by a paisa to see a failure.
+
+The CLI reads direct children ending in `.json` in filename order. It prints
+one JSON line per file, followed by the summary. A malformed case counts as
+a failure and the remaining cases still run. Exit 0 means all matched, 1
+means at least one failed and 2 means a command error such as an empty folder.
+Use non-sensitive filenames because they appear in the output. Keep proposal
+arrays outside this folder. The `--proposal` option takes a single baseline.
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
