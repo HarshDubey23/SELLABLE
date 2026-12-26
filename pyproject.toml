@@ -45,7 +45,7 @@ dependencies = []
 langchain = ["langchain-core>=1.9.4,<2.0.0"]
 crewai = ["crewai>=1.15.52,<2.0.0"]
 openai-agents = ["openai-agents>=0.20.0,<1.0.0"]
-mcp-client = ["mcp>=1.30.0,<2.0.0"]
+mcp-client = ["mcp>=1.30.0,<3.0.0"]
 
 [project.urls]
 Homepage = "https://github.com/HarshDubey23/SELLABLE"
