@@ -1033,3 +1033,34 @@ def test_cli_catalog_search_cursor_paginates_and_rejects_invalid(tmp_path):
               "--cursor", "not-a-valid-cursor")
     assert bad.returncode == 1
     assert "error" in json.loads(bad.stdout)
+
+
+
+def test_cli_config_gemini_prints_mcp_servers_json(tmp_path):
+    result = cli(tmp_path, "config", "--client", "gemini")
+    assert result.returncode == 0, result.stderr
+    server = json.loads(result.stdout)["mcpServers"]["sellable"]
+    assert server["command"].endswith("sellable-mcp")
+    assert server["args"] == []
+    assert server["env"]["SELLABLE_HOME"] == str(tmp_path)
+
+
+def test_cli_config_codex_prints_toml(tmp_path):
+    result = cli(tmp_path, "config", "--client", "codex")
+    assert result.returncode == 0, result.stderr
+    assert "[mcp_servers.sellable]" in result.stdout
+    assert "sellable-mcp" in result.stdout
+    assert "args = []" in result.stdout
+    assert "[mcp_servers.sellable.env]" in result.stdout
+    assert f'SELLABLE_HOME = "{tmp_path}"' in result.stdout
+
+
+def test_cli_config_goose_prints_yaml(tmp_path):
+    result = cli(tmp_path, "config", "--client", "goose")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("extensions:")
+    assert "name: sellable" in result.stdout
+    assert "sellable-mcp" in result.stdout
+    assert "type: stdio" in result.stdout
+    assert "enabled: true" in result.stdout
+    assert f'SELLABLE_HOME: "{tmp_path}"' in result.stdout

@@ -11,7 +11,7 @@
     sellable-mcp orders [--mission <id>]
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
-    sellable-mcp config [--client claude|cursor|vscode|windsurf]   # MCP client config snippet
+    sellable-mcp config [--client claude|cursor|vscode|windsurf|gemini|codex|goose]   # MCP client config snippet
     sellable-mcp demo            # offline run: one proposal approved, one rejected, audit verified
     sellable-mcp --version       # prints the installed version
 """
@@ -192,7 +192,7 @@ def _run(argv: list[str]) -> int:
     al.add_argument("--limit", type=_audit_limit, default=20, help="last N events (default 20, 0 for all)")
     al.add_argument("--mission", help="show only events for this mission ID")
     command(sub, "config", "print a client configuration snippet").add_argument(
-        "--client", choices=["claude", "cursor", "vscode", "windsurf"],
+        "--client", choices=["claude", "cursor", "vscode", "windsurf", "gemini", "codex", "goose"],
         help="choose the target MCP client")
     command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
             "one approved and one rejected, audit verified")
@@ -297,10 +297,31 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 0 if res["ok"] else 2
     elif a.cmd == "config":
         config = _client_config(a.client)
-        _print(config)
+        print(_render_client_config(a.client)) if a.client in {"codex", "goose"} else _print(config)
         if a.client == "vscode":
             payload = json.dumps({"name": "sellable", **config["servers"]["sellable"]})
             # Keep apostrophes inside JSON so the entire argument can be single-quoted.
             payload = payload.replace("'", "\\u0027")
             print(f"code --add-mcp '{payload}'", file=sys.stderr)
     return 0
+
+
+def _render_client_config(client: str) -> str:
+    # Codex reads TOML and Goose reads YAML. Build both from the same
+    # server entry as the JSON clients so the formats cannot drift.
+    server = _client_config(client)["mcpServers"]["sellable"]
+    command = json.dumps(server["command"])
+    args = json.dumps(server["args"])
+    env = server.get("env", {})
+    if client == "codex":
+        lines = ["[mcp_servers.sellable]", f"command = {command}", f"args = {args}"]
+        if env:
+            lines.append("")
+            lines.append("[mcp_servers.sellable.env]")
+            lines.extend(f"{key} = {json.dumps(value)}" for key, value in env.items())
+        return "\n".join(lines)
+    lines = ["extensions:", "  sellable:", "    name: sellable", f"    cmd: {command}", f"    args: {args}", "    type: stdio", "    enabled: true"]
+    if env:
+        lines.append("    envs:")
+        lines.extend(f"      {key}: {json.dumps(value)}" for key, value in env.items())
+    return "\n".join(lines)

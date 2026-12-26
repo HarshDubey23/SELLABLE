@@ -161,6 +161,38 @@ mcpServers:
 
 Replace the command path with your local absolute path. Switch Continue to Agent mode to use MCP tools.
 
+### Gemini CLI - local
+
+Run `sellable-mcp config --client gemini` and merge the printed `mcpServers` block into `~/.gemini/settings.json` (or `.gemini/settings.json` in your project). Restart Gemini CLI, then run `/mcp` to check the server is connected.
+
+### Codex CLI - local
+
+Run `sellable-mcp config --client codex` and add the printed TOML to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.sellable]
+command = "/absolute/path/to/SELLABLE/.venv/bin/sellable-mcp"
+args = []
+```
+
+Restart Codex CLI, then run `/mcp` to check the server is listed.
+
+### Goose - local
+
+Run `sellable-mcp config --client goose` and add the printed YAML under `extensions:` in `~/.config/goose/config.yaml`:
+
+```yaml
+extensions:
+  sellable:
+    name: sellable
+    cmd: "/absolute/path/to/SELLABLE/.venv/bin/sellable-mcp"
+    args: []
+    type: stdio
+    enabled: true
+```
+
+Restart Goose and check the extension is enabled. If you set `SELLABLE_HOME`, the printed snippets for all three clients carry it, so the client sees the same missions.
+
 ## Client verification
 
 The following local configurations were checked on macOS. Tool discovery and server connection are reported separately; a green connection indicator alone does not prove that tools were discovered or invoked.
@@ -210,7 +242,7 @@ SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.
 
 The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP (10 for store checks). A private server without a token answers only programs and web pages on your own computer, so a website you visit cannot use it. Set `SELLABLE_ALLOWED_ORIGINS` to a comma-separated list of addresses to choose which web pages may connect. With a token or `--sandbox`, any page may connect until you set it. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (usually `1`) so the limit applies to the client address the proxy appended to `X-Forwarded-For`; by default that header is ignored, because a client can send any value in it.
 
-`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`) prints the local block
+`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`, `gemini`, `codex`, `goose`) prints the local block
 for those clients.
 
 ## Give the agent a mission (you, not the agent)
