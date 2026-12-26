@@ -45,6 +45,17 @@ sellable-merchant woo https://shop.example.org --data ~/.sellable/woo-test --bud
 ```
 
 Both importers stop on invalid published items rather than silently importing incorrect prices. A changed catalog, budget, lifetime or scope requires a new data directory and a new evaluation. Do not use this as persistent accounting across snapshots. Each directory starts its own mission and spend counter.
+For the CSV setup on Linux, macOS or WSL, use bash or zsh instead of the PowerShell block at the top of this page:
+
+```sh
+python -m pip install .
+export SELLABLE_AGENT_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SELLABLE_REVIEW_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+sellable-merchant csv examples/shop.csv --data "$HOME/.sellable/office" --budget 1000 --allow office --forbid electronics
+```
+
+Print the reviewer token only in your own terminal and paste it into the dashboard, then clear it from the terminal scrollback if you can. Give the agent process **only** the agent token.
+
 
 ## Python client
 
