@@ -173,6 +173,25 @@ def test_search_rejects_invalid_cursor(setup, cursor):
     assert "invalid cursor" in result["structuredContent"]["error"].lower()
 
 
+@pytest.mark.parametrize("query", ["चाय", "شاي", "₹", "!!!"])
+def test_search_nonempty_query_without_words_returns_no_results(setup, query):
+    c, _, _ = setup
+    assert c.tool("search_catalog", query=query, max_results=1) == {
+        "count": 0, "results": [],
+    }
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_search_blank_query_still_lists_catalog(setup, query):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    page = c.tool("search_catalog", query=query, max_results=1)
+    assert page["count"] == len(CATALOG)
+    assert len(page["results"]) == 1
+    assert "next_cursor" in page
+
+
 def test_search_returns_real_skus(setup):
     c, _, _ = setup
     res = c.tool("search_catalog", query="bat", max_results=3)["results"]
@@ -447,6 +466,18 @@ def test_non_object_request_gets_an_error_and_server_keeps_serving(setup):
         c.p.stdin.write(line + "\n")
         c.p.stdin.flush()
         assert json.loads(c.p.stdout.readline())["error"]["code"] == -32600
+    assert c.call("ping")["result"] == {}
+
+
+def test_non_object_params_and_non_string_tool_name_are_refused(setup):
+    c, _, _ = setup
+    for request in (
+        {"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": [1]},
+        {"jsonrpc": "2.0", "id": 102, "method": "tools/call", "params": {"name": ["x"]}},
+    ):
+        c.p.stdin.write(json.dumps(request) + "\n")
+        c.p.stdin.flush()
+        assert json.loads(c.p.stdout.readline())["error"]["code"] == -32602
     assert c.call("ping")["result"] == {}
 
 
@@ -899,6 +930,18 @@ def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkey
     assert not (tmp_path / "~").exists()
     cfg = cli_mod._client_config("cursor")
     assert cfg["mcpServers"]["sellable"]["env"]["SELLABLE_HOME"] == str(expected)
+
+
+def test_cli_names_a_damaged_missions_file_and_leaves_it_alone(tmp_path):
+    path = tmp_path / "missions.json"
+    damaged = '{"m_still_open": '
+    path.write_text(damaged, encoding="utf-8")
+    result = cli(tmp_path, "mission", "list")
+    assert result.returncode == 2
+    assert str(path) in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert path.read_text(encoding="utf-8") == damaged
 
 
 def test_stdio_server_answers_parse_errors_and_keeps_going(tmp_path):

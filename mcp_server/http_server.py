@@ -52,7 +52,7 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
     def ints(name: str, default: int, lo: int, hi: int) -> int:
         try:
             return max(lo, min(hi, int(float(q.get(name, [default])[0]))))
-        except ValueError:
+        except (ValueError, OverflowError):
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)
@@ -354,7 +354,10 @@ def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> Non
         core.INSTRUCTIONS = (core.INSTRUCTIONS + " This is a public sandbox: the mission was signed "
                              "for this session by the person who configured the server URL, and "
                              "payments are simulated.")
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    try:
+        httpd = ThreadingHTTPServer((host, port), Handler)
+    except (OSError, OverflowError) as error:
+        raise SystemExit(f"cannot listen on {host}:{port}: {getattr(error, 'strerror', None) or error}")
     print(f"sellable-mcp: Streamable HTTP on http://{host}:{port}/mcp "
           f"({'sandbox' if sandbox else 'private'})", flush=True)
     try:
