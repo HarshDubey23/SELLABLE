@@ -118,7 +118,7 @@ def _client_config(client: str | None) -> dict:
 def main(argv: list[str]) -> int:
     try:
         return _run(argv)
-    except store.AuditError as exc:
+    except (store.AuditError, store.StoreError) as exc:
         print(exc, file=sys.stderr)
         return 2
 

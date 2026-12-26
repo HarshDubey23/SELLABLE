@@ -930,3 +930,15 @@ def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkey
     assert not (tmp_path / "~").exists()
     cfg = cli_mod._client_config("cursor")
     assert cfg["mcpServers"]["sellable"]["env"]["SELLABLE_HOME"] == str(expected)
+
+
+def test_cli_names_a_damaged_missions_file_and_leaves_it_alone(tmp_path):
+    path = tmp_path / "missions.json"
+    damaged = '{"m_still_open": '
+    path.write_text(damaged, encoding="utf-8")
+    result = cli(tmp_path, "mission", "list")
+    assert result.returncode == 2
+    assert str(path) in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert path.read_text(encoding="utf-8") == damaged
