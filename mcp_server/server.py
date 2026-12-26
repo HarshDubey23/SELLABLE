@@ -623,7 +623,14 @@ def main() -> None:
             serve()
             return
         host = a.host if a.host is not None else os.environ.get("HOST", "127.0.0.1")
-        port = a.port if a.port is not None else int(os.environ.get("PORT", 8765))
+        if a.port is not None:
+            port = a.port
+        else:
+            raw_port = os.environ.get("PORT", 8765)
+            try:
+                port = int(raw_port)
+            except ValueError:
+                ap.error(f"argument --port: invalid int value: {raw_port!r}")
         from mcp_server.http_server import run
         run(host, port, a.sandbox)
         return
