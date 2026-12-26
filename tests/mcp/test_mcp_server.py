@@ -450,6 +450,18 @@ def test_non_object_request_gets_an_error_and_server_keeps_serving(setup):
     assert c.call("ping")["result"] == {}
 
 
+def test_non_object_params_and_non_string_tool_name_are_refused(setup):
+    c, _, _ = setup
+    for request in (
+        {"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": [1]},
+        {"jsonrpc": "2.0", "id": 102, "method": "tools/call", "params": {"name": ["x"]}},
+    ):
+        c.p.stdin.write(json.dumps(request) + "\n")
+        c.p.stdin.flush()
+        assert json.loads(c.p.stdout.readline())["error"]["code"] == -32602
+    assert c.call("ping")["result"] == {}
+
+
 def test_version_flag_matches_server_info(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0, r.stderr

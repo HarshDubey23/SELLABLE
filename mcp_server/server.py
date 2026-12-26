@@ -526,8 +526,11 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     req_id = msg.get("id")
     if req_id is None:  # notifications need no reply
         return None
+    params = msg.get("params")
+    if params is not None and not isinstance(params, dict):
+        return _error(req_id, -32602, "invalid params: expected an object")
     if method == "initialize":
-        asked = (msg.get("params") or {}).get("protocolVersion")
+        asked = (params or {}).get("protocolVersion")
         version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
         return _result(req_id, {"protocolVersion": version, "capabilities": {"tools": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
@@ -536,10 +539,13 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/list":
         return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":
-        params = msg.get("params") or {}
-        fn = TOOL_FUNCS.get(params.get("name", ""))
+        params = params or {}
+        name = params.get("name", "")
+        if not isinstance(name, str):
+            return _error(req_id, -32602, "invalid params: tool name must be a string")
+        fn = TOOL_FUNCS.get(name)
         if fn is None:
-            return _error(req_id, -32602, f"unknown tool: {params.get('name')}")
+            return _error(req_id, -32602, f"unknown tool: {name}")
         try:
             with store.locked():
                 out = fn(**(params.get("arguments") or {}))
