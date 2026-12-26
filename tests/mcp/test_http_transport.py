@@ -19,6 +19,26 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                    "clientInfo": {"name": "pytest", "version": "1"}}}
 
 
+def _serve_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "mcp_server.server", "serve", *args],
+        cwd=ROOT, input="", capture_output=True, encoding="utf-8", timeout=10,
+    )
+
+
+def test_serve_help():
+    result = _serve_cli("--help")
+    assert result.returncode == 0
+    assert "--http" in result.stdout and "--sandbox" in result.stdout
+
+
+@pytest.mark.parametrize("args", [("--sandbox",), ("--host", "localhost"), ("--port", "8765")])
+def test_serve_http_options_require_http(args):
+    result = _serve_cli(*args)
+    assert result.returncode == 2
+    assert "require --http" in result.stderr
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

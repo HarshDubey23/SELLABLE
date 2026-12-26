@@ -580,15 +580,17 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     argv = sys.argv[1:]
-    if argv and argv[0] == "serve" and "--http" in argv:
+    if len(argv) > 1 and argv[0] == "serve":
         import argparse
-        ap = argparse.ArgumentParser(prog="sellable-mcp serve --http")
-        ap.add_argument("--http", action="store_true")
+        ap = argparse.ArgumentParser(prog="sellable-mcp serve")
+        ap.add_argument("--http", action="store_true", help="serve over HTTP instead of stdio")
         ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
-        ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
+        ap.add_argument("--port", type=int, default=os.environ.get("PORT", "8765"))
         ap.add_argument("--sandbox", action="store_true",
                         help="public demo: a throwaway store and signed demo mission per session")
         a = ap.parse_args(argv[1:])
+        if not a.http:
+            ap.error("--host, --port and --sandbox require --http")
         from mcp_server.http_server import run
         run(a.host, a.port, a.sandbox)
         return
