@@ -991,3 +991,22 @@ def test_stdio_server_answers_parse_errors_and_keeps_going(tmp_path):
         assert replies[0] == {"jsonrpc": "2.0", "id": None,
                               "error": {"code": -32700, "message": "parse error"}}
         assert any(reply.get("id") == 9 and "result" in reply for reply in replies)
+
+
+def test_cli_catalog_search_cursor_paginates_and_rejects_invalid(tmp_path):
+    p1 = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1")
+    assert p1.returncode == 0, p1.stderr
+    d1 = json.loads(p1.stdout)
+    assert d1["next_cursor"] and len(d1["results"]) == 1
+
+    p2 = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1",
+             "--cursor", d1["next_cursor"])
+    assert p2.returncode == 0, p2.stderr
+    d2 = json.loads(p2.stdout)
+    assert len(d2["results"]) == 1
+    assert d2["results"][0]["sku"] != d1["results"][0]["sku"]
+
+    bad = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1",
+              "--cursor", "not-a-valid-cursor")
+    assert bad.returncode == 1
+    assert "error" in json.loads(bad.stdout)
