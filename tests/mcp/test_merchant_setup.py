@@ -138,3 +138,26 @@ def test_cli_query_explains_a_shopify_failure(monkeypatch, failure, message):
     with pytest.raises(ValueError) as caught:
         sources.cli_query("shop.myshopify.com", {"query": "query { shop { id } }", "variables": {}})
     assert str(caught.value) == message
+
+
+def test_initialize_normalizes_categories_and_reuses_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    products = {"A1": {"category": "office"}, "B1": {"category": "electronics"}}
+
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    merchant.initialize(products, 1000, ["Office"], ["Electronics"], 24)
+    with merchant.transaction():
+        missions = merchant.store.missions()
+    mission, = missions.values()
+    assert mission["allowed_categories"] == ["office"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+    merchant.initialize(products, 1000, ["office"], ["ELECTRONICS"], 24)
+    with merchant.transaction():
+        assert merchant.store.missions() == missions
+
+
+def test_initialize_refuses_case_insensitive_category_overlap():
+    products = {"A1": {"category": "office"}}
+    with pytest.raises(ValueError, match="category office is both allowed and forbidden"):
+        merchant.initialize(products, 1000, ["Office"], ["office"], 24)
