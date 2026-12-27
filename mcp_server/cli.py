@@ -224,11 +224,17 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from apps.api.products import CATALOG
         known = sorted({p["category"] for p in CATALOG.values()})
         by_casefold = {k.casefold(): k for k in known}
-        unknown = sorted({c for c in (a.category + a.forbid) if c.casefold() not in by_casefold})
+        requested_categories = [c.strip() for c in a.category]
+        requested_forbidden = [c.strip() for c in a.forbid]
+        unknown = sorted({c for c in (requested_categories + requested_forbidden)
+                          if c.casefold() not in by_casefold})
         if unknown:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
-        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.category))
-        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.forbid))
+        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
+        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
+        overlap = sorted(set(categories) & set(forbidden))
+        if overlap:
+            ap.error(f"category {overlap[0]} is both allowed and forbidden")
         if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:

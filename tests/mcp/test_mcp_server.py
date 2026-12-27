@@ -1047,3 +1047,17 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
+
+
+def test_cli_mission_new_trims_category_names_and_rejects_trimmed_overlap(tmp_path):
+    ok = cli(tmp_path, "mission", "new", "--budget", "1000",
+             "--category", " books ", "--forbid", " Electronics ")
+    assert ok.returncode == 0, ok.stderr
+    mission = json.loads(ok.stdout)
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+    overlap = cli(tmp_path, "mission", "new", "--budget", "1000",
+                  "--category", " Books ", "--forbid", "books")
+    assert overlap.returncode == 2
+    assert "category books is both allowed and forbidden" in overlap.stderr
