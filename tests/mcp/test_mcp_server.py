@@ -455,6 +455,32 @@ def test_cli_unknown_mission_reports_to_stderr(tmp_path, action):
     assert result.stderr.strip() == "unknown mission m_fake"
 
 
+@pytest.mark.parametrize("command", [["audit", "verify"], ["audit", "log"]])
+def test_cli_audit_folder_reports_path_without_traceback(setup, command):
+    c, mid, home = setup
+    c.close()
+    audit = home / "audit.jsonl"
+    audit.unlink(missing_ok=True)
+    audit.mkdir()
+    result = cli(home, *command)
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
+    assert "audit.jsonl" in result.stderr
+    assert audit.is_dir()
+
+
+def test_cli_key_folder_reports_path_without_traceback(tmp_path):
+    assert cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books").returncode == 0
+    key = tmp_path / "key"
+    key.rename(tmp_path / "key.bak")
+    key.mkdir()
+    result = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
+    assert "key" in result.stderr
+    assert key.is_dir()
+
+
 def test_audit_chain_detects_tampering(setup):
     c, mid, home = setup
     ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])

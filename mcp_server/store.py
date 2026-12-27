@@ -89,7 +89,10 @@ def locked():
 def key(create: bool = False) -> bytes | None:
     f = home() / "key"
     if f.exists():
-        return f.read_bytes()
+        try:
+            return f.read_bytes()
+        except OSError as exc:
+            raise StoreError(f"{f}: {exc}") from exc
     if not create:
         return None
     k = secrets.token_bytes(32)
@@ -199,7 +202,10 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         lines = [row[0].encode() for row in db.execute("SELECT body FROM audit ORDER BY seq")]
     else:
         path = home() / "audit.jsonl"
-        lines = path.read_bytes().splitlines() if path.exists() else []
+        try:
+            lines = path.read_bytes().splitlines() if path.exists() else []
+        except OSError as exc:
+            raise StoreError(f"{path}: {exc}") from exc
     entries = []
     prev = GENESIS
     count = sum(bool(line.strip()) for line in lines)
