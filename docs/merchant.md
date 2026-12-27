@@ -8,7 +8,7 @@ Use this for evaluation with one trusted operator and one agent, on one host. Th
 
 ## Start with a private CSV
 
-Use a Python 3.12 virtual environment. The merchant service is included from version 2.2.0. From the repository root in PowerShell, run the following commands. For a package-only setup use `python -m pip install --upgrade sellable-mcp` instead of the first line and supply your own CSV path.
+Use a Python 3.12 virtual environment. The merchant service is included from version 2.2.0. From the repository root in PowerShell, run the following commands. For a package-only setup use `python -m pip install --upgrade sellable-mcp` instead of the first line and supply your own CSV path. CSV files require `sku`, `name`, `category`, `stock`, and one price column: either `price_paise` (integer paise) or `price_inr` (rupees with at most two decimals, matching Cart Lab) — not both.
 
 ```powershell
 python -m pip install .

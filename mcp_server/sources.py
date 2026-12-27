@@ -66,17 +66,30 @@ def local(path):
     products = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, strict=True)
-        required = {"sku", "name", "category", "price_paise", "stock"}
         fieldnames = set(reader.fieldnames or [])
+        if "price_paise" in fieldnames and "price_inr" in fieldnames:
+            raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
+        required = {"sku", "name", "category", "stock"}
         missing = required - fieldnames
-
         if missing:
             raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
+        if "price_paise" not in fieldnames and "price_inr" not in fieldnames:
+            raise ValueError("CSV is missing column: price_paise (or price_inr)")
+        use_inr = "price_inr" in fieldnames
         for row in reader:
-            if None in row or not all(re.fullmatch(r"[0-9]{1,12}", row[k] or "") for k in ("price_paise", "stock")):
+            if None in row or not re.fullmatch(r"[0-9]{1,12}", row["stock"] or ""):
                 raise ValueError(f"Invalid CSV row {reader.line_num}")
+            if use_inr:
+                raw_price = (row["price_inr"] or "").strip()
+                if not raw_price:
+                    raise ValueError(f"Invalid CSV row {reader.line_num}")
+                price = raw_price
+            else:
+                if not re.fullmatch(r"[0-9]{1,12}", row["price_paise"] or ""):
+                    raise ValueError(f"Invalid CSV row {reader.line_num}")
+                price = Decimal(row["price_paise"]) / 100
             add(products, row["sku"], row["name"], row["category"],
-                Decimal(row["price_paise"]) / 100, int(row["stock"]), label=f"row {reader.line_num}")
+                price, int(row["stock"]), label=f"row {reader.line_num}")
     return products
 
 
