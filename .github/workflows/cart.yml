@@ -20,6 +20,36 @@ jobs:
         with:
           python-version: '3.12'
       - uses: ./
+        id: cart
         with:
           fixture: examples/cart.json
           proposal: examples/agent-cart.json
+      - name: Check the expected refusal and replay outputs
+        env:
+          MATCHED: ${{ steps.cart.outputs.matched }}
+          DECISION: ${{ steps.cart.outputs.decision }}
+          TOTAL: ${{ steps.cart.outputs.total_paise }}
+          RESULT: ${{ steps.cart.outputs.result_json }}
+        run: |
+          test "$MATCHED" = true
+          test "$DECISION" = R1_BUDGET
+          test "$TOTAL" = 119000
+          python -c 'import json, os; assert json.loads(os.environ["RESULT"])["audit_ok"]'
+      - name: Propose a smaller basket
+        run: |
+          echo '[{"sku":"PAD-21","qty":3},{"sku":"INK-11","qty":1}]' > changed.json
+      - uses: ./
+        id: changed
+        continue-on-error: true
+        with:
+          fixture: examples/cart.json
+          proposal: changed.json
+      - name: A mismatch fails the step but preserves the result
+        env:
+          OUTCOME: ${{ steps.changed.outcome }}
+          MATCHED: ${{ steps.changed.outputs.matched }}
+          TOTAL: ${{ steps.changed.outputs.total_paise }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$MATCHED" = false
+          test "$TOTAL" = 91500

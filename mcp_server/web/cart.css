@@ -51,7 +51,6 @@
 #repair{color:var(--sun);margin-top:10px;font-size:15px}
 #exportCase{display:flex;width:100%;margin:26px 0 14px;background:var(--sun);color:var(--ink);border:0}
 .disclaimer{font:13px/1.45 DM,sans-serif;color:#ddd9cf}
-.barcode{height:20px;margin-top:22px;background:repeating-linear-gradient(90deg,#fff9e9 0 2px,transparent 2px 5px,#fff9e9 5px 6px,transparent 6px 8px,#fff9e9 8px 14px,transparent 14px 18px,#fff9e9 18px 21px,transparent 21px 23px)}
 .replay{margin-top:50px;border-block:var(--rule)}
 .replay summary{font-size:clamp(18px,2vw,26px);letter-spacing:-.04em}
 .replay summary span{float:right}
@@ -87,11 +86,6 @@
 }
 
 .art{position:relative}
-#priceTag{position:absolute;pointer-events:auto;top:6%;left:1%;display:flex;flex-direction:column;align-items:center;background:#ff6447;border:3px solid var(--ink);border-radius:48%;transform:rotate(-14deg);box-shadow:4px 5px var(--ink);padding:2% 4%;transition:transform .25s;max-width:38%;overflow-wrap:anywhere}
-#priceTag:hover{transform:rotate(-5deg) scale(1.08)}
-#priceTag b{font:400 clamp(18px,2.4vw,36px)/1.15 Anton}
-#priceTag small{font:700 clamp(10px,.95vw,14px)/1.6 monospace;text-transform:uppercase}
-#priceTag.okCart{background:#abefac}
 #proposed{width:100%;resize:vertical;padding:12px;font:15px/1.5 monospace;background:#fffdf6;border:var(--rule);border-radius:5px;margin-top:14px}
 #agentEntry{margin-bottom:20px;border-block:1px solid}
 #agentEntry summary{padding:11px 0}
@@ -99,7 +93,3 @@
 #proposalFeedback:not(:empty){padding-bottom:12px;font-weight:700}
 .cartjump{background:var(--sun);padding:9px 12px;font-size:14px;border:1.5px solid;border-radius:6px}
 #receipt{scroll-margin-top:25px}
-@media(max-width:760px){
-  #priceTag{top:3%;border-width:2px;box-shadow:2px 3px var(--ink)}
-  #priceTag b{font-size:clamp(16px,5.2vw,24px)}
-}

@@ -24,9 +24,21 @@ Look for `"passed": true` and one simulated order. [First-run feedback](https://
    (one area, no money path) or [`help wanted`](https://github.com/HarshDubey23/SELLABLE/labels/help%20wanted)
    (bigger, or needs a design note first).
 2. Check that no open pull request already links to it.
-3. Comment that you are taking it. One person per issue. If a claimed issue has
-   no pull request or update after 7 days, anyone may pick it up.
+3. Comment that you are taking it, then start. You don't need to wait to be
+   assigned. One person per issue. If a claimed issue has no pull request or
+   update after 7 days, anyone may pick it up.
 4. Questions about the approach belong on the issue, before the code.
+
+## Winter of Code (WOCS & SWoC) contributors
+
+If you are contributing through Winter of Code Social (WOCS) 2026 or Social Winter of Code (SWoC) Season 7:
+
+1. Pick an unassigned issue labelled `good first issue` that has no open pull request.
+2. Comment on the issue to get assigned before you start.
+3. Follow the setup steps below and run `python scripts/ci.py` locally.
+4. Open a focused pull request that references `Fixes #<issue-number>`.
+
+For WOCS, the `wocs` label plus a level label (`level 1`, `level 2`, or `level 3`) is applied before merge. Please avoid typo-only or bulk automated pull requests.
 
 ## Set up
 
@@ -81,8 +93,10 @@ Every PR gets an automated review comment plus a human review.
 
 ## What review looks like
 
-- A maintainer aims to give a first response within 3 days. If a week passes
-  with no reply, comment on the pull request to bring it back up.
+- Most pull requests from contributors have been merged within a day. If three
+  days pass with no reply, comment on the pull request to bring it back up.
+- The first time you contribute, CI waits until a maintainer approves the run.
+  You don't need to do anything.
 - Reviews check, in order: the AGENTS.md invariants, the refusal path for
   anything near money, tests for changed behaviour, then readability.
 - Changes are merged with a squash merge. Your commit message becomes the

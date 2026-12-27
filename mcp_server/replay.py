@@ -1,4 +1,4 @@
-"""Run a private cart fixture through SELLABLE in a fresh, isolated process."""
+"""Replay a cart fixture or folder with isolated temporary storage per case."""
 from __future__ import annotations
 
 import argparse
@@ -79,24 +79,74 @@ def replay(case, proposal=None):
                     "matched": audited and same_items and actual == case["expected"] and total == case["total_paise"]}
 
 
+class InputError(ValueError):
+    """A diagnostic safe to print without exposing cart contents."""
+
+
 def read_json(path):
-    with path.open("rb") as file:
-        body = file.read(131073)
-    require(len(body) <= 131072)
-    return json.loads(body)
+    try:
+        with path.open("rb") as file:
+            body = file.read(131073)
+    except OSError as exc:
+        raise InputError(f"cannot read {path.name!r}: {exc.strerror}") from exc
+    if len(body) > 131072:
+        raise InputError(f"{path.name!r} exceeds 128 KiB")
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise InputError(f"invalid JSON in {path.name!r} at line {exc.lineno}, column {exc.colno}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise InputError(f"invalid JSON in {path.name!r}") from exc
+
+
+def run_case(path, proposal=None):
+    case = read_json(path)
+    try:
+        return replay(case, proposal)
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+        raise InputError("invalid cart fixture or items: check schema, SKUs and quantities") from exc
+    except OSError as exc:
+        raise InputError("cannot access temporary replay storage") from exc
+
+
+def run_folder(folder):
+    try:
+        cases = sorted(p for p in folder.iterdir() if p.suffix == ".json" and p.is_file())
+    except OSError as exc:
+        raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
+    if not cases:
+        raise InputError("no .json fixtures in directory")
+    matched = 0
+    for path in cases:
+        try:
+            result = run_case(path)
+        except InputError as exc:
+            result = {"matched": False, "error": str(exc)}
+        matched += int(result["matched"])
+        print(json.dumps({"file": path.name, **result}))
+    failed = len(cases) - matched
+    print(json.dumps({"summary": {"matched": matched, "failed": failed}}))
+    return int(failed > 0)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixture", type=Path)
+    parser = argparse.ArgumentParser(prog="sellable-replay", description=__doc__)
+    parser.add_argument("fixture", type=Path, help="A cart-v1 file or directory of .json fixtures")
     parser.add_argument("--proposal", type=Path, help="Compare an agent's SKU/quantity array with this baseline")
     args = parser.parse_args()
     try:
+        if args.fixture.is_dir():
+            if args.proposal:
+                parser.error("--proposal requires a single fixture file")
+            return run_folder(args.fixture)
         proposal = read_json(args.proposal) if args.proposal else None
-        require(not args.proposal or isinstance(proposal, list))
-        result = replay(read_json(args.fixture), proposal)
-    except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
-        parser.error("Check the cart fixture, SKUs and proposal format. Expected known SKUs and whole quantities.")
+        if args.proposal and not isinstance(proposal, list):
+            parser.error("invalid proposal: expected a JSON array of SKU and quantity objects")
+        result = run_case(args.fixture, proposal)
+    except InputError as exc:
+        parser.error(str(exc))
+    except OSError as exc:
+        parser.error(f"cannot access fixture: {exc.strerror}")
     print(json.dumps(result))
     return 0 if result["matched"] else 1
 

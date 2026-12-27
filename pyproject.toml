@@ -19,13 +19,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sellable-mcp"
-version = "2.3.0"
-description = "Test AI shopping agents with signed budgets, human review and simulated checkout over MCP"
+version = "2.5.1"
+description = "Check whether AI agents can buy from an online store, and test your own shopping agent safely"
 readme = "mcp_server/README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Harsh Dubey", email = "harshimp123455@gmail.com" }]
-keywords = ["mcp", "mcp-server", "ai-agents", "agentic-commerce", "prompt-injection", "llm-security", "payments"]
+keywords = ["mcp", "mcp-server", "ai-agents", "agentic-commerce", "ucp", "shopify", "prompt-injection", "llm-security", "payments"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -40,6 +40,12 @@ classifiers = [
     "Topic :: Office/Business :: Financial :: Point-Of-Sale",
 ]
 dependencies = []
+
+[project.optional-dependencies]
+langchain = ["langchain-core>=1.9.4,<2.0.0"]
+crewai = ["crewai>=1.15.52,<2.0.0"]
+openai-agents = ["openai-agents>=0.20.0,<1.0.0"]
+mcp-client = ["mcp>=1.30.0,<2.0.0"]
 
 [project.urls]
 Homepage = "https://github.com/HarshDubey23/SELLABLE"
@@ -63,3 +69,11 @@ py-modules = []
 
 [tool.setuptools.package-data]
 mcp_server = ["landing.html", "review.html", "web/*"]
+
+# Coverage is reported, not gated: CI publishes the number first so a
+# fail-under floor can be agreed from a known baseline (issue #145).
+[tool.coverage.run]
+source = ["apps/api/gateway", "mcp_server"]
+
+[tool.coverage.report]
+show_missing = true

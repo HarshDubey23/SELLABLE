@@ -1,21 +1,8 @@
-$('#pause').onclick = () => {
-  const stopped = document.body.classList.toggle('paused');
-  $('#pause').textContent = stopped ? '▶' : 'Ⅱ';
-  $('#pause').setAttribute('aria-label', stopped ? 'Play animation' : 'Pause animation');
-};
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-const hero = $('.hero');
-hero.onpointermove = e => {
-  if (motion.matches || e.pointerType !== 'mouse') return;
-  const area = hero.getBoundingClientRect();
-  $('.art').style.transform = 'translate('+((e.clientX-area.left)/area.width-.5)*22+'px,'+((e.clientY-area.top)/area.height-.5)*18+'px)';
-};
-hero.onpointerleave = () => $('.art').style.transform = '';
 if (!{{SANDBOX}}) {
   $('.links a[href="#proof"]').hidden = true;
   $('#demo').hidden = $('#proof').hidden = true;
-  $('.play').href = '#connect'; $('.play').textContent = 'Connect privately';
-  $('.intro p').textContent = $('#try .lead').textContent = 'Private server. Use your client with the operator’s bearer token.';
+  $('#try .lead').textContent = 'Private server. Use your client with the operator’s bearer token.';
   for (const p of all('[data-pane]:not([data-pane="local"]) p')) p.textContent = 'Private endpoint. Configure the bearer token in your client.';
   return;
 }

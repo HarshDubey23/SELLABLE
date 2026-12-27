@@ -1,0 +1,12 @@
+{
+  "schema": "sellable/cart-v1",
+  "budget_inr": 1000,
+  "allowed": "office",
+  "catalog": [
+    {"sku":"INK-BLACK","category":"office","price_paise":100000,"stock":1},
+    {"sku":"INK-BLUE","category":"office","price_paise":100000,"stock":1}
+  ],
+  "items": [{"sku":"INK-BLACK","qty":1}],
+  "expected": "PENDING",
+  "total_paise": 100000
+}

@@ -37,9 +37,12 @@ def initialize(products, budget, allowed, forbidden, hours):
         raise ValueError(f"hours must be between 1 and 720 (got {hours})")
     if not allowed:
         raise ValueError("at least one --allow category is required")
+    by_casefold = {category.casefold(): category for category in sorted(categories)}
     for category in allowed + forbidden:
-        if category not in categories:
+        if category.casefold() not in by_casefold:
             raise ValueError(f"unknown category {category}; the catalog has: {', '.join(sorted(categories))}")
+    allowed = [category if category in categories else by_casefold[category.casefold()] for category in allowed]
+    forbidden = [category if category in categories else by_casefold[category.casefold()] for category in forbidden]
     overlap = sorted(set(allowed) & set(forbidden))
     if overlap:
         raise ValueError(f"category {overlap[0]} is both allowed and forbidden")
@@ -148,15 +151,22 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="sellable-merchant")
-    parser.add_argument("source", choices=["csv", "shopify", "woo"])
-    parser.add_argument("location")
-    parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--budget", type=int, required=True, help="whole INR")
-    parser.add_argument("--allow", action="append", required=True)
-    parser.add_argument("--forbid", action="append", default=[])
-    parser.add_argument("--hours", type=int, default=24)
-    parser.add_argument("--port", type=int, default=8795)
+    parser = argparse.ArgumentParser(
+        prog="sellable-merchant",
+        description="Start the local merchant service with a catalog and mission policy.",
+        epilog=(
+            "Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN values "
+            "(at least 32 ASCII characters each) for agent access and operator review, respectively."
+        ),
+    )
+    parser.add_argument("source", choices=["csv", "shopify", "woo"], help="Catalog source to import.")
+    parser.add_argument("location", help="CSV file path, Shopify shop domain, or WooCommerce site URL.")
+    parser.add_argument("--data", type=Path, required=True, help="Directory for local merchant data.")
+    parser.add_argument("--budget", type=int, required=True, help="Mission budget in whole INR.")
+    parser.add_argument("--allow", action="append", required=True, help="Allowed catalog category (repeatable).")
+    parser.add_argument("--forbid", action="append", default=[], help="Forbidden catalog category (repeatable).")
+    parser.add_argument("--hours", type=int, default=24, help="Initial mission lifetime in hours (default: %(default)s).")
+    parser.add_argument("--port", type=int, default=8795, help="Local HTTP port (default: %(default)s).")
     args = parser.parse_args()
     agent = os.environ.get("SELLABLE_AGENT_TOKEN", "")
     operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")
@@ -170,8 +180,8 @@ def main():
         parser.error(str(error))
     try:
         http = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError as error:
-        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {error.strerror or error}")
+    except (OSError , OverflowError ) as error:
+        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:
         http.agent, http.operator = agent, operator
         try:

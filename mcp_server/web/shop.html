@@ -1,0 +1,44 @@
+<section id="shop" hidden>
+<div class="shopHero">
+<div class="wrap">
+<div class="edition"><span>01</span> / Shopping assistant</div>
+<h1>Shop within<br><em>your budget.</em></h1>
+<p>Find products at two Indian stores. Build a basket and recheck prices before you head to checkout.</p>
+</div>
+</div>
+<div class="wrap shopBody">
+<form id="finder">
+<label>Store<select id="retailer"><option value="boat">boAt Lifestyle</option><option value="bombay">Bombay Shaving Company</option></select></label>
+<label>Looking for<input id="term" type="search" maxlength="64" placeholder="Search by product or model" value="Smartwatch" required></label>
+<label>Budget (₹)<input id="ceiling" type="number" inputmode="numeric" min="1" max="9999999" step="1" value="2500" required></label>
+<button class="solid" id="findProducts">Search store <span>↗</span></button>
+</form>
+<div class="suggest"><span>Try</span><div id="suggestions"></div></div>
+<p id="shopNotice" role="status">Search sends your query to the selected store. Your budget stays in this tab.</p>
+<button id="jumpBag" hidden></button>
+<div id="shopping">
+<div>
+<div class="shelfTitle"><h2 id="matches">Your shortlist</h2><label><input id="afford" type="checkbox"> Fits remaining budget</label></div>
+<div id="shelf"><p>Search above or choose a suggestion to see available variants and prices.</p></div>
+</div>
+<aside id="bag">
+<div class="shelfTitle"><h2>Basket</h2><button id="emptyBag">Clear</button></div>
+<div id="picks"></div>
+<div class="subtotal"><span>Subtotal</span><strong id="spend">₹0</strong></div>
+<meter id="spendMeter" aria-label="Budget used" min="0" max="2500" value="0"></meter>
+<p id="remaining"></p>
+<button id="reprice" class="solid" disabled>Check current prices <span>→</span></button>
+<p id="quoteNote" role="status"></p>
+<a id="handoff" class="solid" target="_blank" rel="noopener noreferrer" hidden>Open store cart ↗</a>
+<small>Shipping, taxes and discounts can change the total. Verify quantities and final charges at the store. Only you can complete checkout.</small>
+<details id="proposal"><summary>Use an AI shopping list</summary>
+<p>Copy search results into your assistant, then paste its JSON reply below. Only variant IDs and quantities are accepted.</p>
+<button id="copyOptions">Copy products for my assistant</button>
+<textarea id="agentLines" rows="4" maxlength="1800" aria-label="Agent basket JSON" placeholder='[{"sku":"…","qty":1}]'></textarea>
+<button id="importLines">Check and replace basket →</button>
+</details>
+</aside>
+</div>
+<p class="shopFoot">Independent tool. No store affiliation. <a href="#studio">Test simulated orders</a> · <a href="#batch">Review CSV orders</a></p>
+</div>
+</section>

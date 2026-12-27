@@ -1,0 +1,32 @@
+#check{--hair:1px solid #10101022;padding:clamp(45px,5vw,86px) 0 64px}
+#check .edition{font:650 11px/1.3 DM,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+#check h1{font:550 clamp(44px,7.6vw,112px)/.96 DM,sans-serif;letter-spacing:-.075em;margin:28px 0 22px}
+#check h1 em{font:italic 1.06em/.9 Georgia,serif;letter-spacing:-.07em}
+#check .intro{font-size:clamp(16px,1.34vw,20px);line-height:1.45;max-width:34em;margin:0 0 32px}
+#checkForm{display:grid;grid-template-columns:1.7fr 1fr auto;background:white;padding:16px;box-shadow:0 12px 40px #23202010,0 0 0 1px #0003}
+#checkForm label{padding:4px 20px;min-width:0;color:#55564f;font:650 11px/1.3 DM,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+#checkForm label+label{border-left:var(--hair)}
+#checkForm input,#checkForm select{display:block;width:100%;font:580 18px/1.35 DM,sans-serif;letter-spacing:-.02em;color:#161716;background:transparent;border:0;margin:7px 0 0;padding:0;min-height:28px}
+#check .solid{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#161716;color:white;font-weight:610;font-size:17px;padding:12px 24px;min-height:64px}
+#check .solid:hover:not(:disabled){background:#ba351c}
+#check .solid:disabled{background:#676662}
+#checkNotice,#checkLimits,.checkFoot{font-size:14px;line-height:1.55;color:#55564f}
+#checkNotice{margin:18px 0 0;min-height:24px}
+#checkReport{margin:36px 0 0}
+#checkVerdict{font:580 clamp(24px,2.6vw,34px)/1.2 DM,sans-serif;letter-spacing:-.045em;margin:0 0 18px}
+#checkList{list-style:none;margin:0 0 18px;padding:0;border-top:1px solid}
+#checkList li{display:grid;grid-template-columns:104px 1fr;gap:16px;padding:14px 0;border-bottom:var(--hair);line-height:1.5;overflow-wrap:anywhere}
+#checkList b{font-weight:650}
+#checkList .is-fail b{color:#a72c12}
+#checkList .is-ok b{color:#1d6b3a}
+.checkActions{display:flex;flex-wrap:wrap;gap:12px 24px;font-size:15px}
+.checkActions button,.checkActions a,.checkFoot a{font-weight:560;text-decoration:underline;text-underline-offset:4px}
+.checkFoot{border-top:var(--hair);margin:42px 0 0;padding-top:22px}
+.checkFoot code{overflow-wrap:anywhere}
+@media(max-width:800px){
+#checkForm{grid-template-columns:1fr;gap:14px}
+#checkForm label{padding:0}
+#checkForm label+label{border:0}
+#checkForm input,#checkForm select{border-bottom:var(--hair)}
+#checkList li{grid-template-columns:1fr;gap:2px}
+}

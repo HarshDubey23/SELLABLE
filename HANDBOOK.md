@@ -46,6 +46,7 @@ See the [changelog](CHANGELOG.md) for differences between PyPI and the developme
 - A plain chat-completions loop on any OpenAI-compatible API: [examples/openai_tools_agent.py](examples/openai_tools_agent.py)
 - LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
 - A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
+- A LangGraph agent that pauses with `interrupt()` while a proposal is PENDING and resumes with the decision the merchant recorded: [examples/langgraph_agent.py](examples/langgraph_agent.py). It runs offline by default, with a local merchant and a scripted model (`pip install langgraph`); `--live` uses a real model (`pip install langgraph "langchain[openai]"`)
 
 ## The problem
 
@@ -265,6 +266,7 @@ Every variable is listed with a comment in [`.env.example`](.env.example). The s
 from [`Dockerfile`](Dockerfile) and [`Dockerfile.mcp`](Dockerfile.mcp), with
 [`docker-compose.yml`](docker-compose.yml) for the API and [`fly.toml`](fly.toml) for Fly.io.
 Run the shop and cockpit locally with `python run.py`.
+To run the MCP sandbox as one always-on process from `Dockerfile.mcp`, see [Deploy the sandbox on Dockhold](deploy/dockhold/README.md).
 
 ## Evidence
 
@@ -470,11 +472,15 @@ apps/api/
   ├── audit_demo.py           block preimage + in-memory tamper cascade
   ├── receipt.py              the settled facts of one purchase
   ├── recovery/               executor-side payment recovery (NOT under agent/)
+  ├── protocols/              ACP-style and AP2-inspired adapters; translate, never decide
   ├── web/                    the three pages and the design system
+  ├── store/db.py             SQLite persistence: audit chain, orders, verdicts
+  ├── negotiation/, growth/,  demos built around the gateway: negotiation, bundles,
+  │   upsell/, chaos/         fault drills. Anything they propose still goes through R1–R12
   └── issuer.py               in-process signer for the browser demo (disclosed)
 mcp_server/                   the MCP server, standard library only (published as sellable-mcp)
 examples/                     chat-completions loop, and an optional LangChain agent
-tests/                        677 tests
+tests/                        the suite; current count in docs/generated/truth.json
 scripts/generate_truth.py     regenerates every number in this README
 docs/architecture/            the diagrams, derived from the code
 docs/archive/                 build log and superseded documents

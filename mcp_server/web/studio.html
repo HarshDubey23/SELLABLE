@@ -1,0 +1,55 @@
+<section id="studio" class="wrap">
+<div class="scenery">
+<div class="story">
+<div class="eyebrow"><i></i> Open source &nbsp; / &nbsp; Checkout lab</div>
+<h1>Test your<br>shopping<br>agent<span>.</span></h1>
+<p>Catch duplicate orders, overspending and blocked items before your agent spends real money.</p>
+<div class="actions"><a href="#batch" class="primary">Review orders <span>↗</span></a><a href="#test" class="secondary">Try sandbox ↓</a></div>
+</div>
+<div class="display" aria-label="Sample checkout tests">
+<div class="runner" aria-hidden="true"></div>
+<div class="ticket" aria-live="polite"><span id="figure">01 / 03</span><span id="specimen">Headphones · ₹1,499</span></div>
+<div class="filmstrip">
+<button id="photoTest"><span aria-hidden="true">▶</span> <strong id="scenario">Test a blocked item</strong></button>
+<button id="previous" aria-label="Previous test">←</button><button id="nextScene" aria-label="Next test">→</button>
+</div>
+</div>
+</div>
+<div id="test" class="sectionhead"><div class="eyebrow"><i></i> Live sandbox</div><span>Sample catalog &nbsp; / &nbsp; No real charges</span></div>
+<div class="bench">
+<div class="plan">
+<div class="bar"><h2>Test a purchase</h2><span class="chip">01 / Input</span></div>
+<div class="choices" aria-label="Test scenario">
+<button data-plan="retry" aria-pressed="true">Duplicate order</button>
+<button data-plan="budget" aria-pressed="false">Over budget</button>
+<button data-plan="scope" aria-pressed="false">Blocked item</button>
+</div>
+<div class="offer">
+<div id="cover" aria-hidden="true"><span>✦</span></div>
+<div><strong id="productName">The Gruffalo</strong><small id="productInfo">Picture book · ₹349 each</small></div>
+<div class="units"><button id="fewer" aria-label="Decrease quantity">−</button><output id="copies">1</output><button id="more" aria-label="Increase quantity">+</button></div>
+</div>
+<div class="bar totals"><span>Cart total <small id="against">/ ₹2,000 limit</small></span><strong id="cost">₹349</strong></div>
+<div class="rail"><div id="usage"></div></div>
+<div class="bar action"><button id="runOrder">Run checkout test <span>→</span></button><a href="#cart">Use my inventory ↗</a></div>
+</div>
+<div class="outcome">
+<div class="bar"><h2>Order activity</h2><span id="stage">Not run</span></div>
+<ol id="steps" aria-live="polite">
+<li><strong>Check the basket</strong><small>Books and stationery only, up to ₹2,000.</small></li>
+<li><strong>Place one order</strong><small>Use the approval for this exact basket.</small></li>
+<li><strong>Retry the same approval</strong><small>Check the order count and audit trail.</small></li>
+</ol>
+<div id="conclusion" role="status">Run the test to see the server’s decisions.</div>
+<button hidden id="saveResult">Save result ↓</button><details id="evidence" hidden><summary>Inspect server responses</summary><pre id="events"></pre></details>
+</div>
+</div>
+<div class="starter" id="starter">
+<div class="glyph" aria-hidden="true">{ }</div>
+<div><h2>Run it in your project</h2><p>Download the selected test. Open the download folder and run with <a href="https://docs.astral.sh/uv/">uv</a>.</p></div>
+<button id="getBuyer">↓ &nbsp; buyer.py</button>
+<button id="runCopy" data-copy="#command" aria-label="Copy uv run buyer.py"><code id="command">uv run buyer.py</code><svg viewBox="0 0 20 20" width="17" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="6" width="11" height="12" rx="2"/><path d="M3 14V3h10"/></svg></button>
+</div>
+<div hidden id="instructions"><strong>Use your agent’s output</strong><p>Save <button id="getExample">this example agent.json ↓</button> nextScene to buyer.py, or supply your own list of SKUs and quantities. <code id="exampleItems">[{"sku":"XKIDS-001","qty":6}]</code> Run <code>uv run buyer.py agent.json</code>. Six books exceed the limit. A refusal or failed check returns a nonzero exit code.</p></div>
+<p class="footnote">The script uses a fresh local sandbox. First run downloads dependencies. <a href="#connect">Connect an MCP client →</a></p>
+</section>

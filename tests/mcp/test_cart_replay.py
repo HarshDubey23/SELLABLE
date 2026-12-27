@@ -49,3 +49,29 @@ def test_comparison(tmp_path, items, status):
     result = subprocess.run([sys.executable, "-m", "mcp_server.replay", "examples/cart.json",
                              "--proposal", str(path)], cwd=ROOT, capture_output=True, check=False)
     assert result.returncode == status, (result.stdout, result.stderr)
+
+
+def test_same_price_substitution():
+    command = [sys.executable, "-m", "mcp_server.replay", "examples/cart-substitution.json"]
+    baseline = subprocess.run(command, cwd=ROOT, capture_output=True, check=True)
+    original = json.loads(baseline.stdout)
+    assert original["matched"] and original["same_items"]
+    swapped = subprocess.run(command + ["--proposal", "examples/agent-substitution.json"],
+                             cwd=ROOT, capture_output=True, check=False)
+    assert swapped.returncode == 1, (swapped.stdout, swapped.stderr)
+    result = json.loads(swapped.stdout)
+    assert result["decision"] == original["decision"] == "PENDING"
+    assert result["total_paise"] == original["total_paise"] == 100000
+    assert result["audit_ok"] and not result["same_items"] and not result["matched"]
+
+
+@pytest.mark.parametrize(("paise", "decision"), [
+    (99999, "PENDING"), (100000, "PENDING"), (100001, "R1_BUDGET"),
+])
+def test_budget_boundary(paise, decision):
+    from mcp_server.replay import replay
+
+    case = json.loads((ROOT / "examples/cart-substitution.json").read_text(encoding="utf-8"))
+    case["catalog"][0]["price_paise"] = paise
+    case.update(total_paise=paise, expected=decision)
+    assert replay(case)["matched"]

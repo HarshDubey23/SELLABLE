@@ -15,8 +15,10 @@ belongs to that session alone. Payments are always simulated.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -25,7 +27,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from apps.api.products import CATALOG
 from mcp_server import server as core
@@ -34,12 +36,15 @@ from mcp_server import store
 SESSION_TTL_S = 2 * 3600
 MAX_SESSIONS = 400
 RATE_PER_MIN = 90
+CHECKS_PER_MIN = 10         # each one makes about ten calls to somebody's store
 MAX_BODY = 256 * 1024
+LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?")
 CATEGORIES = sorted({p["category"] for p in CATALOG.values()})
 
 _lock = threading.Lock()          # the store reads SELLABLE_HOME from the environment
 _sessions: dict[str, dict[str, Any]] = {}
 _hits: dict[str, list[float]] = {}
+_hits_lock = threading.Lock()     # handlers run on many threads; _lock is held for whole requests
 _stats = {"sessions": 0, "proposals": 0, "rejected": 0, "orders": 0, "started": int(time.time())}
 
 
@@ -48,7 +53,7 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
     def ints(name: str, default: int, lo: int, hi: int) -> int:
         try:
             return max(lo, min(hi, int(float(q.get(name, [default])[0]))))
-        except ValueError:
+        except (ValueError, OverflowError):
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)
@@ -67,20 +72,45 @@ def _gc() -> None:
         _sessions.pop(sid, None)
 
 
-def _limited(ip: str) -> bool:
+def _limited(ip: str, per_min: int = RATE_PER_MIN) -> bool:
     now = time.time()
-    hits = [t for t in _hits.get(ip, []) if now - t < 60]
-    hits.append(now)
-    _hits[ip] = hits
-    if len(_hits) > 5000:
-        _hits.clear()
-    return len(hits) > RATE_PER_MIN
+    with _hits_lock:
+        hits = [t for t in _hits.get(ip, []) if now - t < 60]
+        hits.append(now)
+        _hits[ip] = hits
+        if len(_hits) > 5000:
+            # Drop only clients idle for a full window; clearing everything
+            # would let a burst of new addresses reset every active counter.
+            for k in [k for k, v in _hits.items() if now - v[-1] >= 60]:
+                del _hits[k]
+        return len(hits) > per_min
+
+
+def _client_ip(peer: str, forwarded: str, hops: int) -> str:
+    """The address to rate-limit on.
+
+    X-Forwarded-For is client-controlled except for the entries our own
+    proxies appended, which are the rightmost `hops` ones. With no trusted
+    proxy (hops=0) the header is ignored and the peer address is used.
+    """
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if hops <= 0 or len(parts) < hops:
+        return peer
+    return parts[-hops]
+
+
+def _trusted_proxy_hops() -> int:
+    try:
+        return max(0, int(os.environ.get("SELLABLE_TRUSTED_PROXY_HOPS", "0") or 0))
+    except ValueError:
+        return 0
 
 
 def _count(msg: dict[str, Any], resp: str | None) -> None:
     if msg.get("method") != "tools/call" or not resp:
         return
-    name = (msg.get("params") or {}).get("name")
+    params = msg.get("params")
+    name = params.get("name") if isinstance(params, dict) else None
     out = (json.loads(resp).get("result") or {}).get("structuredContent") or {}
     if name == "propose_purchase":
         _stats["proposals"] += 1
@@ -91,22 +121,41 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     server_version = "sellable-mcp/2.2"
     sandbox = False
     token = ""
-    origins: tuple[str, ...] = ()
+    origins: tuple[str, ...] = ()  # empty: only pages served from this machine
 
     # ---- helpers ----
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        # A handler can serve multiple requests. Only reuse it after consuming the body.
+        self._body_pending = self.headers.get("Content-Length", "0") != "0"
+        if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1:
+            self.send_error(400, "Unsupported request framing")
+            return False
+        return True
+
+    def _read_body(self, length: int) -> bytes:
+        data = self.rfile.read(length)
+        self._body_pending = len(data) != length
+        return data
+
     def _ip(self) -> str:
-        fwd = self.headers.get("X-Forwarded-For", "")
-        return fwd.split(",")[0].strip() or self.client_address[0]
+        return _client_ip(self.client_address[0], self.headers.get("X-Forwarded-For", ""),
+                          _trusted_proxy_hops())
 
     def _send(self, code: int, body: bytes | str = b"", ctype: str = "application/json",
               headers: dict[str, str] | None = None) -> None:
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
+        if self._body_pending:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        if code != 204:  # RFC 9110 section 8.6 forbids Content-Length on 204 responses.
+            self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", self._allowed_origin() or "null")
         self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -120,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if not origin:
             return "*"
-        if "*" in self.origins or origin in self.origins:
+        if "*" in self.origins or origin in self.origins or not self.origins and LOCAL_ORIGIN.fullmatch(origin):
             return origin
         return None
 
@@ -128,7 +177,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.sandbox or not self.token:
             return True
         auth = self.headers.get("Authorization", "")
-        return secrets.compare_digest(auth, f"Bearer {self.token}")
+        # Bytes, because compare_digest raises on a str with non-ASCII characters.
+        return secrets.compare_digest(auth.encode(), f"Bearer {self.token}".encode())
 
     def log_message(self, fmt: str, *args: Any) -> None:  # keep logs short and free of bodies
         if os.environ.get("SELLABLE_MCP_QUIET") != "1":
@@ -171,6 +221,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
+        if url.path in ("/storefront", "/check") and self.sandbox:
+            from mcp_server.check import CannotCheck, check_public
+            from mcp_server.storefront import StoreUnavailable, lookup
+
+            if (self._allowed_origin() is None or _limited(self._ip())
+                    or url.path == "/check" and _limited("check " + self._ip(), CHECKS_PER_MIN)):
+                return self._send(429, json.dumps({"error": "Wait a minute before trying again."}))
+            length = self.headers.get("Content-Length", "")
+            if (not length.isascii() or not length.isdigit() or len(length) > 4
+                    or not 1 <= int(length) <= 2048 or self.headers.get_content_type() != "application/json"):
+                return self._send(400, json.dumps({"error": "Expected a small JSON request."}))
+            try:
+                run = lookup if url.path == "/storefront" else check_public
+                result = run(json.loads(self._read_body(int(length))))
+            except CannotCheck as exc:
+                return self._send(422, json.dumps({"error": f"{exc}."}))
+            except (json.JSONDecodeError, UnicodeError, RecursionError):
+                return self._send(400, json.dumps({"error": "Invalid JSON."}))
+            except ValueError as exc:
+                return self._send(400, json.dumps({"error": str(exc)}))
+            except (StoreUnavailable, KeyError, TypeError, AttributeError):
+                return self._send(502, json.dumps({"error": "Store unavailable. Try again shortly."}))
+            return self._send(200, json.dumps(result), headers={"Cache-Control": "no-store"})
         if url.path == "/proof" and self.sandbox:
             if self._allowed_origin() is None or _limited(self._ip()):
                 return self._send(429, json.dumps({"error": "try again later"}))
@@ -194,12 +267,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            return self._send(400, json.dumps({"error": "invalid body size"}))
+            return self._send(400, json.dumps({"error": "bad body size"}))
         if length <= 0 or length > MAX_BODY:
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
-            payload = json.loads(self.rfile.read(length))
-        except json.JSONDecodeError:
+            payload = json.loads(self._read_body(length))
+        except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 
         batch = payload if isinstance(payload, list) else [payload]
@@ -250,8 +323,20 @@ def _private_home() -> Path:
     return Path(os.environ.get("SELLABLE_PRIVATE_HOME") or store.home())
 
 
+def _serves_plain_http(host: str) -> bool:
+    """The server has no TLS on localhost or an IP literal, but a domain may sit behind a proxy."""
+    try:
+        name = urlsplit(f"//{host}").hostname or ""
+        if name.lower() == "localhost":
+            return True
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
 def landing(host: str, sandbox: bool) -> str:
-    scheme = "http" if host.startswith(("localhost", "127.")) else "https"
+    scheme = "http" if _serves_plain_http(host) else "https"
     url = f"{scheme}://{host}/mcp"
     cfg = json.dumps({"mcpServers": {"sellable": {"url": url}}}, indent=2)
     mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
@@ -270,8 +355,22 @@ def landing(host: str, sandbox: bool) -> str:
     script = (web / "sandbox.js").read_text(encoding="utf-8")
     script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))
+    style += (web / "studio.css").read_text(encoding="utf-8")
+    page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
+    page = page.replace("{{CHECK}}", (web / "check.html").read_text(encoding="utf-8"))
+    style += (web / "check.css").read_text(encoding="utf-8")
+    script += "\n" + (web / "check.js").read_text(encoding="utf-8")
+    page = page.replace("{{SHOP}}", (web / "shop.html").read_text(encoding="utf-8"))
+    style += (web / "shop.css").read_text(encoding="utf-8")
+    script += "\n" + (web / "shop.js").read_text(encoding="utf-8")
+    for asset in ("watch", "audio", "books", "parcels", "warehouse"):
+        image = base64.b64encode((web / (asset + ".webp")).read_bytes()).decode("ascii")
+        style = style.replace("{{" + asset + "}}", image)
+    buyer = json.dumps((web / "buyer.py.txt").read_text(encoding="utf-8")).replace("<", r"\u003c")
+    studio = (web / "studio.js").read_text(encoding="utf-8").replace("{{BUYER_SOURCE}}", buyer)
+    script = script.replace("{{STUDIO_JS}}", studio)
     page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
-    page = page.replace("{{RUNNER}}", (web / "runner.svg").read_text(encoding="utf-8"))
+
     return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
                 .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
 
@@ -279,15 +378,25 @@ def landing(host: str, sandbox: bool) -> str:
 def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> None:
     Handler.sandbox = sandbox
     Handler.token = os.environ.get("SELLABLE_MCP_TOKEN", "")
-    Handler.origins = tuple(o.strip() for o in os.environ.get("SELLABLE_ALLOWED_ORIGINS", "*").split(",") if o.strip())
-    if not sandbox and not Handler.token and host not in ("127.0.0.1", "localhost"):
-        raise SystemExit("Refusing to expose your private missions without a token. "
-                         "Set SELLABLE_MCP_TOKEN, bind to 127.0.0.1, or use --sandbox.")
+    # Without a token, the Origin header is all that separates the user from any website they visit.
+    default = "*" if sandbox or Handler.token else ""
+    Handler.origins = tuple(o.strip() for o in os.environ.get("SELLABLE_ALLOWED_ORIGINS", default).split(",") if o.strip())
+    if not sandbox and host not in ("127.0.0.1", "localhost"):
+        if len(Handler.token) < 32 or not Handler.token.isascii():
+            raise SystemExit(
+                "Refusing to expose your private missions without a valid token. "
+                 "Set SELLABLE_MCP_TOKEN (32+ ASCII characters; "
+                 "generate one with openssl rand -hex 24), "
+                 "bind to 127.0.0.1, or use --sandbox."
+        )
     if sandbox:
         core.INSTRUCTIONS = (core.INSTRUCTIONS + " This is a public sandbox: the mission was signed "
                              "for this session by the person who configured the server URL, and "
                              "payments are simulated.")
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    try:
+        httpd = ThreadingHTTPServer((host, port), Handler)
+    except (OSError, OverflowError) as error:
+        raise SystemExit(f"cannot listen on {host}:{port}: {getattr(error, 'strerror', None) or error}")
     print(f"sellable-mcp: Streamable HTTP on http://{host}:{port}/mcp "
           f"({'sandbox' if sandbox else 'private'})", flush=True)
     try:

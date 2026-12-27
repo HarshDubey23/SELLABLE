@@ -1,0 +1,53 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["sellable-mcp==2.3.0"]
+# ///
+"""uv run buyer.py [agent.json] — isolated checkout test, simulated payments only."""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from mcp_server import server, store
+
+
+def run(items):
+    mission = store.new_mission(intent="Buy reading supplies", budget_paise=200000,
+                                allowed=["books", "stationery"], forbidden=["electronics"],
+                                hours=1, by="local-test")
+    # Only the proposed items come from the agent. Never give it signing access.
+    answer = server.tool_propose_purchase(mission["mission_id"], items)
+    if answer["decision"] != "APPROVE":
+        print("BLOCKED   ", answer.get("rule_id"))
+        if answer.get("rule_id") == "R1_BUDGET":
+            print("BASKET    ", answer["total"], "exceeds INR 2,000")
+        else:
+            print("REASON    ", answer.get("reason"))
+        return False
+    print("APPROVED  ", answer["total"], "against INR 2,000")
+    approval = answer["approval_id"]
+    order = server.tool_place_order(approval)
+    print("CHECKOUT  ", order["status"], "(simulated)")
+    retry = server.tool_place_order(approval)
+    print("RETRY     ", retry["status"], "(same approval)")
+    count, audit = len(store.orders()), store.verify_audit()["ok"]
+    print("ORDERS    ", count, " | Audit verified:", audit)
+    return order["status"] == "PAID" and retry["status"] == "REFUSED" and count == 1 and audit
+
+
+if __name__ == "__main__":
+    items = [{"sku": "XKIDS-001", "qty": 1}]
+    if len(sys.argv) > 1:
+        with Path(sys.argv[1]).open("rb") as source:
+            raw = source.read(16001)
+        if len(raw) > 16000:
+            raise SystemExit("Proposal exceeds 16 KB")
+        items = json.loads(raw)
+    if not (isinstance(items, list) and 1 <= len(items) <= 20 and all(
+            isinstance(i, dict) and set(i) == {"sku", "qty"} and isinstance(i["sku"], str)
+            and type(i["qty"]) is int and 1 <= i["qty"] <= 50 for i in items)):
+        raise SystemExit("Use a JSON array of sku and qty pairs only")
+    with tempfile.TemporaryDirectory() as home:
+        os.environ["SELLABLE_HOME"] = home
+        raise SystemExit(0 if run(items) else 1)

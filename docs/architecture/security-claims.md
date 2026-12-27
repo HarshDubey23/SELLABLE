@@ -26,6 +26,7 @@ stops trusting the rest.
 | A binding is single-use, atomically | `apps/api/approval.py` | `tests/gateway/test_binding_field_matrix.py` |
 | A failed binding check does not burn the authorization | `apps/api/approval.py` | `tests/gateway/test_binding_field_matrix.py` |
 | Concurrent callers cannot both spend one authorization | `apps/api/execution.py` | `tests/concurrency/test_concurrency_100.py` |
+| Two MCP server processes cannot both spend one approval | `mcp_server/store.py` | `tests/mcp/test_mcp_server.py` |
 | Concurrent create_order produces exactly one order | `apps/api/tools.py` | `tests/execution/test_execution_e2e.py` |
 | A user mandate is required before any order exists | `apps/api/mandates/mandates.py` | `tests/test_mandates.py` |
 | The buyer agent never reads a signing key and never signs | `apps/api/agent/` | `tests/invariants/test_agent_custody.py` |

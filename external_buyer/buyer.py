@@ -2,7 +2,7 @@
 
     python -m external_buyer.run --base http://127.0.0.1:8000 \
         --mission missions/happy_path.json \
-        --out docs/submission/evidence/external_buyer_transcript.json
+        --out external_buyer_transcript.json
 """
 from __future__ import annotations
 

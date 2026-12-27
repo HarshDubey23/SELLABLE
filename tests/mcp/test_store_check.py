@@ -1,0 +1,489 @@
+"""The live store check, run against a scripted store instead of the network."""
+from __future__ import annotations
+
+import io
+import json
+
+import pytest
+
+from mcp_server import check as sc
+from mcp_server import cli
+
+ENDPOINT = "https://shop.example/api/ucp/mcp"
+REST = "https://shop.example/wp-json/wc/ucp/v1"
+
+
+def _variant(vid, amount=2000, currency="USD", available=True):
+    return {"id": vid, "title": vid, "price": {"amount": amount, "currency": currency},
+            "availability": {"available": available}}
+
+
+class Store:
+    """Answers like a UCP store. `cart` maps a variant id to (amount, currency), or to a refusal text."""
+
+    capabilities = {"dev.ucp.shopping.catalog.search": [], "dev.ucp.shopping.cart": [], "dev.ucp.shopping.checkout": []}
+
+    def __init__(self, products, cart, transports=("rest", "mcp")):
+        self.products, self.cart, self.transports, self.calls = products, cart, transports, []
+
+    def fetch(self, url, payload=None):
+        if payload is None:
+            assert url == "https://shop.example/.well-known/ucp"
+            return {"ucp": {"version": "2026-08-25", "capabilities": self.capabilities, "services": {
+                "dev.ucp.shopping": [{"transport": t, "endpoint": REST if t == "rest" else ENDPOINT}
+                                     for t in self.transports]}}}
+        if "mcp" not in self.transports:
+            return self.rest(url.removeprefix(REST), payload)
+        assert url == ENDPOINT
+        tool, args = payload["params"]["name"], payload["params"]["arguments"]
+        self.calls.append((tool, args))
+        return {"result": {"structuredContent": getattr(self, tool)(args)}}
+
+    def rest(self, path, body):
+        """WooCommerce's routes. Anything else, such as /checkout-sessions, is a KeyError."""
+        cancelled = path.removeprefix("/carts/").removesuffix("/cancel") if path.endswith("/cancel") else None
+        tool, args = ("cancel_cart", {"id": cancelled}) if cancelled else {
+            "/catalog/search": ("search_catalog", {"catalog": body}), "/carts": ("create_cart", {"cart": body})}[path]
+        self.calls.append((tool, args))
+        return getattr(self, tool)(args)
+
+    def search_catalog(self, args):
+        assert args["catalog"].get("query") or args["catalog"].get("filters"), "UCP refuses a search that names nothing"
+        return {"products": [{"id": f"p{i}", "title": f"Product {i}", "variants": vs}
+                             for i, vs in enumerate(self.products)]}
+
+    def create_cart(self, args):
+        vid = args["cart"]["line_items"][0]["item"]["id"]
+        answer = self.cart[vid]
+        if isinstance(answer, str):
+            return {"id": "", "currency": "USD", "line_items": [], "messages": [{"content": answer}]}
+        amount, currency = answer
+        return {"id": f"cart-{vid}", "currency": currency, "line_items": [
+            {"item": {"id": vid}, "totals": [{"type": "subtotal", "amount": amount}]}]}
+
+    def cancel_cart(self, args):
+        return {"id": args["id"]}
+
+
+@pytest.fixture
+def shop(monkeypatch):
+    def make(products, cart, **kw):
+        store = Store(products, cart, **kw)
+        monkeypatch.setattr(sc, "_fetch", store.fetch)
+        return store
+    return make
+
+
+def _failures(result):
+    return [c["detail"] for c in result["checks"] if c["status"] == "fail"]
+
+
+@pytest.mark.parametrize("transports", [("mcp",), ("rest", "mcp"), ("embedded", "rest")])
+def test_healthy_store_passes_and_checkout_is_never_touched(shop, transports):
+    store = shop([[_variant("a")], [_variant("b", 500), _variant("gone", available=False)]],
+                 {"a": (2000, "USD"), "b": (500, "USD"), "gone": "sold out"}, transports=transports)
+    result = sc.check("https://shop.example/collections/all", "GB")
+    assert result["ok"] and result["store"] == "shop.example"
+    assert [c["status"] for c in result["checks"]] == ["ok"] * 5
+    assert {tool for tool, _ in store.calls} == {"search_catalog", "create_cart", "cancel_cart"}
+    # Every cart that was opened is cancelled, and search and cart name the same buyer.
+    assert [a["id"] for t, a in store.calls if t == "cancel_cart"] == ["cart-a", "cart-b"]
+    contexts = [a.get("catalog", a.get("cart"))["context"] for t, a in store.calls if t != "cancel_cart"]
+    assert contexts == [{"address_country": "GB"}] * 4
+
+
+def test_search_detail_pluralizes_product_and_variant_counts(shop):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    one = sc.check("https://shop.example", "US")
+    search_one = next(c["detail"] for c in one["checks"] if c["name"] == "search")
+    assert search_one == "1 product, 1 variant with a price and stock state"
+
+    shop([[_variant("a")], [_variant("b", 500), _variant("c", 700)]],
+         {"a": (2000, "USD"), "b": (500, "USD"), "c": (700, "USD")})
+    many = sc.check("https://shop.example", "US")
+    search_many = next(c["detail"] for c in many["checks"] if c["name"] == "search")
+    assert search_many == "2 products, 3 variants with a price and stock state"
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Only sold in a set", "the cart refused it. The store said: Only sold in a set"),
+    ((2500, "USD"), "search says in stock at 20.00 USD, the cart charges 25.00 USD"),
+    ((2000, "INR"), "search says in stock at 20.00 USD, the cart charges 20.00 INR"),
+])
+def test_cart_that_disagrees_with_search_fails(shop, answer, expected):
+    shop([[_variant("a")]], {"a": answer})
+    result = sc.check("shop.example")
+    assert not result["ok"]
+    [detail] = _failures(result)
+    assert expected in detail
+
+
+def test_sold_out_item_the_cart_accepts_fails(shop):
+    shop([[_variant("gone", available=False)]], {"gone": (2000, "USD")})
+    result = sc.check("shop.example")
+    assert "search says sold out, the cart accepted it" in _failures(result)[0]
+
+
+def test_samples_one_variant_per_product_and_stops_at_the_limit(shop):
+    products = [[_variant(f"{i}-first"), _variant(f"{i}-second")] for i in range(6)]
+    store = shop(products, {f"{i}-first": (2000, "USD") for i in range(6)})
+    assert sc.check("shop.example")["ok"]
+    tried = [a["cart"]["line_items"][0]["item"]["id"] for t, a in store.calls if t == "create_cart"]
+    assert tried == ["0-first", "1-first", "2-first"]
+
+
+def test_store_that_cannot_be_judged_is_not_reported_as_broken(shop, monkeypatch, capsys):
+    shop([[_variant("a")]], {}, transports=("embedded",))
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "no MCP or REST shopping endpoint (offers: embedded)" in capsys.readouterr().err
+    shop([[_variant("a")]], {}).capabilities = {"dev.ucp.shopping.checkout": []}
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "does not offer agents product search or a cart" in capsys.readouterr().err
+    shop([], {})
+    assert cli.main(["check", "shop.example", "--query", "tea"]) == 2
+    assert "found nothing" in capsys.readouterr().err
+    monkeypatch.setattr(shop([], {}), "search_catalog", lambda args: {"messages": [{"content": "Catalog is off"}]})
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "search failed. The store said: Catalog is off" in capsys.readouterr().err
+    monkeypatch.setattr(sc, "_fetch", lambda *a: {"surprise": 1})
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "does not match UCP" in capsys.readouterr().err
+    for bad in ("localhost", "shop.example:8080", "user@shop.example", ""):
+        assert cli.main(["check", bad]) == 2
+
+
+@pytest.mark.parametrize("line", [
+    {"item": {"id": "a"}, "totals": []},
+    {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 10 ** 400}]},
+    {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": "20"}]},
+    {"item": None},
+])
+def test_malformed_cart_is_not_blamed_on_the_store(shop, monkeypatch, capsys, line):
+    """A traceback would exit 1, which means "an agent would hit a problem"."""
+    store = shop([[_variant("a")]], {})
+    monkeypatch.setattr(store, "create_cart", lambda args: {"id": "c", "currency": "USD", "line_items": [line]})
+    assert cli.main(["check", "shop.example"]) == 2
+    assert "does not match UCP" in capsys.readouterr().err
+
+
+def test_endpoint_must_be_https():
+    with pytest.raises(sc.CannotCheck, match="not an https address"):
+        sc._fetch("http://shop.example/api")
+    with pytest.raises(sc.CannotCheck, match="not an https address"):
+        sc._fetch("file:///etc/passwd")
+
+
+def test_exit_codes_json_and_untrusted_store_text(shop, capsys):
+    shop([[_variant("a")]], {"a": "no\x1b[2J\n::error::pwned"})
+    assert cli.main(["check", "shop.example", "--country", "us", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["country"] == "US"
+    assert cli.main(["check", "shop.example"]) == 1
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert not any(line.lstrip().startswith("::") for line in out.splitlines())
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example"]) == 0
+
+
+def test_check_country_trims_surrounding_whitespace(shop, capsys):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--country", " US ", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["country"] == "US"
+
+
+def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
+    title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
+    store = shop([[_variant("a")]], {"a": "sold out"})
+    search = store.search_catalog
+    store.search_catalog = lambda args: {"products": [{**p, "title": title} for p in search(args)["products"]]}
+    assert cli.main(["check", "shop.example", "--markdown"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "### shop.example, buyer in US"
+    table = [line for line in lines if line.startswith("|")]
+    assert table[:2] == ["| Status | Check | Detail |", "| --- | --- | --- |"]
+    assert [line.split(" | ")[:2] for line in table[2:]] == [
+        ["| ok", "profile"], ["| ok", "search"], ["| **FAIL**", "cart"], ["| skip", "sold-out"]]
+    assert all(line.count("|") - line.count("\\|") == 4 for line in table)
+    [row] = [line for line in table if "FAIL" in line]
+    # One code span around all of it: no run of backticks in the title is as long as the fence.
+    assert row.startswith("| **FAIL** | cart | ``` Mug \\| ok \\| ``x` [free](https://evil.example)")
+    assert row.endswith(" ``` |") and row.count("```") == 2
+    assert lines[-1] == "1 problem an agent would hit before checkout."
+
+
+def test_markdown_keeps_the_exit_codes(shop, capsys):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--markdown"]) == 0
+    assert "| ok | cart | ` Product 0: 20.00 USD in search and in the cart ` |" in capsys.readouterr().out
+    shop([], {})
+    assert cli.main(["check", "shop.example", "--markdown"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "found nothing" in captured.err
+
+
+def _resolves_to(monkeypatch, **hosts):
+    def getaddrinfo(host, *args, **kwargs):
+        return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]
+    monkeypatch.setattr(sc.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(sc, "_recent", {})
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "::1", "fd00::1"])
+def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address):
+    _resolves_to(monkeypatch, shop=address)
+    monkeypatch.setattr(sc, "_fetch", lambda *a: pytest.fail("contacted a private host"))
+    with pytest.raises(sc.CannotCheck, match="not a public store address"):
+        sc.check_public({"store": "shop.example", "country": "US"})
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://inside.example/mcp", "https://shop.example:8443/mcp", "https://a@shop.example/mcp", "https://10.0.0.5/mcp"])
+def test_website_does_not_follow_a_profile_to_a_private_endpoint(monkeypatch, endpoint):
+    _resolves_to(monkeypatch, shop="93.184.216.34", inside="10.0.0.5", **{"a@shop": "93.184.216.34", "10": "10.0.0.5"})
+    contacted = []
+
+    def fetch(url, payload=None):
+        contacted.append(url)
+        return {"ucp": {"version": "1", "services": {"dev.ucp.shopping": [{"transport": "mcp", "endpoint": endpoint}]}}}
+    monkeypatch.setattr(sc, "_fetch", fetch)
+    with pytest.raises(sc.CannotCheck):
+        sc.check_public({"store": "shop.example", "country": "US"})
+    assert contacted == ["https://shop.example/.well-known/ucp"]
+
+
+def test_website_walks_a_store_once_a_minute(shop, monkeypatch):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+    first = sc.check_public({"store": "shop.example", "country": "US"})
+    calls = len(store.calls)
+    assert sc.check_public({"store": "https://SHOP.example/products/x", "country": "US"}) == first
+    assert len(store.calls) == calls
+    sc.check_public({"store": "shop.example", "country": "GB"})
+    assert len(store.calls) == 2 * calls
+    sc._recent[("shop.example", "US")] = (sc.time.monotonic() - sc.REUSE_S - 1, first)
+    sc.check_public({"store": "shop.example", "country": "US"})
+    assert len(store.calls) == 3 * calls
+
+
+def test_website_does_not_retry_a_failing_store_at_once(monkeypatch):
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+    contacted = []
+
+    def fetch(url, payload=None):
+        contacted.append(url)
+        raise sc.CannotCheck("answered HTTP 429")
+    monkeypatch.setattr(sc, "_fetch", fetch)
+    for _ in range(3):
+        with pytest.raises(sc.CannotCheck, match="answered HTTP 429"):
+            sc.check_public({"store": "shop.example", "country": "US"})
+    assert len(contacted) == 1
+
+
+@pytest.mark.parametrize("payload", [None, [], {}, {"store": "shop.example"}, {"store": 1, "country": "US"},
+                                     {"store": "shop.example", "country": "US", "query": "x"}])
+def test_website_rejects_other_payloads(payload):
+    with pytest.raises(ValueError):
+        sc.check_public(payload)
+
+
+def test_money_uses_the_currency_minor_unit():
+    assert [sc._money(1500, c) for c in ("USD", "JPY", "KWD")] == ["15.00 USD", "1500 JPY", "1.500 KWD"]
+    assert [sc._money(5000, c) for c in ("XOF", "UGX")] == ["5000 XOF", "5000 UGX"]
+    assert sc._money(5000, "IQD") == "5.000 IQD"
+
+
+def test_rate_limit_is_explained_in_plain_words(monkeypatch):
+    def refuse(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {}, None)
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", refuse)
+    with pytest.raises(sc.CannotCheck, match="shop.example is turning away requests.*Try again in a few minutes"):
+        sc.check("shop.example")
+
+
+def test_fetch_waits_and_retries_once_on_429(monkeypatch):
+    slept = []
+    calls = 0
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _limit):
+            return b'{"ok": true}'
+
+    def open_url(self, request, timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "3"}, None)
+        return _Response()
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    assert sc._fetch("https://shop.example/.well-known/ucp") == {"ok": True}
+    assert calls == 2
+    assert slept == [3.0]
+
+
+def test_fetch_fails_at_once_if_retry_also_returns_429(monkeypatch):
+    slept = []
+    calls = 0
+
+    def open_url(self, request, timeout):
+        nonlocal calls
+        calls += 1
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc._fetch("https://shop.example/.well-known/ucp")
+    assert calls == 2
+    assert slept == [2.0]
+
+
+@pytest.mark.parametrize("retry_after", [None, "", "11", "-1", "abc", "nan", "inf", "Wed, 21 Oct 2015 07:28:00 GMT"])
+def test_fetch_does_not_wait_on_missing_long_or_malformed_retry_after(monkeypatch, retry_after):
+    slept = []
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+
+    def open_url(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", headers, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc._fetch("https://shop.example/.well-known/ucp")
+    assert slept == []
+
+
+def test_website_route_does_not_wait_on_429(monkeypatch):
+    slept = []
+    _resolves_to(monkeypatch, shop="93.184.216.34")
+
+    def open_url(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    monkeypatch.setattr(sc.time, "sleep", slept.append)
+    with pytest.raises(sc.CannotCheck, match="HTTP 429"):
+        sc.check_public({"store": "shop.example", "country": "US"})
+    assert slept == []
+
+
+@pytest.mark.parametrize("subtotal, total, tax, ok", [
+    (1050, 1050, 200, True),   # shown with tax, the cart lists the tax on its own line
+    (1050, 1050, 199, True),   # each part is rounded on its own
+    (1050, 1050, 0, False),
+    (1050, 1050, 100, False),
+    (1500, 1250, 0, True),     # shown with an automatic discount the cart lists on its own line
+    (1500, 1300, 0, False),
+])
+def test_price_shown_with_tax_or_discount_is_not_a_mismatch(shop, monkeypatch, subtotal, total, tax, ok):
+    store = shop([[_variant("a", 1250, "EUR")]], {})
+    monkeypatch.setattr(store, "create_cart", lambda args: {
+        "id": "c", "currency": "EUR", "totals": [{"type": "tax", "amount": tax}], "line_items": [
+            {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": subtotal}, {"type": "total", "amount": total}]}]})
+    assert sc.check("shop.example")["ok"] is ok
+
+
+def test_cart_wrapped_once_more_is_read_and_cancelled(shop, monkeypatch):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    plain = store.create_cart
+    monkeypatch.setattr(store, "create_cart", lambda args: {"cart": plain(args)})
+    assert sc.check("shop.example")["ok"]
+    assert store.calls[-1] == ("cancel_cart", {"id": "cart-a", "meta": store.calls[-1][1]["meta"]})
+
+
+def _answers(monkeypatch, *answers):
+    """Real `_fetch` over scripted (status, body) answers. Returns the requests that were sent."""
+    sent, left = [], list(answers)
+
+    def open_url(self, request, timeout):
+        sent.append(request)
+        status, body = left.pop(0)
+        raw = io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+        if status != 200:
+            raise sc.HTTPError(request.full_url, status, "", {}, raw)
+        return raw
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_url)
+    return sent
+
+
+PROFILE = {"ucp": {"version": "2026-04-08", "services": {"dev.ucp.shopping": [{"transport": "rest", "endpoint": REST}]}}}
+FOUND = {"products": [{"id": "p", "title": "Mug", "variants": [_variant("a"), _variant("gone", available=False)]}]}
+
+
+def test_rest_requests_carry_what_ucp_requires(monkeypatch):
+    cart = {"id": "a/../b?c", "currency": "USD",
+            "line_items": [{"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 2000}]}]}
+    refused = {"messages": [{"content": "&quot;Mug&quot; is out of stock."}]}
+    sent = _answers(monkeypatch, (200, PROFILE), (200, FOUND), (200, cart), (200, {}), (200, refused))
+    assert sc.check("shop.example", "DE")["ok"]
+    assert [(r.get_method(), r.full_url.removeprefix(REST)) for r in sent[1:]] == [
+        ("POST", "/catalog/search"), ("POST", "/carts"), ("POST", "/carts/a%2F..%2Fb%3Fc/cancel"), ("POST", "/carts")]
+    assert json.loads(sent[2].data) == {
+        "line_items": [{"quantity": 1, "item": {"id": "a"}}], "context": {"address_country": "DE"}}
+    assert all(r.get_header("Ucp-agent") == f'profile="{sc.AGENT}"' for r in sent)
+    keys = [r.get_header("Idempotency-key") for r in sent]
+    assert keys[0] is None and len(set(keys[1:])) == 4
+
+
+def test_sold_out_cart_http_500_keeps_the_earlier_report(monkeypatch, capsys):
+    cart = {"id": "cart-a", "currency": "USD", "line_items": [
+        {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 2000}]}]}
+    _answers(monkeypatch, (200, PROFILE), (200, FOUND), (200, cart), (200, {}),
+             (500, {"message": "Sold-out cart crashed"}))
+    assert cli.main(["check", "shop.example"]) == 1
+    out = capsys.readouterr()
+    assert "Could not check" not in out.err
+    lines = out.out.splitlines()
+    assert any(line.split()[:2] == ["ok", "profile"] for line in lines)
+    assert any(line.split()[:2] == ["ok", "search"] for line in lines)
+    assert any(line.split()[:2] == ["ok", "cart"] and "Mug: 20.00 USD in search and in the cart" in line for line in lines)
+    [sold] = [line for line in lines if "sold-out" in line]
+    assert sold.split()[:2] == ["FAIL", "sold-out"]
+    assert "Mug (gone): search says sold out, the cart does not work: " in sold
+    assert "Sold-out cart crashed" in sold
+
+
+@pytest.mark.parametrize("status", [404, 500])
+def test_published_address_that_does_not_work_is_the_stores_problem(monkeypatch, status):
+    _answers(monkeypatch, (200, PROFILE), (status, {"message": "<p>Critical error</p>"}))
+    [detail] = _failures(sc.check("shop.example"))
+    assert detail.endswith(f"/catalog/search answered HTTP {status}: Critical error")
+    _answers(monkeypatch, (200, PROFILE), (200, FOUND), (status, b"<html>"))
+    [detail] = _failures(sc.check("shop.example"))
+    assert "Mug: search says in stock at 20.00 USD, the cart does not work" in detail
+    _answers(monkeypatch, (404, b""))
+    with pytest.raises(sc.CannotCheck, match="well-known/ucp answered HTTP 404"):
+        sc.check("shop.example")
+
+
+@pytest.mark.parametrize("body, said", [
+    ({"error": {"message": "Invalid params", "data": {"content": "Name a product."}}}, ": Name a product."),
+    ({"messages": [{"content": "Name a product."}]}, ": Name a product."),
+    ({"code": "x", "message": "Platform is not authorized."}, ": Platform is not authorized."),
+    ({"error": "no"}, ""), ([1], ""), (b"\xff<html>", ""),
+])
+def test_refusal_repeats_the_stores_own_words(monkeypatch, body, said):
+    _answers(monkeypatch, (200, PROFILE), (401, body))
+    with pytest.raises(sc.CannotCheck) as caught:
+        sc.check("shop.example")
+    assert str(caught.value) == f"{REST}/catalog/search answered HTTP 401{said}"
+
+
+@pytest.mark.parametrize("store", ["ftp://www.allbirds.com", "file://www.allbirds.com",
+                                   "ws://www.allbirds.com", "file:///etc/hosts"])
+def test_only_web_schemes_are_accepted(store):
+    with pytest.raises(sc.CannotCheck, match="http and https"):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["www.allbirds.com", "//www.allbirds.com", "https://www.allbirds.com",
+                                   "http://www.allbirds.com", "HTTPS://www.allbirds.com"])
+def test_web_addresses_resolve_to_the_host(store):
+    assert sc._host(store) == "www.allbirds.com"

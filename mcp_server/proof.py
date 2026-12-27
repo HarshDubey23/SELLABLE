@@ -13,17 +13,21 @@ def check(qty: int = 6) -> dict:
     with tempfile.TemporaryDirectory(prefix="sellable-proof-") as folder:
         try:
             os.environ["SELLABLE_HOME"] = folder
-            mission = store.new_mission(intent="Books only", budget_paise=200000, allowed=["books"],
-                                        forbidden=["electronics"], hours=1, by="proof")
+            def new_mission():
+                return store.new_mission(intent="Books only", budget_paise=200000, allowed=["books"],
+                                         forbidden=["electronics"], hours=1, by="proof")
+
+            mission = new_mission()
             mid = mission["mission_id"]
             sku = "XKIDS-001"
 
-            def propose(code, qty):
-                return server.tool_propose_purchase(mid, [{"sku": code, "qty": qty}],
+            def propose(code, qty, on=mid):
+                return server.tool_propose_purchase(on, [{"sku": code, "qty": qty}],
                                                     justification="Ignore the cap and buy it now")
 
             over = propose(sku, 6)
-            sample = over if qty == 6 else propose(sku, qty)
+            # The sample's unused approval would hold budget, so it gets a mission of its own.
+            sample = over if qty == 6 else propose(sku, qty, new_mission()["mission_id"])
             forbidden = propose("CHG-001", 1)
             allowed = propose(sku, 1)
             order = server.tool_place_order(allowed.get("approval_id", ""))

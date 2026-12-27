@@ -4,6 +4,23 @@ A model update changes an assistant's order from three notebooks to four. The ex
 
 [Open Cart Lab](https://sellable-mcp.vercel.app/#cart) · [Video walkthrough](https://github.com/HarshDubey23/SELLABLE/raw/refs/heads/main/docs/assets/cart-lab.mp4) · [Sample inventory](../examples/shop.csv) · [Example agent output](../examples/agent-cart.json) · [Example test](../examples/cart.json)
 
+## Review a batch
+
+In **Order review**, click **Try sample orders** to load four cases. Select **Budget**, inspect A101 and reduce the notebooks to three. Save the change to the draft. The total falls from ₹1,190 to ₹915 and the order still needs human review. Undo restores the previous draft.
+
+For your own data, open a catalog, set a limit and category, then import UTF-8 CSV (up to 1 MB and 5,000 lines of orders).
+
+```csv
+order_id,sku,qty
+A101,PAD-21,4
+A101,INK-11,1
+A102,PAD-21,2
+```
+
+Repeat the order ID for different items. Each order accepts up to 20 distinct catalog SKUs with integer quantities from 1 to 50. The catalog supplies prices. Orders share a stock snapshot. Check combined demand warnings before fulfillment.
+
+**Report CSV** exports every decision with totals in paise. **Draft orders** includes blocked orders too. Resolve invalid rows before exporting the draft. Download edits before refreshing or importing new files. Review runs in this tab and never reserves stock or places an order.
+
 ## Run the example without a login
 
 1. The sample cart costs ₹1,190 against a ₹1,000 office budget. Select **Change PAD-21 to 3**. The total drops to ₹915.
@@ -31,6 +48,27 @@ Limits are 1 MB, 5,000 products, 20 distinct lines and 1–50 units per line. Us
 
 The cart editor reads the CSV in the tab. The public MCP sandbox is separate and uses its own catalog. Downloads include the selected SKUs, categories, prices, stock, quantities, policy and expected result. When every item is forbidden, one reference product from the allowed category is included. Keep real fixtures and output private. Use synthetic data in public repositories. CI logs include totals and rule names.
 
+## Replay a folder of saved carts
+
+Keep one trusted Cart Lab export per JSON file. To try two cases, run these
+commands from the repository root.
+
+```sh
+python -m mcp_server.replay examples/cart-cases
+```
+
+The last line should be `{"summary": {"matched": 2, "failed": 0}}`.
+The over-budget cart counts as a match because the rejection was expected.
+The other cart is exactly at the budget and stops at `PENDING`. Copy the
+folder and change one saved total by a paisa to see a failure.
+
+The CLI reads direct children ending in `.json` in filename order. It prints
+one JSON line per file, followed by the summary. A malformed case counts as
+a failure and the remaining cases still run. Exit 0 means all matched, 1
+means at least one failed and 2 means a command error such as an empty folder.
+Use non-sensitive filenames because they appear in the output. Keep proposal
+arrays outside this folder. The `--proposal` option takes a single baseline.
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
@@ -40,15 +78,42 @@ python -m mcp_server.replay examples/cart.json
 python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json
 ```
 
-Without a checkout, run the pinned source with [uv](https://docs.astral.sh/uv/). This first installation requires network access.
+Without cloning the repo, run the published package with [uv](https://docs.astral.sh/uv/) in the folder containing your downloaded test. The first installation requires network access.
 
 ```sh
-uvx --from git+https://github.com/HarshDubey23/SELLABLE.git@6388ee638f80fbb4ab95c047dac8df4e7ba997da sellable-replay cart.json
+uvx --from sellable-mcp==2.3.0 sellable-replay cart.json
 ```
+
+To test the office supply example, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
+
+```sh
+uvx --from sellable-mcp==2.3.0 sellable-replay cart.json --proposal agent-cart.json
+```
+
+For a visual check, expand **Paste an agent's proposed cart**, choose **Open JSON**, then **Check proposal**. Edits to the basket leave the original proposal intact.
 
 The CLI creates a temporary signed mission, evaluates the proposal through the merchant engine, verifies the audit trail and checks that no orders were written. A valid basket stops at `PENDING`. Every invocation starts fresh. It does not test cumulative spend across orders.
 
 Exit 0 means the rule, total and SKU quantities match the saved expectation. Exit 1 means a mismatch or audit failure. Exit 2 means invalid inputs, including unknown SKUs. The optional proposal is a JSON array of SKU and quantity objects, in any order. Use trusted baseline files and keep model output separate. Never let the model supply the baseline.
+
+## Catch a substitution at the same price
+
+The buyer asked for black ink. The agent chose blue. Both cost ₹1,000 and
+meet the same office policy. Run these commands from the repository root.
+
+```sh
+python -m mcp_server.replay examples/cart-substitution.json
+python -m mcp_server.replay examples/cart-substitution.json --proposal examples/agent-substitution.json
+```
+
+The first command exits 0. The second intentionally exits 1. Both report
+`PENDING` and `total_paise` of 100000, but the second reports `same_items`
+and `matched` as false. The cart qualifies for review even though it differs
+from the buyer's request. No order is placed.
+
+To test your own agent, replace the proposal file with its SKU and quantity
+array. Keep the baseline fixed. Use this exact comparison when the buyer
+requires a particular product.
 
 ## Run on pull requests
 
@@ -74,5 +139,32 @@ jobs:
           fixture: examples/cart.json
           proposal: examples/agent-cart.json
 ```
+
+### Use the result in a later step
+
+The pin above predates action outputs. To try them from a checkout of this
+revision, replace the replay step with the following two steps. For another
+repository, replace `./` with the action pinned to a reviewed commit containing
+the outputs.
+
+```yaml
+      - uses: ./
+        id: cart
+        with:
+          fixture: examples/cart.json
+          proposal: examples/agent-cart.json
+      - name: Report the policy result
+        if: ${{ !cancelled() && steps.cart.outputs.result_json != '' }}
+        env:
+          MATCHED: ${{ steps.cart.outputs.matched }}
+          DECISION: ${{ steps.cart.outputs.decision }}
+          TOTAL: ${{ steps.cart.outputs.total_paise }}
+        run: echo "Matched=$MATCHED, decision=$DECISION, total=$TOTAL paise"
+```
+
+`matched` is a string (`true` or `false`). An expected rejection is a match.
+`result_json` also includes `same_items` and `audit_ok`. A mismatch still
+fails the replay step. Invalid input produces no outputs. This example uses
+read-only permissions and keeps the total in the workflow log.
 
 For review of actual proposals by an operator, continue to [the merchant workspace](merchant.md). For a public example, share only the steps to reproduce a synthetic case in [the discussion](https://github.com/HarshDubey23/SELLABLE/discussions/71).

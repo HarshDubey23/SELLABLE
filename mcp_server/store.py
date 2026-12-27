@@ -7,6 +7,7 @@ Everything lives in one directory (SELLABLE_HOME, default ~/.sellable):
     approvals.json single-use approvals minted by the gateway (10-minute expiry)
     orders.json    executed orders
     audit.jsonl    hash-chained log of every proposal, verdict and order
+    lock.db        empty; held while a process reads and updates the files above
 
 The agent talks to the server only through MCP tools, and no tool can create a mission,
 change a budget, read the key, or move money without a fresh gateway APPROVE.
@@ -20,6 +21,7 @@ import os
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -30,8 +32,12 @@ GENESIS = "0" * 64
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
 
 
+class StoreError(ValueError):
+    """A store file exists but cannot be read."""
+
+
 def home() -> Path:
-    p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable")
+    p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -44,7 +50,10 @@ def _read(name: str, default: Any) -> Any:
     f = home() / name
     if not f.exists():
         return default
-    return json.loads(f.read_text(encoding="utf-8"))
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StoreError(f"{f}: {exc}") from exc
 
 
 def _write(name: str, data: Any) -> None:
@@ -60,12 +69,30 @@ def _write(name: str, data: Any) -> None:
     tmp.replace(f)
 
 
+@contextmanager
+def locked():
+    """Hold the store for one whole tool call or command. Every MCP client starts its own server
+    process on the same directory, so an unlocked check-then-write could spend an approval twice."""
+    if database.get() is not None:  # merchant mode already runs each call in a transaction
+        yield
+        return
+    lock = sqlite3.connect(home() / "lock.db", timeout=30, isolation_level=None)
+    try:
+        lock.execute("BEGIN IMMEDIATE")  # the OS releases it if this process dies
+        yield
+    finally:
+        lock.close()
+
+
 # ---- signing key (user custody) -------------------------------------------------------------
 
 def key(create: bool = False) -> bytes | None:
     f = home() / "key"
     if f.exists():
-        return f.read_bytes()
+        try:
+            return f.read_bytes()
+        except OSError as exc:
+            raise StoreError(f"{f}: {exc}") from exc
     if not create:
         return None
     k = secrets.token_bytes(32)
@@ -175,7 +202,10 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         lines = [row[0].encode() for row in db.execute("SELECT body FROM audit ORDER BY seq")]
     else:
         path = home() / "audit.jsonl"
-        lines = path.read_bytes().splitlines() if path.exists() else []
+        try:
+            lines = path.read_bytes().splitlines() if path.exists() else []
+        except OSError as exc:
+            raise StoreError(f"{path}: {exc}") from exc
     entries = []
     prev = GENESIS
     count = sum(bool(line.strip()) for line in lines)

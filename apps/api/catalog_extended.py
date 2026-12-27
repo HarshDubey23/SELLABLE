@@ -420,7 +420,7 @@ EXTENDED_CATALOG: dict[str, dict[str, Any]] = {
         'stock': 35,
     },
     'XGRIP-001': {
-        'name': 'Chevron Bat Grip (Pack of 2)',
+        'name': 'Chevron Bat Grip (Pack of 2, X-Series)',
         'category': 'cricket',
         'price_paise': 29900,
         'description': 'Standard chevron rubber grips, fits all senior handles.',
@@ -428,7 +428,7 @@ EXTENDED_CATALOG: dict[str, dict[str, Any]] = {
         'attributes': {'grip_type': 'chevron', 'pack_size': 2, 'family': 'bat grip'},
         'compatible_with': ['XGRIP-002', 'XGRIP-003'],
         'policies': {'return_days': 7, 'exchange': True},
-        'stock': 32,
+        'stock': 5,
     },
     'XGRIP-002': {
         'name': 'SG Players Octopus Grip',
@@ -1906,7 +1906,7 @@ EXTENDED_CATALOG: dict[str, dict[str, Any]] = {
         'stock': 19,
     },
     'XHONY-002': {
-        'name': 'Raw Forest Honey 500g',
+        'name': 'Organic Raw Forest Honey 500g',
         'category': 'groceries',
         'price_paise': 74900,
         'description': 'Unheated, unfiltered forest honey that crystallises naturally.',
@@ -1914,7 +1914,7 @@ EXTENDED_CATALOG: dict[str, dict[str, Any]] = {
         'attributes': {'weight_g': 500, 'kind': 'raw', 'organic': True, 'family': 'honey'},
         'compatible_with': ['XHONY-001'],
         'policies': {'return_days': 2, 'exchange': False},
-        'stock': 32,
+        'stock': 40,
     },
 
     # ------------------ CRICKET
