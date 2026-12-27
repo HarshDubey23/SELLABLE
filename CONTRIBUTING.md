@@ -29,6 +29,17 @@ Look for `"passed": true` and one simulated order. [First-run feedback](https://
    update after 7 days, anyone may pick it up.
 4. Questions about the approach belong on the issue, before the code.
 
+## Winter of Code (WOCS & SWoC) contributors
+
+If you are contributing through Winter of Code Social (WOCS) 2026 or Social Winter of Code (SWoC) Season 7:
+
+1. Pick an unassigned issue labelled `good first issue` that has no open pull request.
+2. Comment on the issue to get assigned before you start.
+3. Follow the setup steps below and run `python scripts/ci.py` locally.
+4. Open a focused pull request that references `Fixes #<issue-number>`.
+
+For WOCS, the `wocs` label plus a level label (`level 1`, `level 2`, or `level 3`) is applied before merge. Please avoid typo-only or bulk automated pull requests.
+
 ## Set up
 
 Python 3.11 or newer. Node 22 only if you touch `sdk/typescript`.

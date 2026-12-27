@@ -8,7 +8,9 @@
     sellable-mcp mission inspect <mission_id>
     sellable-mcp catalog search [--query "..."] [--category books] [--max-price 500] [--limit 8]
     sellable-mcp catalog get <sku>
+    sellable-mcp catalog categories
     sellable-mcp orders [--mission <id>]
+    sellable-mcp orders get <order_id>
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
     sellable-mcp config [--client claude|cursor|vscode|windsurf]   # MCP client config snippet
@@ -53,6 +55,11 @@ def _audit_limit(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"--limit must be 0 (all) or a positive number, got {n}")
     return n
+
+
+def _country_code(value: str) -> str:
+    """argparse type for country codes: ignore pasted surrounding whitespace."""
+    return value.strip().upper()
 
 
 def _print(obj) -> None:
@@ -153,7 +160,7 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     output = ck.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -174,6 +181,7 @@ def _run(argv: list[str]) -> int:
     inspect.add_argument("mission_id", help="ID of the mission to inspect")
     catalog = command(sub, "catalog", "browse the product catalog")
     c = catalog.add_subparsers(dest="action", required=True)
+    command(c, "categories", "list categories and product counts")
     cs = command(c, "search", "find products by keyword or category")
     cs.add_argument("--query", default="", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
@@ -185,6 +193,8 @@ def _run(argv: list[str]) -> int:
     product.add_argument("sku", help="product code from a catalog search")
     orders = command(sub, "orders", "list simulated orders")
     orders.add_argument("--mission", help="return the list_orders JSON object for this mission instead of the full array")
+    order = command(orders.add_subparsers(dest="action"), "get", "show one simulated order by ID")
+    order.add_argument("order_id", help="order ID from the orders list")
     audit = command(sub, "audit", "inspect the audit log and check its integrity")
     au = audit.add_subparsers(dest="action", required=True)
     command(au, "verify", "verify the audit log chain")
@@ -232,17 +242,21 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
         categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
         forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
-        overlap = sorted(set(categories) & set(forbidden))
+        overlap = [c for c in categories if c in set(forbidden)]
         if overlap:
-            ap.error(f"category {overlap[0]} is both allowed and forbidden")
+            verb = "is" if len(overlap) == 1 else "are"
+            ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
         if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
+        if a.hours * 3600 < 1:
+            ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
-        intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
+        intent = (a.intent if a.intent and a.intent.strip() else
+                  f"Buy {', '.join(categories)} items within {amount}")
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
@@ -254,9 +268,12 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     elif a.cmd == "mission" and a.action == "revoke":
         ms = store.missions()
         if a.mission_id not in ms:
-            print(f"unknown mission {a.mission_id}")
+            print(f"unknown mission {a.mission_id}", file=sys.stderr)
             return 1
         store.audit_entries()
+        if ms[a.mission_id].get("revoked"):
+            print(f"already revoked {a.mission_id}")
+            return 0
         ms[a.mission_id]["revoked"] = True
         store.save_missions(ms)
         store.append_audit({"type": "MISSION_REVOKED", "mission_id": a.mission_id, "by": "user-cli"})
@@ -264,9 +281,12 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     elif a.cmd == "mission" and a.action == "inspect":
         res = _inspect(a.mission_id)
         if res is None:
-            print(f"unknown mission {a.mission_id}")
+            print(f"unknown mission {a.mission_id}", file=sys.stderr)
             return 1
         _print(res)
+    elif a.cmd == "catalog" and a.action == "categories":
+        from mcp_server.server import tool_list_categories
+        _print(tool_list_categories())
     elif a.cmd == "catalog" and a.action == "search":
         from mcp_server.server import tool_search_catalog
         if a.max_price is not None and (not math.isfinite(a.max_price) or a.max_price < 0):
@@ -278,11 +298,18 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 1 if ("valid_categories" in res or "error" in res) else 0
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
-        res = tool_get_product(a.sku)
+        res = tool_get_product(a.sku) if a.sku.strip() else {"error": "sku is required"}
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":
-        if a.mission is None:
+        if a.action == "get":
+            if a.mission is not None:
+                ap.error("--mission filters the orders list and cannot be used with get")
+            from mcp_server.server import tool_get_order
+            res = tool_get_order(a.order_id)
+            _print(res)
+            return 1 if "error" in res else 0
+        elif a.mission is None:
             _print(list(store.orders().values()))
         else:
             from mcp_server.server import tool_list_orders
@@ -290,6 +317,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                 ap.error("--mission requires a non-empty mission ID")
             _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
+        if a.mission is not None and not a.mission.strip():
+            ap.error("--mission requires a non-empty mission ID")
         entries, report = store.inspect_audit()
         _print(_audit_rows(entries, a.limit, a.mission))
         if not report["ok"]:

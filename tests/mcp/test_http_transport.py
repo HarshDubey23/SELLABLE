@@ -1,6 +1,7 @@
 """The remote MCP transport (Streamable HTTP), driven over real HTTP like a hosted client would."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -17,6 +18,26 @@ ROOT = Path(__file__).resolve().parents[2]
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                    "clientInfo": {"name": "pytest", "version": "1"}}}
+
+
+def _serve_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "mcp_server.server", "serve", *args],
+        cwd=ROOT, input="", capture_output=True, encoding="utf-8", timeout=10,
+    )
+
+
+def test_serve_help():
+    result = _serve_cli("--help")
+    assert result.returncode == 0
+    assert "--http" in result.stdout and "--sandbox" in result.stdout
+
+
+@pytest.mark.parametrize("args", [("--sandbox",), ("--host", "localhost"), ("--port", "8765")])
+def test_serve_http_options_require_http(args):
+    result = _serve_cli(*args)
+    assert result.returncode == 2
+    assert "require --http" in result.stderr
 
 
 def _free_port() -> int:
@@ -80,6 +101,44 @@ def _init(s: Server, path: str = "/mcp") -> str:
     assert sid
     assert s.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)[0] == 202
     return sid
+
+
+def test_http11_reuses_connection_across_requests(sandbox):
+    conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=5)
+    try:
+        conn.request("POST", "/mcp", json.dumps(INIT))
+        sock = conn.sock
+        response = conn.getresponse()
+        assert response.version == 11 and response.status == 200
+        assert len(response.read()) == int(response.headers["Content-Length"])
+        headers = {"Mcp-Session-Id": response.headers["Mcp-Session-Id"]}
+        notification = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        for method, body, status in [("POST", notification, 202), ("DELETE", None, 204),
+                                     ("GET", None, 405)]:
+            conn.request(method, "/mcp", body, headers)
+            response = conn.getresponse()
+            assert response.status == status
+            data = response.read()
+            if status == 204:
+                assert data == b""
+                assert "Content-Length" not in response.headers
+            else:
+                assert len(data) == int(response.headers["Content-Length"])
+            assert conn.sock is sock
+    finally:
+        conn.close()
+
+
+def test_early_return_closes_connection_with_unread_body(sandbox):
+    conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=5)
+    try:
+        conn.request("POST", "/missing", "{}")
+        response = conn.getresponse()
+        assert response.status == 404
+        assert response.headers["Connection"] == "close"
+        response.read()
+    finally:
+        conn.close()
 
 
 def test_sandbox_session_buys_once_inside_its_signed_mission(sandbox):
@@ -184,6 +243,16 @@ def test_landing_uses_http_for_localhost_and_ip_addresses(host, scheme):
 
     page = landing(host, True)
     assert f"{scheme}://{host}/mcp" in page
+
+
+def test_a_wrong_token_with_a_non_ascii_letter_gets_401(tmp_path):
+    s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "s3cret"})
+    try:
+        assert s.post(INIT, headers={"Authorization": "Bearer café"})[0] == 401
+        st, headers, _ = s.post(INIT, headers={"Authorization": "Bearer s3cret"})
+        assert st == 200 and headers.get("Mcp-Session-Id")
+    finally:
+        s.close()
 
 
 @pytest.mark.parametrize("sandbox", [False, True])
@@ -311,3 +380,64 @@ def test_tool_call_with_non_object_params_gets_an_error_reply(sandbox):
     sid = _init(sandbox)
     status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": [1]}, sid)
     assert status == 200 and reply["id"] == 2 and reply["error"]["code"] == -32602
+
+
+@pytest.mark.parametrize("token", ["", "short", "a" * 31, "é" * 32])
+def test_public_http_rejects_invalid_tokens(tmp_path, token):
+    result = _serve(
+        tmp_path,
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": token},
+    )
+    assert result.returncode == 1
+    assert "32+ ASCII characters" in result.stderr
+    assert "openssl rand -hex 24" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("token", ["a" * 32, "a" * 48])
+def test_public_http_accepts_valid_tokens(tmp_path, token):
+    s = Server(
+        tmp_path,
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": token},
+    )
+    try:
+        assert s.post(INIT)[0] == 401
+        status, _, _ = s.post(
+            INIT,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert status == 200
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_loopback_http_accepts_short_token(tmp_path, host):
+    s = Server(
+        tmp_path,
+        "--host", host,
+        env={"SELLABLE_MCP_TOKEN": "short"},
+    )
+    try:
+        status, _, _ = s.post(
+            INIT,
+            headers={"Authorization": "Bearer short"},
+        )
+        assert status == 200
+    finally:
+        s.close()
+
+
+def test_public_sandbox_does_not_require_token(tmp_path):
+    s = Server(
+        tmp_path,
+        "--sandbox",
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": ""},
+    )
+    try:
+        _init(s)
+    finally:
+        s.close()
