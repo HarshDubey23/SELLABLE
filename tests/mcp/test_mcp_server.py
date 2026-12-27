@@ -665,6 +665,22 @@ def test_cli_mission_inspect(setup):
     assert unknown.stdout == ""
 
 
+def test_cli_mission_ids_ignore_surrounding_spaces(setup):
+    c, mid, home = setup
+    padded = f"  {mid} \t"
+    shown = json.loads(cli(home, "mission", "inspect", padded).stdout)
+    assert shown["mission_id"] == mid and shown["status"] == "ACTIVE"
+    assert shown == json.loads(cli(home, "mission", "inspect", mid).stdout)
+    revoked = cli(home, "mission", "revoke", padded)
+    assert revoked.returncode == 0, revoked.stderr
+    assert revoked.stdout.strip() == f"revoked {mid}"
+    assert json.loads(cli(home, "mission", "inspect", padded).stdout)["status"] == "REVOKED"
+    unknown = cli(home, "mission", "inspect", "  m_fake  ")
+    assert unknown.returncode == 1 and "unknown mission m_fake" in unknown.stderr
+    assert "  m_fake" not in unknown.stderr
+    assert unknown.stdout == ""
+
+
 def test_cli_audit_log(setup):
     c, mid, home = setup
     ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])

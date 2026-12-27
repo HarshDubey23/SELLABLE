@@ -255,22 +255,24 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from mcp_server.server import tool_list_missions
         _print(tool_list_missions())
     elif a.cmd == "mission" and a.action == "revoke":
+        mid = a.mission_id.strip()
         ms = store.missions()
-        if a.mission_id not in ms:
-            print(f"unknown mission {a.mission_id}", file=sys.stderr)
+        if mid not in ms:
+            print(f"unknown mission {mid}", file=sys.stderr)
             return 1
         store.audit_entries()
-        if ms[a.mission_id].get("revoked"):
-            print(f"already revoked {a.mission_id}")
+        if ms[mid].get("revoked"):
+            print(f"already revoked {mid}")
             return 0
-        ms[a.mission_id]["revoked"] = True
+        ms[mid]["revoked"] = True
         store.save_missions(ms)
-        store.append_audit({"type": "MISSION_REVOKED", "mission_id": a.mission_id, "by": "user-cli"})
-        print(f"revoked {a.mission_id}")
+        store.append_audit({"type": "MISSION_REVOKED", "mission_id": mid, "by": "user-cli"})
+        print(f"revoked {mid}")
     elif a.cmd == "mission" and a.action == "inspect":
-        res = _inspect(a.mission_id)
+        mid = a.mission_id.strip()
+        res = _inspect(mid)
         if res is None:
-            print(f"unknown mission {a.mission_id}", file=sys.stderr)
+            print(f"unknown mission {mid}", file=sys.stderr)
             return 1
         _print(res)
     elif a.cmd == "catalog" and a.action == "categories":
