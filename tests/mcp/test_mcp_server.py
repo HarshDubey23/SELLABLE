@@ -1040,8 +1040,8 @@ def test_cli_config_gemini_prints_mcp_servers_json(tmp_path):
     result = cli(tmp_path, "config", "--client", "gemini")
     assert result.returncode == 0, result.stderr
     server = json.loads(result.stdout)["mcpServers"]["sellable"]
-    assert server["command"].endswith("sellable-mcp")
-    assert server["args"] == []
+    _assert_server_entry(server["command"], server["args"])
+    assert "args" in server
     assert server["env"]["SELLABLE_HOME"] == str(tmp_path)
 
 
@@ -1049,8 +1049,8 @@ def test_cli_config_codex_prints_toml(tmp_path):
     result = cli(tmp_path, "config", "--client", "codex")
     assert result.returncode == 0, result.stderr
     assert "[mcp_servers.sellable]" in result.stdout
-    assert "sellable-mcp" in result.stdout
-    assert "args = []" in result.stdout
+    _assert_printed_server_entry(result.stdout)
+    assert "args = " in result.stdout
     assert "[mcp_servers.sellable.env]" in result.stdout
     assert f'SELLABLE_HOME = "{tmp_path}"' in result.stdout
 
@@ -1060,7 +1060,35 @@ def test_cli_config_goose_prints_yaml(tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("extensions:")
     assert "name: sellable" in result.stdout
-    assert "sellable-mcp" in result.stdout
+    _assert_printed_server_entry(result.stdout)
     assert "type: stdio" in result.stdout
     assert "enabled: true" in result.stdout
     assert f'SELLABLE_HOME: "{tmp_path}"' in result.stdout
+
+
+def _assert_server_entry(command, args):
+    # The command name depends on how the CLI was started, so check the
+    # whole entry: the installed script, uvx running it, or this Python
+    # running the server module, as CI does.
+    name = Path(command).name
+    assert (
+        (name in {"sellable-mcp", "sellable-mcp.exe"} and args == [])
+        or (name in {"uvx", "uvx.exe"} and args == ["sellable-mcp"])
+        or (command == sys.executable and args == ["-m", "mcp_server.server"])
+    ), (command, args)
+
+
+def _assert_printed_server_entry(text):
+    # Codex prints TOML and Goose prints YAML, but both put the command
+    # and args on their own lines as JSON values.
+    lines = [line.strip() for line in text.splitlines()]
+    command_line = next(
+        line for line in lines if line.startswith(("command = ", "cmd: "))
+    )
+    args_line = next(
+        line for line in lines if line.startswith(("args = ", "args: "))
+    )
+    separator = " = " if command_line.startswith("command") else ": "
+    command = json.loads(command_line.split(separator, 1)[1])
+    args = json.loads(args_line.split(separator, 1)[1])
+    _assert_server_entry(command, args)
