@@ -103,6 +103,17 @@ def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, ex
     assert mission["intent"] == f"Buy books items within {expected}"
 
 
+@pytest.mark.parametrize(("intent", "expected"), [
+    ("", "Buy books items within ₹100"),
+    ("   ", "Buy books items within ₹100"),
+    ("  Buy a gift  ", "  Buy a gift  "),
+])
+def test_cli_mission_intent_uses_default_for_blank_input(tmp_path, intent, expected):
+    result = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--intent", intent)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["intent"] == expected
+
+
 def test_cli_mission_new_deduplicates_categories_and_forbid_in_order(tmp_path):
     r = cli(
         tmp_path,
@@ -1047,14 +1058,3 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
-
-
-@pytest.mark.parametrize(("intent", "expected"), [
-    ("", "Buy books items within ₹100"),
-    ("   ", "Buy books items within ₹100"),
-    ("  Buy a gift  ", "  Buy a gift  "),
-])
-def test_cli_mission_intent_uses_default_for_blank_input(tmp_path, intent, expected):
-    result = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--intent", intent)
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["intent"] == expected
