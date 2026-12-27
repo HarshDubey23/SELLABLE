@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           py_ver=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          srv_ver=$(python -c "import re;print(re.search(r'\"version\": \"([^\"]+)\"', open('mcp_server/server.py').read()).group(1))")
+          srv_ver=$(python -c "from mcp_server.server import SERVER_INFO; print(SERVER_INFO['version'])")
           echo "pyproject=$py_ver server=$srv_ver ref=$GITHUB_REF_NAME"
           [ "$py_ver" = "$srv_ver" ] || { echo "::error::pyproject.toml ($py_ver) and mcp_server/server.py ($srv_ver) disagree"; exit 1; }
           grep -q "^## \[$py_ver\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $py_ver"; exit 1; }

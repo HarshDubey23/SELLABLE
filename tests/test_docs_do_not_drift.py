@@ -15,8 +15,10 @@ superseded documents can be kept without being mistaken for current ones.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import tomllib
 
 import pytest
 
@@ -135,3 +137,39 @@ def test_mcp_readme_has_no_relative_links():
     readme = (REPO / "mcp_server" / "README.md").read_text(encoding="utf-8")
     assert "](../" not in readme
     assert "](./" not in readme
+
+
+def _project_version():
+    with (REPO / "pyproject.toml").open("rb") as source:
+        return tomllib.load(source)["project"]["version"]
+
+
+def test_documented_package_pins_match_project():
+    expected = _project_version()
+    docs = set(LIVE_DOCS) - {REPO / "CHANGELOG.md"}
+    for folder in ("examples", "mcp_server", "sdk", "apps"):
+        docs.update((REPO / folder).rglob("*.md"))
+    docs.update((REPO / "mcp_server").rglob("*.html"))
+    for doc in sorted(docs):
+        text = doc.read_text(encoding="utf-8")
+        for pin in re.findall(r"\bsellable[-_]mcp\s*==\s*([\w.+!-]+)", text, re.I):
+            assert pin == expected, f"{doc.relative_to(REPO)} pins {pin}, expected {expected}"
+
+
+def test_registry_versions_match_project():
+    expected = _project_version()
+    manifest = json.loads((REPO / "server.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == expected
+    packages = [p for p in manifest["packages"] if p["identifier"] == "sellable-mcp"]
+    assert packages, "Missing sellable-mcp package in server.json"
+    for package in packages:
+        assert package["version"] == expected
+
+
+def test_server_versions_match_project():
+    from mcp_server import http_server, server
+
+    expected = _project_version()
+    assert server.SERVER_INFO["version"] == expected
+    assert http_server.Handler.server_version == f"sellable-mcp/{expected}"
+    assert f"sellable-mcp=={expected} " in http_server.landing("localhost", False)
