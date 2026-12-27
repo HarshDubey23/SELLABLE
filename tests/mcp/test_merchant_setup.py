@@ -92,6 +92,17 @@ def test_main_port_already_in_use(monkeypatch, capsys, tmp_path):
                    "csv", write_catalog(tmp_path), "--allow", "office", port=8795)
     assert "cannot listen on 127.0.0.1:8795: Address already in use" in err
 
+def test_main_port_above_range(monkeypatch, capsys, tmp_path):
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", port=99999)
+    assert "cannot listen on 127.0.0.1:99999" in err
+
+
+def test_main_negative_port(monkeypatch, capsys, tmp_path):
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", port=-1)
+    assert "cannot listen on 127.0.0.1:-1" in err
+
 
 def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
     err = run_main(monkeypatch, capsys, tmp_path,

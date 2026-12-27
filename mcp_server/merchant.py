@@ -177,8 +177,8 @@ def main():
         parser.error(str(error))
     try:
         http = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError as error:
-        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {error.strerror or error}")
+    except (OSError , OverflowError ) as error:
+        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:
         http.agent, http.operator = agent, operator
         try:
