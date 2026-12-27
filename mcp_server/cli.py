@@ -238,12 +238,13 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         if overlap:
             verb = "is" if len(overlap) == 1 else "are"
             ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
-        if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
+        paise = a.budget * 100
+        if not math.isfinite(paise) or round(paise) < 1:
             ap.error("--budget must be a positive number of rupees")
-        if not math.isfinite(a.hours) or a.hours <= 0:
+        if not math.isfinite(a.hours * 3600) or a.hours <= 0:
             ap.error("--hours must be a positive number")
         from mcp_server.server import _inr
-        budget_paise = round(a.budget * 100)
+        budget_paise = round(paise)
         amount = _inr(budget_paise).removesuffix(".00")
         intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
