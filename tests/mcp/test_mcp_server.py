@@ -665,6 +665,19 @@ def test_cli_mission_inspect(setup):
     assert unknown.stdout == ""
 
 
+def test_cli_mission_blank_id_is_required(setup):
+    c, mid, home = setup
+    for action in ("inspect", "revoke"):
+        for blank in ("", "   "):
+            r = cli(home, "mission", action, blank)
+            assert r.returncode == 2, (action, blank, r.stderr)
+            assert "mission id is required" in r.stderr
+            assert "unknown mission" not in r.stderr
+            assert r.stdout == ""
+    # Blank ids must not change state: the real mission is still active.
+    assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == "ACTIVE"
+
+
 def test_cli_audit_log(setup):
     c, mid, home = setup
     ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
