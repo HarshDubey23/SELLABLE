@@ -1109,3 +1109,85 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
+
+
+def test_doctor_fresh_home_runs_and_reports_all_checks(tmp_path):
+    r = cli(tmp_path, "doctor")
+    assert r.returncode != 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "SELLABLE MCP Doctor" in r.stdout
+    assert "[PASS] Python version:" in r.stdout
+    assert "[PASS] Package version:" in r.stdout
+    assert f"[PASS] SELLABLE_HOME: {tmp_path}" in r.stdout
+    assert "[PASS] SELLABLE_HOME is writable" in r.stdout
+    assert "[FAIL] Signing key missing" in r.stdout
+    assert "[PASS] Active missions: 0" in r.stdout
+    assert "[PASS] Audit verification passed" in r.stdout
+    assert "Overall status: UNHEALTHY" in r.stdout
+
+
+def test_doctor_existing_signing_key_is_healthy(tmp_path):
+    assert cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books").returncode == 0
+    r = cli(tmp_path, "doctor")
+    assert r.returncode == 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "[PASS] Signing key exists" in r.stdout
+    assert "[PASS] Active missions: 1" in r.stdout
+    assert "[PASS] Audit verification passed" in r.stdout
+    assert "Overall status: HEALTHY" in r.stdout
+    key_path = tmp_path / "key"
+    assert key_path.exists(), r.stdout
+    assert key_path.read_bytes().hex() not in r.stdout
+
+
+def test_doctor_writable_home_reports_writable(tmp_path):
+    r = cli(tmp_path, "doctor")
+    assert "[PASS] SELLABLE_HOME is writable" in r.stdout
+
+
+def test_doctor_unwritable_home_reports_failure(tmp_path):
+    home_file = tmp_path / "notadir"
+    home_file.write_text("x", encoding="utf-8")
+    env = {**os.environ, "SELLABLE_HOME": str(home_file), "PYTHONPATH": str(ROOT)}
+    r = subprocess.run([sys.executable, "-m", "mcp_server.server", "doctor"], cwd=ROOT, env=env,
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode != 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "[FAIL] SELLABLE_HOME:" in r.stdout
+    assert "[FAIL] SELLABLE_HOME is not writable" in r.stdout
+
+
+def test_doctor_damaged_audit_log_reports_failure(tmp_path):
+    cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    (tmp_path / "audit.jsonl").write_text("not-json-at-all\n", encoding="utf-8")
+    r = cli(tmp_path, "doctor")
+    assert r.returncode != 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "[FAIL] Audit verification failed" in r.stdout
+    assert "Overall status: UNHEALTHY" in r.stdout
+
+
+def test_doctor_damaged_mission_store_reports_failure(tmp_path):
+    (tmp_path / "missions.json").write_text("[]", encoding="utf-8")
+    r = cli(tmp_path, "doctor")
+    assert r.returncode != 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "[FAIL] Active missions: store damaged or unreadable" in r.stdout
+    assert "Overall status: UNHEALTHY" in r.stdout
+
+
+def test_doctor_missing_mission_store_reports_zero(tmp_path):
+    r = cli(tmp_path, "doctor")
+    assert "[PASS] Active missions: 0" in r.stdout
+
+
+def test_doctor_multiple_simultaneous_failures_reported(tmp_path):
+    cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    (tmp_path / "missions.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "audit.jsonl").write_text("garbage\n", encoding="utf-8")
+    r = cli(tmp_path, "doctor")
+    assert r.returncode != 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "[FAIL] Active missions: store damaged or unreadable" in r.stdout
+    assert "[FAIL] Audit verification failed" in r.stdout
+    assert "Overall status: UNHEALTHY" in r.stdout

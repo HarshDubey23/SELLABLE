@@ -23,6 +23,7 @@ import argparse
 import json
 import math
 import os
+import platform
 import shutil
 import sys
 import time
@@ -201,6 +202,7 @@ def _run(argv: list[str]) -> int:
         help="choose the target MCP client")
     command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
             "one approved and one rejected, audit verified")
+    command(sub, "doctor", "diagnose the local MCP installation")
     a = ap.parse_args(argv)
 
     if a.cmd == "check":
@@ -218,8 +220,116 @@ def _run(argv: list[str]) -> int:
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()
+    if a.cmd == "doctor":
+        return _doctor()
     with store.locked():
         return _local(ap, a)
+
+
+def _doctor() -> int:
+    """Diagnose the local MCP installation. Read-only; never prints secrets."""
+    import importlib.metadata
+
+    failures = 0
+    print("SELLABLE MCP Doctor")
+    print("===================")
+    print()
+
+    # Check 1: Python version
+    print(f"[PASS] Python version: {platform.python_version()}")
+
+    # Check 2: Package version
+    version = None
+    try:
+        version = importlib.metadata.version("sellable-mcp")
+    except importlib.metadata.PackageNotFoundError:
+        try:
+            from mcp_server.server import SERVER_INFO
+            version = SERVER_INFO.get("version")
+        except Exception:
+            version = None
+    except Exception:
+        version = None
+    if version:
+        print(f"[PASS] Package version: {version}")
+    else:
+        print("[FAIL] Package version: unavailable")
+        failures += 1
+
+    # Check 3: SELLABLE_HOME
+    home = None
+    home_ok = False
+    try:
+        home = store.home()
+        home_ok = home.exists() and home.is_dir()
+    except Exception:
+        try:
+            home = Path(os.environ.get("SELLABLE_HOME") or (Path.home() / ".sellable")).expanduser()
+        except Exception:
+            home = None
+        home_ok = bool(home) and home.exists() and home.is_dir()
+    if home_ok:
+        print(f"[PASS] SELLABLE_HOME: {home}")
+        probe = home / ".doctor-write-probe"
+        writable = False
+        try:
+            probe.write_text("probe", encoding="utf-8")
+            probe.unlink()
+            writable = True
+        except OSError:
+            writable = False
+        if writable:
+            print("[PASS] SELLABLE_HOME is writable")
+        else:
+            print("[FAIL] SELLABLE_HOME is not writable")
+            failures += 1
+    else:
+        print(f"[FAIL] SELLABLE_HOME: {home} (does not exist or is not a directory)")
+        failures += 1
+        print("[FAIL] SELLABLE_HOME is not writable")
+        failures += 1
+
+    # Check 4: Signing key (existence only, never contents)
+    key = None
+    try:
+        key = store.key(create=False)
+    except Exception:
+        key = None
+    if key is not None:
+        print("[PASS] Signing key exists")
+    else:
+        print("[FAIL] Signing key missing")
+        failures += 1
+
+    # Check 5: Active missions
+    try:
+        from mcp_server.server import tool_list_missions
+
+        missions = tool_list_missions().get("missions", [])
+        active = sum(1 for m in missions if m.get("status") == "active")
+        print(f"[PASS] Active missions: {active}")
+    except Exception:
+        print("[FAIL] Active missions: store damaged or unreadable")
+        failures += 1
+
+    # Check 6: Audit verification
+    try:
+        report = store.verify_audit()
+        if report.get("ok"):
+            print("[PASS] Audit verification passed")
+        else:
+            print("[FAIL] Audit verification failed")
+            failures += 1
+    except Exception:
+        print("[FAIL] Audit verification failed")
+        failures += 1
+
+    print()
+    if failures == 0:
+        print("Overall status: HEALTHY")
+        return 0
+    print("Overall status: UNHEALTHY")
+    return 1
 
 
 def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
