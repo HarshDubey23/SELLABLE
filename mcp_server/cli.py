@@ -272,7 +272,7 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 1 if ("valid_categories" in res or "error" in res) else 0
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
-        res = tool_get_product(a.sku)
+        res = tool_get_product(a.sku) if a.sku.strip() else {"error": "sku is required"}
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":

@@ -1047,3 +1047,19 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
+
+
+@pytest.mark.parametrize("sku", ["", "   "])
+def test_cli_catalog_get_requires_nonblank_sku(tmp_path, sku):
+    result = cli(tmp_path, "catalog", "get", sku)
+    assert result.returncode == 1
+    assert json.loads(result.stdout) == {"error": "sku is required"}
+
+
+def test_cli_catalog_get_accepts_padded_lowercase_sku(tmp_path):
+    search = cli(tmp_path, "catalog", "search", "--category", "books", "--limit", "1")
+    assert search.returncode == 0, search.stderr
+    sku = json.loads(search.stdout)["results"][0]["sku"]
+    result = cli(tmp_path, "catalog", "get", f" {sku.lower()} ")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["sku"] == sku
