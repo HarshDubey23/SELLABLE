@@ -6,16 +6,9 @@ Implements Section 14, 15, 16:
 - Bounded reconciliation against gateway truth on timeout
 - Strict transition validation (no illegal state transitions)
 """
-import sys
 import time
-from enum import Enum
+from enum import StrEnum
 from typing import Any
-
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-else:
-    class StrEnum(str, Enum):  # noqa: UP042
-        pass
 
 
 class PaymentState(StrEnum):

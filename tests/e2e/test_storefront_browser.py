@@ -94,3 +94,32 @@ def test_store_check_shows_every_result_and_explains_a_refusal():
             "Could not check this store: shop.example answered HTTP 429.")
         pw.expect(page.locator("#checkReport")).to_be_hidden()
         browser.close()
+
+
+def test_shared_check_link_selects_country_code():
+    cases = [
+        ("store=shop.example&country=GB", "GB", "United Kingdom"),
+        ("store=shop.example&country=in", "IN", "India"),
+        ("store=shop.example&country=ZA", "ZA", "South Africa"),
+        ("store=shop.example&country=USA", "US", "United States"),
+        ("store=shop.example&country=1A", "US", "United States"),
+        ("store=shop.example", "US", "United States"),
+    ]
+
+    def respond(route):
+        if route.request.url.startswith("http://localhost/"):
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        route.continue_()
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.route("**/*", respond)
+        for query, expected_code, expected_name in cases:
+            page.goto(f"http://localhost/?{query}#check")
+            country = page.locator("#checkCountry")
+            pw.expect(page.locator("#checkStore")).to_have_value("shop.example")
+            pw.expect(country).to_have_value(expected_code)
+            pw.expect(country.locator("option:checked")).to_have_text(expected_name)
+        browser.close()

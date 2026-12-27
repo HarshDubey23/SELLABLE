@@ -1,7 +1,6 @@
 """
 tests/gateway/test_r_order_value.py - R_ORDER_VALUE order value tests
 """
-import time
 
 from apps.api.gateway.rules import rule_order_value
 from apps.api.gateway.types import Proposal, ProposalItem, Violation

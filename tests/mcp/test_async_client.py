@@ -25,6 +25,32 @@ def test_async_client_rejects_invalid_tokens(token):
         AsyncClient(token)
 
 
+def test_async_basket_and_tool_helpers(tmp_path):
+    catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
+    with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):
+        async def run():
+            client = AsyncClient(AGENT, url + "/mcp")
+            mid = (await client.missions())[0]["mission_id"]
+            assert await client.get_product("PAD-21") == sync_client.get_product("PAD-21")
+            assert await client.list_categories() == sync_client.list_categories()
+            assert await client.get_policy() == sync_client.get_policy()
+            items = [{"sku": "PAD-21", "qty": 2}, {"sku": "INK-11", "qty": 1}]
+            with pytest.raises(TypeError):
+                await client.propose(mid, "PAD-21", 1, items=items)
+            assert (await client.propose(mid, items=[]))["rule_id"] == "INVALID_BASKET"
+            proposal = await client.propose(mid, items=items)
+            assert proposal["decision"] == "PENDING"
+            aid = proposal["approval_id"]
+            assert [r["id"] for r in review(url)["reviews"]] == [aid]
+            assert (await client.place(aid))["status"] == "REFUSED"
+            review(url, aid)
+            order = await client.place(aid)
+            assert order["amount_paise"] == 64000
+            assert await client.get_order(order["order_id"]) == sync_client.get_order(order["order_id"])
+
+        asyncio.run(run())
+
+
 def test_async_client_against_merchant(tmp_path):
     catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
     with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):
@@ -50,6 +76,19 @@ def test_async_client_against_merchant(tmp_path):
             assert (await client.audit())["ok"]
 
         asyncio.run(run())
+
+
+@pytest.mark.parametrize(("tool", "args", "message"), [
+    ("get_order", {"order_id": "nope"}, "unknown order nope"),
+    ("missing_tool", {}, "unknown tool: missing_tool"),
+])
+def test_clients_preserve_merchant_errors(tmp_path, tool, args, message):
+    catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
+    with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):
+        with pytest.raises(RuntimeError, match=message):
+            sync_client.call(tool, **args)
+        with pytest.raises(RuntimeError, match=message):
+            asyncio.run(AsyncClient(AGENT, url + "/mcp").call(tool, **args))
 
 
 def test_concurrent_requests_overlap_and_initialize_once():
@@ -94,20 +133,24 @@ def test_concurrent_requests_overlap_and_initialize_once():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("response", [
-    {"jsonrpc": "2.0", "id": 999, "result": {}},
-    {"jsonrpc": "2.0", "id": 1, "error": {"code": -1}},
-    {"jsonrpc": "2.0", "id": 1, "result": {"isError": True}},
+@pytest.mark.parametrize(("response", "message"), [
+    ({"id": 999, "result": {}}, "Merchant request failed"),
+    ({"id": 999, "error": {"message": "unrelated error"}}, "Merchant request failed"),
+    ({"id": 1, "error": {"code": -1}}, "Merchant request failed"),
+    ({"id": 1, "error": {"message": "  "}}, "Merchant request failed"),
+    ({"id": 1, "result": {"isError": True}}, "Merchant request failed"),
+    ({"id": 1, "result": {"isError": True, "content": [
+        {"type": "text", "text": "tool error: unavailable"}]}}, "tool error: unavailable"),
 ])
-def test_json_rpc_errors_are_rejected(response):
+def test_json_rpc_errors_are_rejected(response, message):
     async def run():
         client = AsyncClient("token")
         reader = asyncio.StreamReader()
-        body = json.dumps(response).encode()
+        body = json.dumps({"jsonrpc": "2.0", **response}).encode()
         reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode()
                          + b"\r\n\r\n" + body)
         reader.feed_eof()
-        with pytest.raises(RuntimeError, match="Merchant request failed"):
+        with pytest.raises(RuntimeError, match=message):
             await client._response(reader, 1, False)
 
     asyncio.run(run())

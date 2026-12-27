@@ -664,7 +664,7 @@ def search_live_web_providers(query: str, max_results: int = 10) -> tuple[list[W
 
     Returns: (listings, providers_hit, errors)
     """
-    now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    now_iso = _dt.datetime.now(_dt.UTC).isoformat()
     clean_q = sanitize_web_content(query).strip()
     listings: list[WebProductListing] = []
     providers_hit: list[str] = []
@@ -914,7 +914,7 @@ def run_real_product_discovery(query: str,
     separately as `merchant_offer` — it never launders a failed search
     into a successful one.
     """
-    now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    now_iso = _dt.datetime.now(_dt.UTC).isoformat()
     sanitized_query = sanitize_web_content(query).strip()
     providers_queried = [
         "Live web search (Bing RSS, whitelisted retail domains)",

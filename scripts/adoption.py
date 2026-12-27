@@ -1,7 +1,7 @@
 """Print a private baseline using the authenticated GitHub CLI. No uploads or tracking pixels."""
 import json
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def api(path):
@@ -14,7 +14,7 @@ def main():
     views = api("/traffic/views")
     clones = api("/traffic/clones")
     result = {
-        "as_of_utc": datetime.now(timezone.utc).isoformat(),
+        "as_of_utc": datetime.now(UTC).isoformat(),
         "stars_now": repo["stargazers_count"],
         "forks_now": repo["forks_count"],
         "homepage": repo["homepage"],

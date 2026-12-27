@@ -173,7 +173,7 @@ def get_market_intelligence(sku: str) -> MarketIntelligenceRecord | None:
     savings_paise = comp_price - merchant_price
     advantage_pct = round((savings_paise / comp_price) * 100, 1) if comp_price > 0 else 0.0
 
-    now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    now_iso = _dt.datetime.now(_dt.UTC).isoformat()
 
     return MarketIntelligenceRecord(
         sku=sku,
