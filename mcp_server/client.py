@@ -135,8 +135,21 @@ class AsyncClient:
     async def search(self, query: str = "", cursor: str | None = None):
         return (await self.search_page(query, cursor))["results"]
 
-    async def propose(self, mission_id: str, sku: str, qty: int):
-        return await (self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}]))
+    async def get_product(self, sku: str):
+        return await self.call("get_product", sku=sku)
+
+    async def get_order(self, order_id: str):
+        return await self.call("get_order", order_id=order_id)
+
+    async def list_categories(self):
+        return (await self.call("list_categories"))["categories"]
+
+    async def get_policy(self):
+        return await self.call("get_policy")
+
+    async def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
+                      *, items: list[dict] | None = None):
+        return await self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
 
     async def place(self, approval_id: str):
         return await self.call("place_order", approval_id=approval_id)
@@ -197,8 +210,21 @@ class Client:
     def search(self, query: str = "", cursor: str | None = None):
         return self.search_page(query, cursor)["results"]
 
-    def propose(self, mission_id: str, sku: str, qty: int):
-        return self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}])
+    def get_product(self, sku: str):
+        return self.call("get_product", sku=sku)
+
+    def get_order(self, order_id: str):
+        return self.call("get_order", order_id=order_id)
+
+    def list_categories(self):
+        return self.call("list_categories")["categories"]
+
+    def get_policy(self):
+        return self.call("get_policy")
+
+    def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
+                *, items: list[dict] | None = None):
+        return self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
 
     def place(self, approval_id: str):
         return self.call("place_order", approval_id=approval_id)
@@ -208,3 +234,13 @@ class Client:
 
     def audit(self):
         return self.call("verify_audit_log")
+
+
+def _basket(sku: str | None, qty: int | None, items: list[dict] | None) -> list[dict]:
+    if items is not None:
+        if sku is not None or qty is not None:
+            raise TypeError("Pass either items or sku and qty, not both")
+        return items
+    if sku is None or qty is None:
+        raise TypeError("Pass items or both sku and qty")
+    return [{"sku": sku, "qty": qty}]

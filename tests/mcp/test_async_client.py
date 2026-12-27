@@ -25,6 +25,32 @@ def test_async_client_rejects_invalid_tokens(token):
         AsyncClient(token)
 
 
+def test_async_basket_and_tool_helpers(tmp_path):
+    catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
+    with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):
+        async def run():
+            client = AsyncClient(AGENT, url + "/mcp")
+            mid = (await client.missions())[0]["mission_id"]
+            assert await client.get_product("PAD-21") == sync_client.get_product("PAD-21")
+            assert await client.list_categories() == sync_client.list_categories()
+            assert await client.get_policy() == sync_client.get_policy()
+            items = [{"sku": "PAD-21", "qty": 2}, {"sku": "INK-11", "qty": 1}]
+            with pytest.raises(TypeError):
+                await client.propose(mid, "PAD-21", 1, items=items)
+            assert (await client.propose(mid, items=[]))["rule_id"] == "INVALID_BASKET"
+            proposal = await client.propose(mid, items=items)
+            assert proposal["decision"] == "PENDING"
+            aid = proposal["approval_id"]
+            assert [r["id"] for r in review(url)["reviews"]] == [aid]
+            assert (await client.place(aid))["status"] == "REFUSED"
+            review(url, aid)
+            order = await client.place(aid)
+            assert order["amount_paise"] == 64000
+            assert await client.get_order(order["order_id"]) == sync_client.get_order(order["order_id"])
+
+        asyncio.run(run())
+
+
 def test_async_client_against_merchant(tmp_path):
     catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
     with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):

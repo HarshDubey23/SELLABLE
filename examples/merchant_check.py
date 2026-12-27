@@ -88,6 +88,14 @@ async def frameworks(client, url):
                 print("PASS official MCP client")
 
 
+def check_basket(url, aid):
+    pending = [r for r in review(url)["reviews"] if r["state"] == "PENDING"]
+    assert [r["id"] for r in pending] == [aid]
+    assert [(i["sku"], i["qty"]) for i in pending[0]["items"]] == [("PAD-21", 2), ("INK-11", 1)]
+    assert pending[0]["amount"] == 64000
+    assert review(url, aid, "DENIED")["state"] == "DENIED"
+
+
 def run(args):
     with tempfile.TemporaryDirectory() as home:
         with service(home, args.source, args.location) as (url, client):
@@ -97,10 +105,17 @@ def run(args):
                 env = dict(os.environ, MERCHANT_URL=url + "/mcp", SELLABLE_AGENT_TOKEN=AGENT)
                 aid = subprocess.check_output(["node", "sdk/typescript/check.mjs"], cwd=ROOT,
                                               text=True, env=env).strip()
-                assert review(url, aid, "DENIED")["state"] == "DENIED"
+                check_basket(url, aid)
                 assert client.place(aid)["status"] == "REFUSED"
                 print("PASS TypeScript and denial")
             mid = client.missions()[0]["mission_id"]
+            assert client.get_product("PAD-21")["price_paise"] == 27500
+            assert client.list_categories()["office"] >= 1
+            assert client.get_policy()["rules"]
+            if args.source == "csv" and not args.browser:
+                basket = client.propose(mid, items=[{"sku": "PAD-21", "qty": 2}, {"sku": "INK-11", "qty": 1}])
+                assert basket["decision"] == "PENDING"
+                check_basket(url, basket["approval_id"])
             assert client.search("notebook")[0]["price_paise"] == 27500
             assert client.propose(mid, "USB-32", 1)["rule_id"] == "R2_FORBIDDEN"
             assert client.propose(mid, "PAD-21", 6)["rule_id"] == "R1_BUDGET"
@@ -126,7 +141,10 @@ def run(args):
             print("PASS human gate and concurrent replay refusal")
         with service(home, args.source, args.location) as (url, client):
             assert client.missions()[0]["remaining_paise"] == 72500
-            assert len(client.orders()) == 1 and client.place(aid)["status"] == "REFUSED"
+            orders = client.orders()
+            assert len(orders) == 1 and client.place(aid)["status"] == "REFUSED"
+            order = orders[0]
+            assert client.get_order(order["order_id"]) == order
             assert client.audit()["ok"] and review(url)["reviews"]
             print("PASS persistent order, balance and audit after restart")
 
