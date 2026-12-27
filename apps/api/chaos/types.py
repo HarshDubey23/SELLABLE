@@ -1,14 +1,7 @@
-import sys
 import time
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
-
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-else:
-    class StrEnum(str, Enum):  # noqa: UP042
-        pass
 
 
 class FaultType(StrEnum):

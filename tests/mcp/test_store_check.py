@@ -185,6 +185,12 @@ def test_exit_codes_json_and_untrusted_store_text(shop, capsys):
     assert cli.main(["check", "shop.example"]) == 0
 
 
+def test_check_country_trims_surrounding_whitespace(shop, capsys):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--country", " US ", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["country"] == "US"
+
+
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
     title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
     store = shop([[_variant("a")]], {"a": "sold out"})
@@ -215,6 +221,30 @@ def test_markdown_keeps_the_exit_codes(shop, capsys):
     assert captured.out == "" and "found nothing" in captured.err
 
 
+@pytest.mark.parametrize("store", [
+    "shop.example:443", "https://SHOP.example:443/", "http://shop.example:80/products",
+    "//shop.example:443", "  shop.example:443  ",
+])
+def test_store_address_accepts_default_ports(store):
+    assert sc._host(store) == "shop.example"
+
+
+@pytest.mark.parametrize("store", [
+    "shop.example:8443", "shop.example:22", "http://shop.example:443", "https://shop.example:80",
+    "shop.example:abc", "shop.example:", "shop.example:443:443", "ftp://shop.example:443",
+    "localhost:443", "127.0.0.1:443", "https://[::1]:443", "https://user:pass@shop.example:443",
+])
+def test_store_address_rejects_invalid_ports_and_hosts(store):
+    with pytest.raises(sc.CannotCheck):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["shop .example", "shop.\texample", "https://shop.example/a b"])
+def test_store_address_reports_internal_whitespace(store):
+    with pytest.raises(sc.CannotCheck, match="contains a space"):
+        sc._host(store)
+
+
 def _resolves_to(monkeypatch, **hosts):
     def getaddrinfo(host, *args, **kwargs):
         return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]
@@ -223,11 +253,12 @@ def _resolves_to(monkeypatch, **hosts):
 
 
 @pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "::1", "fd00::1"])
-def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address):
+@pytest.mark.parametrize("store", ["shop.example", "shop.example:443", "http://shop.example:80"])
+def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address, store):
     _resolves_to(monkeypatch, shop=address)
     monkeypatch.setattr(sc, "_fetch", lambda *a: pytest.fail("contacted a private host"))
     with pytest.raises(sc.CannotCheck, match="not a public store address"):
-        sc.check_public({"store": "shop.example", "country": "US"})
+        sc.check_public({"store": store, "country": "US"})
 
 
 @pytest.mark.parametrize("endpoint", [
@@ -468,3 +499,16 @@ def test_refusal_repeats_the_stores_own_words(monkeypatch, body, said):
     with pytest.raises(sc.CannotCheck) as caught:
         sc.check("shop.example")
     assert str(caught.value) == f"{REST}/catalog/search answered HTTP 401{said}"
+
+
+@pytest.mark.parametrize("store", ["ftp://www.allbirds.com", "file://www.allbirds.com",
+                                   "ws://www.allbirds.com", "file:///etc/hosts"])
+def test_only_web_schemes_are_accepted(store):
+    with pytest.raises(sc.CannotCheck, match="http and https"):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["www.allbirds.com", "//www.allbirds.com", "https://www.allbirds.com",
+                                   "http://www.allbirds.com", "HTTPS://www.allbirds.com"])
+def test_web_addresses_resolve_to_the_host(store):
+    assert sc._host(store) == "www.allbirds.com"

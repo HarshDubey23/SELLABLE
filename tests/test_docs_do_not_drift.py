@@ -124,3 +124,14 @@ def test_the_prohibition_exemption_is_narrow():
         "## Things not to say\n\n- 100% secure\n")
     assert "100% secure" not in warning_only, \
         "a don't-say list must not count as making the claim"
+
+
+def test_mcp_readme_has_no_relative_links():
+    """PyPI renders mcp_server/README.md on its own, so relative links break.
+
+    Keep every link in it absolute. A link starting with ../ or ./ would
+    point nowhere on the PyPI page, which is how the screenshots broke.
+    """
+    readme = (REPO / "mcp_server" / "README.md").read_text(encoding="utf-8")
+    assert "](../" not in readme
+    assert "](./" not in readme

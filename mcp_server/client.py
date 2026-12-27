@@ -16,6 +16,35 @@ DEFAULT_TIMEOUT = 15
 MAX_HEADER_BYTES = 65536
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
+
+def _message(obj: object, key: str) -> str | None:
+    value = obj.get(key) if isinstance(obj, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _merchant_result(response: object, request_id: int | None) -> dict:
+    fallback = "Merchant request failed"
+    if not isinstance(response, dict) or response.get("id") != request_id:
+        raise RuntimeError(fallback)
+    if "error" in response:
+        raise RuntimeError(_message(response["error"], "message") or fallback)
+
+    result = response.get("result")
+    if not isinstance(result, dict):
+        raise RuntimeError(fallback)
+    if result.get("isError"):
+        message = _message(result.get("structuredContent"), "error")
+        content = result.get("content")
+        if not message and isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    message = _message(block, "text")
+                    if message:
+                        break
+        raise RuntimeError(message or fallback)
+    return result
+
+
 class AsyncClient:
     def __init__(self, token: str, url: str = DEFAULT_MCP_URL) -> None:
         self.u = urlsplit(url)
@@ -119,12 +148,7 @@ class AsyncClient:
             result = json.loads(body)
         except (ValueError, UnicodeDecodeError) as exc:
             raise RuntimeError("Invalid merchant response") from exc
-        if (not isinstance(result, dict) or "error" in result
-                or result.get("id") != request_id
-                or not isinstance(result.get("result"), dict)
-                or result["result"].get("isError")):
-            raise RuntimeError("Merchant request failed")
-        return result["result"]
+        return _merchant_result(result, request_id)
 
     async def call(self, name: str, **arguments) -> dict:
         return (await self._send("tools/call", {"name": name, "arguments": arguments}))["structuredContent"]
@@ -135,8 +159,21 @@ class AsyncClient:
     async def search(self, query: str = "", cursor: str | None = None):
         return (await self.search_page(query, cursor))["results"]
 
-    async def propose(self, mission_id: str, sku: str, qty: int):
-        return await (self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}]))
+    async def get_product(self, sku: str):
+        return await self.call("get_product", sku=sku)
+
+    async def get_order(self, order_id: str):
+        return await self.call("get_order", order_id=order_id)
+
+    async def list_categories(self):
+        return (await self.call("list_categories"))["categories"]
+
+    async def get_policy(self):
+        return await self.call("get_policy")
+
+    async def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
+                      *, items: list[dict] | None = None):
+        return await self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
 
     async def place(self, approval_id: str):
         return await self.call("place_order", approval_id=approval_id)
@@ -178,9 +215,7 @@ class Client:
             if notify:
                 return
             result = json.load(r)
-        if "error" in result or result.get("id") != payload["id"] or result["result"].get("isError"):
-            raise RuntimeError("Merchant request failed")
-        return result["result"]
+        return _merchant_result(result, payload["id"])
 
     def call(self, name: str, **arguments) -> dict:
         return self._send("tools/call", {"name": name, "arguments": arguments})["structuredContent"]
@@ -197,8 +232,21 @@ class Client:
     def search(self, query: str = "", cursor: str | None = None):
         return self.search_page(query, cursor)["results"]
 
-    def propose(self, mission_id: str, sku: str, qty: int):
-        return self.call("propose_purchase", mission_id=mission_id, items=[{"sku": sku, "qty": qty}])
+    def get_product(self, sku: str):
+        return self.call("get_product", sku=sku)
+
+    def get_order(self, order_id: str):
+        return self.call("get_order", order_id=order_id)
+
+    def list_categories(self):
+        return self.call("list_categories")["categories"]
+
+    def get_policy(self):
+        return self.call("get_policy")
+
+    def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
+                *, items: list[dict] | None = None):
+        return self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
 
     def place(self, approval_id: str):
         return self.call("place_order", approval_id=approval_id)
@@ -208,3 +256,13 @@ class Client:
 
     def audit(self):
         return self.call("verify_audit_log")
+
+
+def _basket(sku: str | None, qty: int | None, items: list[dict] | None) -> list[dict]:
+    if items is not None:
+        if sku is not None or qty is not None:
+            raise TypeError("Pass either items or sku and qty, not both")
+        return items
+    if sku is None or qty is None:
+        raise TypeError("Pass items or both sku and qty")
+    return [{"sku": sku, "qty": qty}]

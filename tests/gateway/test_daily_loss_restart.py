@@ -6,13 +6,9 @@ This test verifies that the daily loss rule correctly handles the kill switch
 scenario. The persistence across restart is verified by the SQLite store
 initialization in tools.py (_init_daily_loss_state).
 """
-import os
-import tempfile
-import shutil
 
 from apps.api.gateway.rules import rule_daily_loss
 from apps.api.gateway.types import Violation
-from apps.api.store import db as store
 
 
 def test_daily_loss_kill_switch_persistence():

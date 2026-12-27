@@ -37,9 +37,12 @@ def initialize(products, budget, allowed, forbidden, hours):
         raise ValueError(f"hours must be between 1 and 720 (got {hours})")
     if not allowed:
         raise ValueError("at least one --allow category is required")
+    by_casefold = {category.casefold(): category for category in sorted(categories)}
     for category in allowed + forbidden:
-        if category not in categories:
+        if category.casefold() not in by_casefold:
             raise ValueError(f"unknown category {category}; the catalog has: {', '.join(sorted(categories))}")
+    allowed = [category if category in categories else by_casefold[category.casefold()] for category in allowed]
+    forbidden = [category if category in categories else by_casefold[category.casefold()] for category in forbidden]
     overlap = sorted(set(allowed) & set(forbidden))
     if overlap:
         raise ValueError(f"category {overlap[0]} is both allowed and forbidden")

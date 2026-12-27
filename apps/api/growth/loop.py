@@ -81,7 +81,7 @@ def observe_store_performance(sku: str = "BAT-001") -> ObservationData:
     # BAT (1799) + GRIP (349) + BALL (1099) = Rs 3,247
     competitor_bundle_price = 324700
 
-    now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    now_iso = _dt.datetime.now(_dt.UTC).isoformat()
 
     return ObservationData(
         sku=sku,

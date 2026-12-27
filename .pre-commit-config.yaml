@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: Lint all Python files
+        entry: python -m ruff check .
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: verify-readme
+        name: Verify README against generated evidence
+        entry: python scripts/verify_readme.py
+        language: system
+        pass_filenames: false
+        always_run: true

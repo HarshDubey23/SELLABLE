@@ -33,13 +33,21 @@ database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", defa
 
 
 class StoreError(ValueError):
-    """A store file exists but cannot be read."""
+    """A store file or folder exists but cannot be used."""
 
 
 def home() -> Path:
     p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
-    p.mkdir(parents=True, exist_ok=True)
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError) as exc:
+        blocker = next((q for q in (p, *p.parents) if q.exists() and not q.is_dir()), p)
+        raise StoreError(f"cannot use {p} as SELLABLE_HOME: {blocker} is not a folder") from exc
     return p
+
+
+_JSON_KINDS = {dict: "object", list: "list", str: "string", bool: "boolean",
+               int: "number", float: "number", type(None): "null"}
 
 
 def _read(name: str, default: Any) -> Any:
@@ -51,9 +59,13 @@ def _read(name: str, default: Any) -> Any:
     if not f.exists():
         return default
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise StoreError(f"{f}: {exc}") from exc
+    if not isinstance(data, dict):
+        kind = _JSON_KINDS.get(type(data), type(data).__name__)
+        raise StoreError(f"{f}: expected a JSON object, got {kind}")
+    return data
 
 
 def _write(name: str, data: Any) -> None:
@@ -89,7 +101,10 @@ def locked():
 def key(create: bool = False) -> bytes | None:
     f = home() / "key"
     if f.exists():
-        return f.read_bytes()
+        try:
+            return f.read_bytes()
+        except OSError as exc:
+            raise StoreError(f"{f}: {exc}") from exc
     if not create:
         return None
     k = secrets.token_bytes(32)
@@ -199,7 +214,10 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         lines = [row[0].encode() for row in db.execute("SELECT body FROM audit ORDER BY seq")]
     else:
         path = home() / "audit.jsonl"
-        lines = path.read_bytes().splitlines() if path.exists() else []
+        try:
+            lines = path.read_bytes().splitlines() if path.exists() else []
+        except OSError as exc:
+            raise StoreError(f"{path}: {exc}") from exc
     entries = []
     prev = GENESIS
     count = sum(bool(line.strip()) for line in lines)
