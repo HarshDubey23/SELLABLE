@@ -229,6 +229,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
         categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.category))
         forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.forbid))
+        overlap = [c for c in categories if c in set(forbidden)]
+        if overlap:
+            verb = "is" if len(overlap) == 1 else "are"
+            ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
         if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
