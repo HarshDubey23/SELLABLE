@@ -233,6 +233,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
+        if a.hours * 3600 < 1:
+            ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")

@@ -740,13 +740,26 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
     (["--budget", "0.001", "--category", "books"], "--budget must be"),
     (["--budget", "nan", "--category", "books"], "--budget must be"),
     (["--budget", "inf", "--category", "books"], "--budget must be"),
-    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be"),
-    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be"),
+    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "nan"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "inf"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "0.0001"], "--hours must be at least 1 second"),
 ])
 def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
     r = cli(tmp_path, "mission", "new", *args)
     assert r.returncode == 2 and message in r.stderr
     assert not (tmp_path / "missions.json").exists()
+    assert not (tmp_path / "audit.jsonl").exists()
+
+
+def test_cli_mission_new_accepts_subhour_lifetime_of_at_least_one_second(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--hours", "0.001")
+    assert r.returncode == 0, r.stderr
+    mission_id = json.loads(r.stdout)["mission_id"]
+    inspected = cli(tmp_path, "mission", "inspect", mission_id)
+    assert inspected.returncode == 0, inspected.stderr
+    assert json.loads(inspected.stdout)["status"] == "ACTIVE"
 
 
 @pytest.mark.parametrize("damage", [b'{"body":', b'\xff', b'null'])
