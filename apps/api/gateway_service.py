@@ -7,16 +7,9 @@ Implements Section 3 & 4:
 - SimulatorGateway: Deterministic Fault-Injection harness with explicit simulation modes
 """
 import hashlib
-import sys
 import time
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Protocol
-
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-else:
-    class StrEnum(str, Enum):  # noqa: UP042
-        pass
 
 from . import money, razorpay_client
 

@@ -747,7 +747,7 @@ async def tool_create_order(req: CreateOrderReq,
     quote_skus = [(item["sku"], int(item["qty"])) for item in q["items"]]
     if instruments:
         allowed = tuple(str(s) for s in instruments)
-        for sku, qty in quote_skus:
+        for sku, _qty in quote_skus:
             if sku not in allowed:
                 chain.append("executor", "instrument_filter_refused",
                              {"mission_id": q["mission_id"], "sku": sku,

@@ -53,6 +53,11 @@ python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.
 python scripts/ci.py               # same steps as `make ci`, no make needed
 ```
 
+For optional local checks, run `python -m pip install pre-commit` and
+`pre-commit install` in the activated development environment. The hooks use
+that environment's Python and Ruff. Run `pre-commit run --all-files` to
+lint the repository and verify the README without committing.
+
 On macOS and Linux, `make install` and `make ci` do the same thing.
 Prefer a ready environment? Open the repository in a GitHub Codespace or a
 VS Code dev container; `.devcontainer/` installs everything on first start.

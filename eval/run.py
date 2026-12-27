@@ -447,7 +447,7 @@ def run(missions_count: int = 100, reps: int = 1, seed: int = 42) -> dict:
         "llm_key_configured": key_present,
         "structural_stage": True,
         "behavioral_stage": True,
-        "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+        "generated_at": _dt.datetime.now(_dt.UTC).isoformat(),
         "what_these_numbers_are": (
             "seeded simulation of the policy gateway over synthetic missions "
             "against the local catalog. No Razorpay call and no real money is "
