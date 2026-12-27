@@ -122,7 +122,7 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "sellable-mcp/2.2"
+    server_version = f"sellable-mcp/{core.SERVER_INFO['version']}"
     sandbox = False
     token = ""
     origins: tuple[str, ...] = ()  # empty: only pages served from this machine
@@ -352,6 +352,7 @@ def landing(host: str, sandbox: bool) -> str:
         style = style.replace("{{" + font + "}}", encoded)
     style += (web / "cart.css").read_text(encoding="utf-8")
     page = page.replace("{{CART}}", (web / "cart.html").read_text(encoding="utf-8"))
+    page = page.replace("{{VERSION}}", core.SERVER_INFO["version"])
     script = (web / "sandbox.js").read_text(encoding="utf-8")
     script = script.replace("{{CART_JS}}", (web / "cart.js").read_text(encoding="utf-8"))
     script = script.replace("{{GAME}}", (web / "game.js").read_text(encoding="utf-8"))

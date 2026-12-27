@@ -36,8 +36,28 @@ from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E40
 from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 
+
+def _package_version() -> str:
+    import tomllib
+    from importlib.metadata import PackageNotFoundError, version
+
+    root = Path(__file__).resolve().parents[1]
+    # An editable install can have stale metadata after a checkout version bump.
+    project = root / "pyproject.toml"
+    if project.is_file():
+        with project.open("rb") as source:
+            package = tomllib.load(source).get("project", {})
+        if package.get("name") == "sellable-mcp":
+            return package["version"]
+    try:
+        return version("sellable-mcp")
+    except PackageNotFoundError:
+        # The Docker and Vercel sandboxes copy the source without installing the package.
+        return json.loads((root / "server.json").read_text(encoding="utf-8"))["version"]
+
+
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-SERVER_INFO = {"name": "sellable", "version": "2.5.1"}
+SERVER_INFO = {"name": "sellable", "version": _package_version()}
 APPROVAL_TTL_S = 600
 MERCHANT = "SELLABLE-DEMO"
 
