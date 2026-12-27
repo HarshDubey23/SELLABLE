@@ -22,7 +22,7 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     if any(p.name not in {".vercel", ".gitignore"} for p in target.iterdir()):
         parser.error("Use an empty staging directory")
-    files = ["apps/__init__.py", "apps/api/__init__.py", "apps/api/products.py",
+    files = ["server.json", "apps/__init__.py", "apps/api/__init__.py", "apps/api/products.py",
              "apps/api/catalog_extended.py", "apps/api/negotiation/__init__.py",
              "apps/api/negotiation/catalog_pricing.py", "mcp_server/__init__.py",
              "mcp_server/http_server.py", "mcp_server/server.py", "mcp_server/store.py",

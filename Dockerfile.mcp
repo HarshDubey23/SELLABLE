@@ -5,6 +5,7 @@ FROM python:3.15-slim
 WORKDIR /app
 COPY apps /app/apps
 COPY mcp_server /app/mcp_server
+COPY server.json /app/server.json
 
 ENV PYTHONUNBUFFERED=1 \
     SELLABLE_MCP_QUIET=1 \

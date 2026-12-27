@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import subprocess
+import sys
 import tomllib
 
 import pytest
@@ -173,3 +175,13 @@ def test_server_versions_match_project():
     assert server.SERVER_INFO["version"] == expected
     assert http_server.Handler.server_version == f"sellable-mcp/{expected}"
     assert f"sellable-mcp=={expected} " in http_server.landing("localhost", False)
+
+
+def test_sandbox_copies_report_the_project_version(tmp_path):
+    """The sandboxes run a copy of the source, with no pyproject.toml and no installed package."""
+    subprocess.run([sys.executable, "deploy/vercel/build.py", "localhost", str(tmp_path / "site")], cwd=REPO, check=True)
+    shown = subprocess.run(
+        [sys.executable, "-c", "from mcp_server.http_server import Handler; print(Handler.server_version)"],
+        cwd=tmp_path / "site", capture_output=True, text=True, check=True)
+    assert shown.stdout.strip() == f"sellable-mcp/{_project_version()}"
+    assert "COPY server.json " in (REPO / "Dockerfile.mcp").read_text(encoding="utf-8")

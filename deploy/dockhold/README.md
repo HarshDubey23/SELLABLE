@@ -9,7 +9,7 @@ Dockhold builds the `Dockerfile` at the root of the folder you deploy. The repos
 ```sh
 mkdir -p dist/dockhold
 rm -rf dist/dockhold/apps dist/dockhold/mcp_server
-cp -R apps mcp_server dist/dockhold/
+cp -R apps mcp_server server.json dist/dockhold/
 cp Dockerfile.mcp dist/dockhold/Dockerfile
 cd dist/dockhold
 npx dockhold login
