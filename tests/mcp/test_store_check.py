@@ -221,6 +221,30 @@ def test_markdown_keeps_the_exit_codes(shop, capsys):
     assert captured.out == "" and "found nothing" in captured.err
 
 
+@pytest.mark.parametrize("store", [
+    "shop.example:443", "https://SHOP.example:443/", "http://shop.example:80/products",
+    "//shop.example:443", "  shop.example:443  ",
+])
+def test_store_address_accepts_default_ports(store):
+    assert sc._host(store) == "shop.example"
+
+
+@pytest.mark.parametrize("store", [
+    "shop.example:8443", "shop.example:22", "http://shop.example:443", "https://shop.example:80",
+    "shop.example:abc", "shop.example:", "shop.example:443:443", "ftp://shop.example:443",
+    "localhost:443", "127.0.0.1:443", "https://[::1]:443", "https://user:pass@shop.example:443",
+])
+def test_store_address_rejects_invalid_ports_and_hosts(store):
+    with pytest.raises(sc.CannotCheck):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["shop .example", "shop.\texample", "https://shop.example/a b"])
+def test_store_address_reports_internal_whitespace(store):
+    with pytest.raises(sc.CannotCheck, match="contains a space"):
+        sc._host(store)
+
+
 def _resolves_to(monkeypatch, **hosts):
     def getaddrinfo(host, *args, **kwargs):
         return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]
@@ -229,11 +253,12 @@ def _resolves_to(monkeypatch, **hosts):
 
 
 @pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "::1", "fd00::1"])
-def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address):
+@pytest.mark.parametrize("store", ["shop.example", "shop.example:443", "http://shop.example:80"])
+def test_website_refuses_hosts_that_resolve_to_a_private_network(monkeypatch, address, store):
     _resolves_to(monkeypatch, shop=address)
     monkeypatch.setattr(sc, "_fetch", lambda *a: pytest.fail("contacted a private host"))
     with pytest.raises(sc.CannotCheck, match="not a public store address"):
-        sc.check_public({"store": "shop.example", "country": "US"})
+        sc.check_public({"store": store, "country": "US"})
 
 
 @pytest.mark.parametrize("endpoint", [
