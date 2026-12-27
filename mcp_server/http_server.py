@@ -154,7 +154,8 @@ class Handler(BaseHTTPRequestHandler):
         if self._body_pending:
             self.send_header("Connection", "close")
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        if code != 204:  # RFC 9110 section 8.6 forbids Content-Length on 204 responses.
+            self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", self._allowed_origin() or "null")
         self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
         self.send_header("X-Content-Type-Options", "nosniff")

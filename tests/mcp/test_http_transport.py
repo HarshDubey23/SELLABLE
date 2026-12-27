@@ -118,7 +118,12 @@ def test_http11_reuses_connection_across_requests(sandbox):
             conn.request(method, "/mcp", body, headers)
             response = conn.getresponse()
             assert response.status == status
-            assert len(response.read()) == int(response.headers["Content-Length"])
+            data = response.read()
+            if status == 204:
+                assert data == b""
+                assert "Content-Length" not in response.headers
+            else:
+                assert len(data) == int(response.headers["Content-Length"])
             assert conn.sock is sock
     finally:
         conn.close()
