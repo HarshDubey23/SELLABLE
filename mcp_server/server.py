@@ -241,6 +241,7 @@ def _search_cursor(offset: int) -> str:
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_SEARCH_FILLER_WORDS = frozenset({"a", "an", "the", "about", "for", "of", "on", "with"})
 
 
 def _tokens(text: str) -> frozenset[str]:
@@ -288,6 +289,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
         except (ValueError, TypeError):
             return {"error": "Invalid cursor: use next_cursor from the previous search page"}
     words = [_singular(w) for w in _WORD_RE.findall((query or "").lower())]
+    # Keep filler-only queries literal rather than turning them into catalog browsing.
+    words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
     word_set = frozenset(words)
     cat = (category or "").strip()
     if cat:
@@ -296,6 +299,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
         cat = categories[cat.casefold()]
+    if (query or "").strip() and not words:
+        return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
     for sku, p in CATALOG.items():
         if cat and p["category"] != cat:
@@ -526,8 +531,11 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     req_id = msg.get("id")
     if req_id is None:  # notifications need no reply
         return None
+    params = msg.get("params")
+    if params is not None and not isinstance(params, dict):
+        return _error(req_id, -32602, "invalid params: expected an object")
     if method == "initialize":
-        asked = (msg.get("params") or {}).get("protocolVersion")
+        asked = (params or {}).get("protocolVersion")
         version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
         return _result(req_id, {"protocolVersion": version, "capabilities": {"tools": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
@@ -536,10 +544,13 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/list":
         return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":
-        params = msg.get("params") or {}
-        fn = TOOL_FUNCS.get(params.get("name", ""))
+        params = params or {}
+        name = params.get("name", "")
+        if not isinstance(name, str):
+            return _error(req_id, -32602, "invalid params: tool name must be a string")
+        fn = TOOL_FUNCS.get(name)
         if fn is None:
-            return _error(req_id, -32602, f"unknown tool: {params.get('name')}")
+            return _error(req_id, -32602, f"unknown tool: {name}")
         try:
             with store.locked():
                 out = fn(**(params.get("arguments") or {}))
@@ -558,13 +569,21 @@ def handle_message(msg: dict[str, Any]) -> str | None:
 
 
 def serve() -> None:
-    for line in sys.stdin:
+    # Decode one line at a time so a byte that is not UTF-8 is a parse error for that line,
+    # not the end of the whole session (the text stream would raise before we could answer).
+    for raw in getattr(sys.stdin, "buffer", sys.stdin):
+        try:
+            line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        except UnicodeDecodeError:
+            sys.stdout.write(_error(None, -32700, "parse error") + "\n")
+            sys.stdout.flush()
+            continue
         line = line.strip()
         if not line:
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):  # bad JSON or a number with too many digits
             sys.stdout.write(_error(None, -32700, "parse error") + "\n")
             sys.stdout.flush()
             continue
@@ -585,7 +604,7 @@ def main() -> None:
         ap = argparse.ArgumentParser(prog="sellable-mcp serve")
         ap.add_argument("--http", action="store_true", help="serve over HTTP instead of stdio")
         ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
-        ap.add_argument("--port", type=int, default=os.environ.get("PORT", "8765"))
+        ap.add_argument("--port", type=int, default=os.environ.get("PORT", 8765))
         ap.add_argument("--sandbox", action="store_true",
                         help="public demo: a throwaway store and signed demo mission per session")
         a = ap.parse_args(argv[1:])

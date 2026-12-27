@@ -173,6 +173,25 @@ def test_search_rejects_invalid_cursor(setup, cursor):
     assert "invalid cursor" in result["structuredContent"]["error"].lower()
 
 
+@pytest.mark.parametrize("query", ["चाय", "شاي", "₹", "!!!"])
+def test_search_nonempty_query_without_words_returns_no_results(setup, query):
+    c, _, _ = setup
+    assert c.tool("search_catalog", query=query, max_results=1) == {
+        "count": 0, "results": [],
+    }
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_search_blank_query_still_lists_catalog(setup, query):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    page = c.tool("search_catalog", query=query, max_results=1)
+    assert page["count"] == len(CATALOG)
+    assert len(page["results"]) == 1
+    assert "next_cursor" in page
+
+
 def test_search_returns_real_skus(setup):
     c, _, _ = setup
     res = c.tool("search_catalog", query="bat", max_results=3)["results"]
@@ -450,6 +469,18 @@ def test_non_object_request_gets_an_error_and_server_keeps_serving(setup):
     assert c.call("ping")["result"] == {}
 
 
+def test_non_object_params_and_non_string_tool_name_are_refused(setup):
+    c, _, _ = setup
+    for request in (
+        {"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": [1]},
+        {"jsonrpc": "2.0", "id": 102, "method": "tools/call", "params": {"name": ["x"]}},
+    ):
+        c.p.stdin.write(json.dumps(request) + "\n")
+        c.p.stdin.flush()
+        assert json.loads(c.p.stdout.readline())["error"]["code"] == -32602
+    assert c.call("ping")["result"] == {}
+
+
 def test_version_flag_matches_server_info(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0, r.stderr
@@ -660,6 +691,28 @@ def test_cli_config_client(tmp_path):
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
 
 
+@pytest.mark.parametrize("home_name", ["with spaces", "owner's missions", "dollar $HOME"])
+def test_cli_config_vscode_prints_matching_install_command(tmp_path, home_name):
+    import shlex
+
+    result = cli(tmp_path / home_name, "config", "--client", "vscode")
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)["servers"]["sellable"]
+    command = shlex.split(result.stderr.strip())
+    assert command[:2] == ["code", "--add-mcp"]
+    assert len(command) == 3
+    assert json.loads(command[2]) == {"name": "sellable", **config}
+
+
+@pytest.mark.parametrize("args", [(), ("--client", "claude"), ("--client", "cursor"),
+                                  ("--client", "windsurf")])
+def test_cli_config_other_clients_keep_stderr_empty(tmp_path, args):
+    result = cli(tmp_path, "config", *args)
+    assert result.returncode == 0
+    assert "sellable" in json.loads(result.stdout)["mcpServers"]
+    assert result.stderr == ""
+
+
 @pytest.mark.parametrize("client", [None, "cursor", "vscode"])
 def test_cli_config_without_uv_points_at_this_python(monkeypatch, client):
     from mcp_server import cli as cli_mod
@@ -679,7 +732,7 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
 
 
 @pytest.mark.parametrize("args, message", [
-    (["--budget", "2000", "--category", "Books"], "unknown category Books"),
+    (["--budget", "2000", "--category", "toyz"], "unknown category toyz"),
     (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
      "unknown category electronic"),
     (["--budget", "-500", "--category", "books"], "--budget must be"),
@@ -763,6 +816,28 @@ def test_search_matches_whole_words_and_ranks_by_quality(setup):
     assert len(pens) == 4
     assert all("pen" in r["name"].lower() for r in pens)
     assert all("sandisk" not in r["name"].lower() for r in pens)
+
+
+@pytest.mark.parametrize("plain,natural", [
+    ("laptop", "the laptop"),
+    ("laptop", "a laptop"),
+    ("habits book", "book about habits"),
+    ("laptops", "The LAPTOPS"),
+    ("habits book", "a book on habits"),
+])
+def test_search_ignores_filler_words_in_mixed_queries(setup, plain, natural):
+    c, _, _ = setup
+    expected = c.tool("search_catalog", query=plain, max_results=25)
+    assert expected["results"]
+    assert c.tool("search_catalog", query=natural, max_results=25) == expected
+
+
+@pytest.mark.parametrize("query", ["the", "a the"])
+def test_search_keeps_filler_only_queries(setup, query):
+    c, _, _ = setup
+    result = c.tool("search_catalog", query=query, max_results=25)
+    browse = c.tool("search_catalog", max_results=25)
+    assert result["count"] < browse["count"]
 
 
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
@@ -885,6 +960,20 @@ def test_cli_max_price_includes_exact_price_with_other_filters(tmp_path):
         client.close()
 
 
+def test_cli_catalog_search_exits_nonzero_for_unknown_category_only(tmp_path):
+    bad = cli(tmp_path, "catalog", "search", "--category", "toyz")
+    assert bad.returncode == 1
+    bad_data = json.loads(bad.stdout)
+    assert bad_data["count"] == 0 and bad_data["results"] == []
+    assert "valid_categories" in bad_data
+
+    empty = cli(tmp_path, "catalog", "search", "--category", "books", "--query", "zzznonexistentitem")
+    assert empty.returncode == 0
+    empty_data = json.loads(empty.stdout)
+    assert empty_data["count"] == 0 and empty_data["results"] == []
+    assert "valid_categories" not in empty_data
+
+
 def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkeypatch):
     from mcp_server import cli as cli_mod
     from mcp_server import store as store_mod
@@ -899,3 +988,62 @@ def test_sellable_home_expands_tilde_in_store_and_client_config(tmp_path, monkey
     assert not (tmp_path / "~").exists()
     cfg = cli_mod._client_config("cursor")
     assert cfg["mcpServers"]["sellable"]["env"]["SELLABLE_HOME"] == str(expected)
+
+
+def test_cli_names_a_damaged_missions_file_and_leaves_it_alone(tmp_path):
+    path = tmp_path / "missions.json"
+    damaged = '{"m_still_open": '
+    path.write_text(damaged, encoding="utf-8")
+    result = cli(tmp_path, "mission", "list")
+    assert result.returncode == 2
+    assert str(path) in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert path.read_text(encoding="utf-8") == damaged
+
+
+def test_stdio_server_answers_parse_errors_and_keeps_going(tmp_path):
+    env = {**os.environ, "SELLABLE_HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    ping = b'{"jsonrpc":"2.0","id":9,"method":"ping"}\n'
+    for bad in (b'{"a":"\xff"}\n', b'[' * 100000 + b']' * 100000 + b'\n',
+                b'{"a":' + b'1' * 5000 + b'}\n'):
+        result = subprocess.run([sys.executable, "-m", "mcp_server.server"], cwd=ROOT, env=env,
+                                input=bad + ping, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        replies = [json.loads(line) for line in result.stdout.decode("utf-8").splitlines()]
+        assert replies[0] == {"jsonrpc": "2.0", "id": None,
+                              "error": {"code": -32700, "message": "parse error"}}
+        assert any(reply.get("id") == 9 and "result" in reply for reply in replies)
+
+
+def test_cli_catalog_search_cursor_paginates_and_rejects_invalid(tmp_path):
+    p1 = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1")
+    assert p1.returncode == 0, p1.stderr
+    d1 = json.loads(p1.stdout)
+    assert d1["next_cursor"] and len(d1["results"]) == 1
+
+    p2 = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1",
+             "--cursor", d1["next_cursor"])
+    assert p2.returncode == 0, p2.stderr
+    d2 = json.loads(p2.stdout)
+    assert len(d2["results"]) == 1
+    assert d2["results"][0]["sku"] != d1["results"][0]["sku"]
+
+    bad = cli(tmp_path, "catalog", "search", "--query", "laptop", "--limit", "1",
+              "--cursor", "not-a-valid-cursor")
+    assert bad.returncode == 1
+    assert "error" in json.loads(bad.stdout)
+
+
+def test_cli_mission_new_accepts_any_category_case(tmp_path):
+    ok = cli(tmp_path, "mission", "new", "--budget", "1000",
+             "--category", "Books", "--category", "BOOKS", "--forbid", "Electronics")
+    assert ok.returncode == 0, ok.stderr
+    mission = json.loads(ok.stdout)
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["electronics"]
+    assert "books" in mission["intent"]
+
+    bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
+    assert bad.returncode == 2
+    assert "unknown category NotACategory" in bad.stderr

@@ -174,6 +174,13 @@ def test_url_cannot_widen_beyond_the_catalog(sandbox):
     assert m["allowed_categories"] == ["books"]   # unknown categories ignored
 
 
+@pytest.mark.parametrize("value", ["inf", "nan", "-inf"])
+def test_non_finite_sandbox_budget_falls_back_to_the_default(sandbox, value):
+    sid = _init(sandbox, f"/mcp?budget={value}&hours={value}")
+    m = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert m["budget"] == "₹2,000.00"
+
+
 def test_private_mode_requires_the_token(tmp_path):
     s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "s3cret"})
     try:
@@ -182,6 +189,21 @@ def test_private_mode_requires_the_token(tmp_path):
         assert st == 200 and headers.get("Mcp-Session-Id")
     finally:
         s.close()
+
+
+@pytest.mark.parametrize(("host", "scheme"), [
+    ("192.168.1.5:8765", "http"),
+    ("[::1]:8765", "http"),
+    ("localhost:8765", "http"),
+    ("example.com", "https"),
+    ("[::1", "https"),        # malformed: urlsplit raises, the page must still load
+    ("[foo]:1", "https"),
+])
+def test_landing_uses_http_for_localhost_and_ip_addresses(host, scheme):
+    from mcp_server.http_server import landing
+
+    page = landing(host, True)
+    assert f"{scheme}://{host}/mcp" in page
 
 
 @pytest.mark.parametrize("sandbox", [False, True])
@@ -256,3 +278,56 @@ def test_websites_cannot_reach_a_private_server_that_has_no_token(tmp_path, mode
         assert (sent.get("Mcp-Session-Id") is not None) == (status == 200)
     finally:
         s.close()
+
+
+def _serve(tmp_path, *args: str, env: dict | None = None):
+    e = {**os.environ, "PYTHONPATH": str(ROOT), "SELLABLE_HOME": str(tmp_path), **(env or {})}
+    return subprocess.run([sys.executable, "-m", "mcp_server.server", "serve", "--http", *args],
+                          cwd=ROOT, env=e, capture_output=True, text=True, encoding="utf-8",
+                          timeout=30)
+
+
+def test_out_of_range_port_is_one_clear_error(tmp_path):
+    r = _serve(tmp_path, "--sandbox", "--port", "70000")
+    assert r.returncode != 0
+    assert "cannot listen on 127.0.0.1:70000:" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_bad_port_env_is_an_argparse_error(tmp_path):
+    r = _serve(tmp_path, "--sandbox", env={"PORT": "abc"})
+    assert r.returncode == 2
+    assert "argument --port: invalid int value: 'abc'" in r.stderr
+
+
+def _post_bytes(s: Server, body: bytes, sid: str | None = None):
+    headers = {"Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    req = urllib.request.Request(s.base + "/mcp", data=body, headers=headers)
+    try:
+        r = urllib.request.urlopen(req, timeout=10)
+        return r.status, r.read()
+    except urllib.error.HTTPError as err:
+        return err.code, err.read()
+
+
+@pytest.mark.parametrize("body", [
+    b'{"a":"\xff"}',                      # not UTF-8
+    b"[" * 100000 + b"]" * 100000,        # nested past the recursion limit
+    b'{"a":' + b"1" * 5000 + b"}",        # more digits than int() accepts
+])
+def test_bad_body_bytes_get_a_parse_error_and_the_server_keeps_serving(sandbox, body):
+    sid = _init(sandbox)
+    status, raw = _post_bytes(sandbox, body, sid)
+    assert status == 400
+    assert json.loads(raw)["error"]["code"] == -32700
+
+    status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid)
+    assert status == 200 and reply["result"] == {}
+
+
+def test_tool_call_with_non_object_params_gets_an_error_reply(sandbox):
+    sid = _init(sandbox)
+    status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": [1]}, sid)
+    assert status == 200 and reply["id"] == 2 and reply["error"]["code"] == -32602

@@ -15,6 +15,7 @@ belongs to that session alone. Payments are always simulated.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -26,7 +27,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from apps.api.products import CATALOG
 from mcp_server import server as core
@@ -52,7 +53,7 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
     def ints(name: str, default: int, lo: int, hi: int) -> int:
         try:
             return max(lo, min(hi, int(float(q.get(name, [default])[0]))))
-        except ValueError:
+        except (ValueError, OverflowError):
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)
@@ -108,7 +109,8 @@ def _trusted_proxy_hops() -> int:
 def _count(msg: dict[str, Any], resp: str | None) -> None:
     if msg.get("method") != "tools/call" or not resp:
         return
-    name = (msg.get("params") or {}).get("name")
+    params = msg.get("params")
+    name = params.get("name") if isinstance(params, dict) else None
     out = (json.loads(resp).get("result") or {}).get("structuredContent") or {}
     if name == "propose_purchase":
         _stats["proposals"] += 1
@@ -250,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
             payload = json.loads(self.rfile.read(length))
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 
         batch = payload if isinstance(payload, list) else [payload]
@@ -301,8 +303,20 @@ def _private_home() -> Path:
     return Path(os.environ.get("SELLABLE_PRIVATE_HOME") or store.home())
 
 
+def _serves_plain_http(host: str) -> bool:
+    """The server has no TLS on localhost or an IP literal, but a domain may sit behind a proxy."""
+    try:
+        name = urlsplit(f"//{host}").hostname or ""
+        if name.lower() == "localhost":
+            return True
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
 def landing(host: str, sandbox: bool) -> str:
-    scheme = "http" if host.startswith(("localhost", "127.")) else "https"
+    scheme = "http" if _serves_plain_http(host) else "https"
     url = f"{scheme}://{host}/mcp"
     cfg = json.dumps({"mcpServers": {"sellable": {"url": url}}}, indent=2)
     mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
@@ -354,7 +368,10 @@ def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> Non
         core.INSTRUCTIONS = (core.INSTRUCTIONS + " This is a public sandbox: the mission was signed "
                              "for this session by the person who configured the server URL, and "
                              "payments are simulated.")
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    try:
+        httpd = ThreadingHTTPServer((host, port), Handler)
+    except (OSError, OverflowError) as error:
+        raise SystemExit(f"cannot listen on {host}:{port}: {getattr(error, 'strerror', None) or error}")
     print(f"sellable-mcp: Streamable HTTP on http://{host}:{port}/mcp "
           f"({'sandbox' if sandbox else 'private'})", flush=True)
     try:
