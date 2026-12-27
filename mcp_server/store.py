@@ -33,12 +33,16 @@ database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", defa
 
 
 class StoreError(ValueError):
-    """A store file exists but cannot be read."""
+    """A store file or folder exists but cannot be used."""
 
 
 def home() -> Path:
     p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
-    p.mkdir(parents=True, exist_ok=True)
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError) as exc:
+        blocker = next((q for q in (p, *p.parents) if q.exists() and not q.is_dir()), p)
+        raise StoreError(f"cannot use {p} as SELLABLE_HOME: {blocker} is not a folder") from exc
     return p
 
 

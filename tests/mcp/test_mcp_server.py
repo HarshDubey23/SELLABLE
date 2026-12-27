@@ -820,6 +820,27 @@ def test_damaged_audit_keeps_verified_prefix_and_blocks_writes(setup, damage, in
     assert snapshot() == before
 
 
+@pytest.mark.parametrize("below", [(), ("shop",), ("shop", "data")])
+@pytest.mark.parametrize("args", [
+    ("mission", "list"),
+    ("mission", "new", "--budget", "100", "--category", "books"),
+    ("audit", "verify"),
+    ("catalog", "search", "--query", "book"),
+    ("config",),
+])
+def test_cli_explains_when_home_is_not_a_folder(tmp_path, args, below):
+    blocker = tmp_path / "afile"
+    blocker.write_bytes(b"keep me")
+    home = blocker.joinpath(*below)
+
+    result = cli(home, *args)
+
+    assert result.returncode == 2 and result.stdout == ""
+    assert result.stderr.splitlines() == [
+        f"cannot use {home} as SELLABLE_HOME: {blocker} is not a folder"]
+    assert blocker.read_bytes() == b"keep me"
+
+
 def test_append_refuses_to_extend_a_damaged_log(tmp_path, monkeypatch):
     from mcp_server import store
 
