@@ -39,7 +39,7 @@ Building the agent instead of the store? SELLABLE is also an MCP server and GitH
 
 It answers three questions. Can a prompt-injected product listing make the agent overspend? Does a retried checkout order twice? Does a change to your agent alter what it would buy?
 
-[Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Open playground](https://sellable-mcp.vercel.app/#studio) · [More walkthroughs](docs/walkthroughs.md) · [Protocol support](docs/engineering/PROTOCOL_POSITION.md)
+[Add to CI](docs/cart-lab.md#run-on-pull-requests) · [Open playground](https://sellable-mcp.vercel.app/#studio) · [Agent benchmarks](docs/agent-benchmarks.md) · [More walkthroughs](docs/walkthroughs.md) · [Protocol support](docs/engineering/PROTOCOL_POSITION.md)
 
 [![Find and fix an over-budget order and export the review](docs/assets/cart-replay.gif)](https://sellable-mcp.vercel.app/#studio)
 

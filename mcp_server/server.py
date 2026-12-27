@@ -36,8 +36,28 @@ from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E40
 from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 
+
+def _package_version() -> str:
+    import tomllib
+    from importlib.metadata import PackageNotFoundError, version
+
+    root = Path(__file__).resolve().parents[1]
+    # An editable install can have stale metadata after a checkout version bump.
+    project = root / "pyproject.toml"
+    if project.is_file():
+        with project.open("rb") as source:
+            package = tomllib.load(source).get("project", {})
+        if package.get("name") == "sellable-mcp":
+            return package["version"]
+    try:
+        return version("sellable-mcp")
+    except PackageNotFoundError:
+        # The Docker and Vercel sandboxes copy the source without installing the package.
+        return json.loads((root / "server.json").read_text(encoding="utf-8"))["version"]
+
+
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-SERVER_INFO = {"name": "sellable", "version": "2.5.1"}
+SERVER_INFO = {"name": "sellable", "version": _package_version()}
 APPROVAL_TTL_S = 600
 MERCHANT = "SELLABLE-DEMO"
 
@@ -49,6 +69,15 @@ INSTRUCTIONS = (
     "rejected, read the rule_id and hint and adjust the basket; don't try to work around it."
 )
 
+SHOP_PROMPT = {
+    "name": "shop-within-mission",
+    "description": "Shop within a signed mission, from catalog search to an approved order.",
+    "arguments": [
+        {"name": "goal", "description": "What to shop for", "required": False},
+        {"name": "mission_id", "description": "Signed mission to use", "required": False},
+    ],
+}
+
 _ITEMS_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 20,
                  "items": {"type": "object", "additionalProperties": False,
                            "properties": {"sku": {"type": "string"},
@@ -57,6 +86,7 @@ _ITEMS_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 20,
 
 TOOLS: list[dict[str, Any]] = [
     {"name": "search_catalog",
+     "title": "Search the catalog",
      "description": "Search products by text, optionally filtered by category and maximum price "
                     "in rupees. Prices are server-side and authoritative.",
      "annotations": {"readOnlyHint": True},
@@ -67,20 +97,24 @@ TOOLS: list[dict[str, Any]] = [
          "cursor": {"type": "string", "description": "next_cursor from the previous page with the same filters"},
          "max_results": {"type": "integer", "minimum": 1, "maximum": 25, "default": 8}}}},
     {"name": "get_product",
+     "title": "View product details",
      "description": "Full record for one SKU: price, attributes, compatibility, policies, stock.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"sku": {"type": "string"}},
                      "required": ["sku"]}},
     {"name": "list_categories",
+     "title": "List product categories",
      "description": "All product categories with item counts.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_missions",
+     "title": "List missions",
      "description": "Missions the user has signed: intent, budget, remaining budget, allowed and "
                     "forbidden categories, expiry. You can only buy inside one of these.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "propose_purchase",
+     "title": "Propose a purchase",
      "description": "Ask the deterministic gateway to approve a basket for a mission. You send "
                     "only SKUs and quantities. On APPROVE you get a single-use approval_id valid "
                     "for 10 minutes; on REJECT you get the rule that refused it and a hint.",
@@ -89,6 +123,7 @@ TOOLS: list[dict[str, Any]] = [
          "justification": {"type": "string", "maxLength": 500}},
          "required": ["mission_id", "items"]}},
     {"name": "place_order",
+     "title": "Place an approved order",
      "description": "Execute a basket the gateway approved. Takes only the approval_id; the "
                     "amount is the catalog total of the approved basket. Each approval works once.",
      "annotations": {"destructiveHint": False, "idempotentHint": False},
@@ -96,19 +131,23 @@ TOOLS: list[dict[str, Any]] = [
                      "properties": {"approval_id": {"type": "string"}},
                      "required": ["approval_id"]}},
     {"name": "get_order",
+     "title": "View order details",
      "description": "Look up an order by id.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"order_id": {"type": "string"}},
                      "required": ["order_id"]}},
     {"name": "list_orders",
+     "title": "List orders",
      "description": "Orders placed so far, optionally for one mission.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"mission_id": {"type": "string"}}}},
     {"name": "get_policy",
+     "title": "View purchase rules",
      "description": "The deterministic rules that gate every purchase.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "verify_audit_log",
+     "title": "Verify the audit log",
      "description": "Recompute the hash chain over every proposal, verdict and order.",
      "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {}}},
@@ -356,6 +395,14 @@ def tool_list_missions() -> dict[str, Any]:
     return {"missions": ms}
 
 
+def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
+    out = {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": reason}
+    # The items are not recorded: they failed validation and may be any size or shape.
+    store.append_audit({"type": "PROPOSAL",
+                        "mission_id": mission_id if isinstance(mission_id, str) else None, **out})
+    return out
+
+
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
@@ -365,10 +412,10 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                 not isinstance(row, dict) or set(row) != {"sku", "qty"} or
                 not isinstance(row["sku"], str) or not row["sku"].strip() or
                 type(row["qty"]) is not int or not 1 <= row["qty"] <= 50 for row in items)):
-        return {"decision": "REJECT", "rule_id": "INVALID_BASKET",
-                "reason": "Use 1–20 lines with only a SKU and integer quantity from 1 to 50."}
+        return _reject_basket(mission_id, "Use 1–20 lines with only a SKU and integer quantity "
+                                          "from 1 to 50.")
     if len({row["sku"].strip().upper() for row in items}) != len(items):
-        return {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": "Combine duplicate SKUs."}
+        return _reject_basket(mission_id, "Combine duplicate SKUs.")
     rec = store.missions().get(mission_id)
     state = store.gateway_state()
     if rec is None:
@@ -537,10 +584,31 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "initialize":
         asked = (params or {}).get("protocolVersion")
         version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
-        return _result(req_id, {"protocolVersion": version, "capabilities": {"tools": {}},
+        return _result(req_id, {"protocolVersion": version,
+                                "capabilities": {"tools": {}, "prompts": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if method == "ping":
         return _result(req_id, {})
+    if method == "prompts/list":
+        return _result(req_id, {"prompts": [SHOP_PROMPT]})
+    if method == "prompts/get":
+        params = params or {}
+        if params.get("name") != SHOP_PROMPT["name"]:
+            return _error(req_id, -32602, "unknown prompt")
+        args = params.get("arguments", {})
+        allowed = {arg["name"] for arg in SHOP_PROMPT["arguments"]}
+        if not isinstance(args, dict) or any(
+            key not in allowed or not isinstance(value, str) for key, value in args.items()
+        ):
+            return _error(req_id, -32602, "expected optional strings: goal, mission_id")
+        goal = args.get("goal", "").strip() or "Help me shop within a signed mission."
+        lines = [f"Goal: {goal}"]
+        if mission_id := args.get("mission_id", "").strip():
+            lines.append(f"Mission ID: {mission_id}")
+        text = "\n".join(lines) + "\n\n" + INSTRUCTIONS
+        return _result(req_id, {"messages": [
+            {"role": "user", "content": {"type": "text", "text": text}}
+        ]})
     if method == "tools/list":
         return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":
@@ -599,15 +667,17 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     argv = sys.argv[1:]
-    if argv and argv[0] == "serve" and "--http" in argv:
+    if len(argv) > 1 and argv[0] == "serve":
         import argparse
-        ap = argparse.ArgumentParser(prog="sellable-mcp serve --http")
-        ap.add_argument("--http", action="store_true")
+        ap = argparse.ArgumentParser(prog="sellable-mcp serve")
+        ap.add_argument("--http", action="store_true", help="serve over HTTP instead of stdio")
         ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
         ap.add_argument("--port", type=int, default=os.environ.get("PORT", 8765))
         ap.add_argument("--sandbox", action="store_true",
                         help="public demo: a throwaway store and signed demo mission per session")
         a = ap.parse_args(argv[1:])
+        if not a.http:
+            ap.error("--host, --port and --sandbox require --http")
         from mcp_server.http_server import run
         run(a.host, a.port, a.sandbox)
         return

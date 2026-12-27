@@ -50,6 +50,8 @@ def evaluate(*, mission: Mission | None,
     # ---- G3 fail-closed: any missing input is a REJECT, never a pass ----
     if mission is None or proposal is None or not catalog:
         return reject("INPUT_MISSING", "required input missing (fail-closed)")
+    if not proposal.items:
+        return reject("INPUT_MISSING", "proposal has no items (fail-closed)")
 
     # ---- G6 tampered chain halts everything ----
     if not chain_ok:

@@ -20,7 +20,7 @@ Prices are positive integer paise in INR. 27500 means ₹275. Stock is a nonnega
 From the repository root, run this command under the same user account as the MCP server. Substitute your path and category names. Omit the forbidden category option if it is absent from the CSV.
 
 ```sh
-uv run --isolated --no-project --with sellable-mcp==2.1.0 python examples/shop_mcp.py examples/shop.csv mission new --budget 1000 --category office --forbid electronics
+uv run --isolated --no-project --with sellable-mcp==2.5.1 python examples/shop_mcp.py examples/shop.csv mission new --budget 1000 --category office --forbid electronics
 ```
 
 Each unique file path and content hash gets separate state under `~/.sellable/snapshots` or `SELLABLE_HOME/snapshots`. After changing the CSV, restart the server and sign a new mission. Reverting to an earlier file at the same path reopens its old state. Use one process per snapshot. This file-backed demo does not coordinate concurrent writers or reserve stock across outstanding approvals.
@@ -34,7 +34,7 @@ Replace both absolute paths below. On Windows, forward slashes work in JSON path
   "mcpServers": {
     "sellable-shop": {
       "command": "uv",
-      "args": ["run", "--isolated", "--no-project", "--with", "sellable-mcp==2.1.0", "python", "/absolute/path/to/SELLABLE/examples/shop_mcp.py", "/absolute/path/to/SELLABLE/examples/shop.csv"]
+      "args": ["run", "--isolated", "--no-project", "--with", "sellable-mcp==2.5.1", "python", "/absolute/path/to/SELLABLE/examples/shop_mcp.py", "/absolute/path/to/SELLABLE/examples/shop.csv"]
     }
   }
 }
@@ -47,7 +47,7 @@ Ask your client to list active missions, propose two grid notebooks, then show y
 These commands use the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). The first uses an isolated temporary home with the sample CSV. The second uses the public sample catalog over Streamable HTTP. Neither uses your private mission.
 
 ```sh
-uv run --isolated --no-project --with "mcp>=1.23,<2" --with sellable-mcp==2.1.0 python examples/check_shop.py
+uv run --isolated --no-project --with "mcp>=1.23,<2" --with sellable-mcp==2.5.1 python examples/check_shop.py
 uv run --isolated --no-project --with "mcp>=1.23,<2" python examples/check_shop.py --remote
 ```
 

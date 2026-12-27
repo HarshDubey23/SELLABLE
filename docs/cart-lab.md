@@ -48,6 +48,27 @@ Limits are 1 MB, 5,000 products, 20 distinct lines and 1–50 units per line. Us
 
 The cart editor reads the CSV in the tab. The public MCP sandbox is separate and uses its own catalog. Downloads include the selected SKUs, categories, prices, stock, quantities, policy and expected result. When every item is forbidden, one reference product from the allowed category is included. Keep real fixtures and output private. Use synthetic data in public repositories. CI logs include totals and rule names.
 
+## Replay a folder of saved carts
+
+Keep one trusted Cart Lab export per JSON file. To try two cases, run these
+commands from the repository root.
+
+```sh
+python -m mcp_server.replay examples/cart-cases
+```
+
+The last line should be `{"summary": {"matched": 2, "failed": 0}}`.
+The over-budget cart counts as a match because the rejection was expected.
+The other cart is exactly at the budget and stops at `PENDING`. Copy the
+folder and change one saved total by a paisa to see a failure.
+
+The CLI reads direct children ending in `.json` in filename order. It prints
+one JSON line per file, followed by the summary. A malformed case counts as
+a failure and the remaining cases still run. Exit 0 means all matched, 1
+means at least one failed and 2 means a command error such as an empty folder.
+Use non-sensitive filenames because they appear in the output. Keep proposal
+arrays outside this folder. The `--proposal` option takes a single baseline.
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
@@ -60,13 +81,13 @@ python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.js
 Without cloning the repo, run the published package with [uv](https://docs.astral.sh/uv/) in the folder containing your downloaded test. The first installation requires network access.
 
 ```sh
-uvx --from sellable-mcp==2.3.0 sellable-replay cart.json
+uvx --from sellable-mcp==2.5.1 sellable-replay cart.json
 ```
 
 To test the office supply example, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
 
 ```sh
-uvx --from sellable-mcp==2.3.0 sellable-replay cart.json --proposal agent-cart.json
+uvx --from sellable-mcp==2.5.1 sellable-replay cart.json --proposal agent-cart.json
 ```
 
 For a visual check, expand **Paste an agent's proposed cart**, choose **Open JSON**, then **Check proposal**. Edits to the basket leave the original proposal intact.
@@ -118,5 +139,32 @@ jobs:
           fixture: examples/cart.json
           proposal: examples/agent-cart.json
 ```
+
+### Use the result in a later step
+
+The pin above predates action outputs. To try them from a checkout of this
+revision, replace the replay step with the following two steps. For another
+repository, replace `./` with the action pinned to a reviewed commit containing
+the outputs.
+
+```yaml
+      - uses: ./
+        id: cart
+        with:
+          fixture: examples/cart.json
+          proposal: examples/agent-cart.json
+      - name: Report the policy result
+        if: ${{ !cancelled() && steps.cart.outputs.result_json != '' }}
+        env:
+          MATCHED: ${{ steps.cart.outputs.matched }}
+          DECISION: ${{ steps.cart.outputs.decision }}
+          TOTAL: ${{ steps.cart.outputs.total_paise }}
+        run: echo "Matched=$MATCHED, decision=$DECISION, total=$TOTAL paise"
+```
+
+`matched` is a string (`true` or `false`). An expected rejection is a match.
+`result_json` also includes `same_items` and `audit_ok`. A mismatch still
+fails the replay step. Invalid input produces no outputs. This example uses
+read-only permissions and keeps the total in the workflow log.
 
 For review of actual proposals by an operator, continue to [the merchant workspace](merchant.md). For a public example, share only the steps to reproduce a synthetic case in [the discussion](https://github.com/HarshDubey23/SELLABLE/discussions/71).

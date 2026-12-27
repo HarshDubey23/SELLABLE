@@ -44,9 +44,33 @@ See the [changelog](CHANGELOG.md) for differences between PyPI and the developme
 
 - Any MCP client, client by client: [mcp_server/README.md](mcp_server/README.md)
 - A plain chat-completions loop on any OpenAI-compatible API: [examples/openai_tools_agent.py](examples/openai_tools_agent.py)
+- A tool-use loop on the Anthropic Messages API: [examples/anthropic_tools_agent.py](examples/anthropic_tools_agent.py) (`pip install anthropic`)
 - LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
 - A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
 - A LangGraph agent that pauses with `interrupt()` while a proposal is PENDING and resumes with the decision the merchant recorded: [examples/langgraph_agent.py](examples/langgraph_agent.py). It runs offline by default, with a local merchant and a scripted model (`pip install langgraph`); `--live` uses a real model (`pip install langgraph "langchain[openai]"`)
+- [Google ADK](examples/adk_agent.py) uses `McpToolset` over stdio for one simulated purchase.
+
+### Google ADK
+
+From the repository root in a virtual environment, install the optional adapter
+and create a signed mission in a fresh demo directory (macOS or Linux).
+
+```bash
+python -m pip install "google-adk[mcp]>=2.17,<3"
+export SELLABLE_HOME="$(mktemp -d)"
+python -m mcp_server.server mission new --budget 2000 --category books --forbid electronics
+```
+
+Set `GOOGLE_API_KEY` in your environment, then run
+`python examples/adk_agent.py "Buy one affordable book"`. Set `MODEL` to
+override the default `gemini-3.5-flash`. Gemini receives your request and
+tool results and may incur API charges. Checkout is simulated.
+
+The agent starts this checkout's `sellable-mcp` server and can only list
+missions, search the catalog, propose a purchase and place an approved order.
+For an offline check with pytest installed, run
+`python -m pytest -q tests/mcp/test_adk_example.py`. It creates its own
+temporary mission and tests the gateway without calling Gemini.
 
 ## The problem
 

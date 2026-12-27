@@ -9,15 +9,19 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- `examples/anthropic_tools_agent.py`: SELLABLE's MCP tools in a manual tool-use loop on the
+  Anthropic Messages API, with scripted tests that need no API key. The SDK is optional.
 - `sellable-mcp catalog search --cursor` prints the next page of results. An invalid cursor exits with code 1 (#275, by [haseeb786-code](https://github.com/haseeb786-code)).
 
 ### Fixed
+- Chaos drills use Razorpay test mode only when real test keys are set (`razorpay_credentials_present()`), so the test suite's placeholder keys no longer send requests to api.razorpay.com. The chaos tests now fail if a drill looks up or connects to any host off this machine.
 - The MCP server answers with an error when a request's `params` is not an object or its tool name is not text. Such a request used to end the session (#96, by [SaltGardenia](https://github.com/SaltGardenia)).
 - The MCP server answers with a parse error when a message is not UTF-8 or is nested too deeply. It used to stop over stdio (#276) and drop the connection over HTTP (#277, both by [SaltGardenia](https://github.com/SaltGardenia)).
 - The HTTP server answers a request with a very long number, or with a list as the `params` of a tool call, instead of dropping the connection. A very long number no longer stops the stdio server either (#312).
 - The sandbox uses the default budget or time limit when the one in the mission URL is infinite. It used to drop the connection (#97, by [SaltGardenia](https://github.com/SaltGardenia)).
 - `sellable-mcp serve --http` gives a clear error for a port it cannot use, also when the port comes from `PORT`. It used to print a traceback (#270, by [SaltGardenia](https://github.com/SaltGardenia)).
 - The setup page shows an `http://` address when you open it through localhost or an IP address (#279, by [SaltGardenia](https://github.com/SaltGardenia)).
+- The gateway's `evaluate()` rejects a proposal with no items (`INPUT_MISSING`) instead of approving it, so callers other than the MCP tool cannot mint an approval for an empty basket, and `propose_purchase` writes its `INVALID_BASKET` rejections to the audit log like its other early rejections (#38).
 - A damaged missions file ends a CLI command with exit code 2 and one line that names the file, instead of a traceback (#272, by [SaltGardenia](https://github.com/SaltGardenia)).
 - The merchant setup explains in one line why the Shopify CLI failed or timed out, and leaves out tokens (#286, by [SaltGardenia](https://github.com/SaltGardenia)).
 - `sellable-mcp catalog search` exits with code 1 when the category does not exist (#274, by [haseeb786-code](https://github.com/haseeb786-code)).

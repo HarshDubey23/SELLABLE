@@ -10,9 +10,10 @@
     sellable-mcp catalog get <sku>
     sellable-mcp catalog categories
     sellable-mcp orders [--mission <id>]
+    sellable-mcp orders get <order_id>
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
-    sellable-mcp config [--client claude|cursor|vscode|windsurf|zed|cline]   # MCP client config snippet
+    sellable-mcp config [--client claude|cursor|vscode|windsurf|gemini|codex|goose|zed|cline]   # MCP client config snippet
     sellable-mcp demo            # offline run: one proposal approved, one rejected, audit verified
     sellable-mcp --version       # prints the installed version
 """
@@ -54,6 +55,11 @@ def _audit_limit(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"--limit must be 0 (all) or a positive number, got {n}")
     return n
+
+
+def _country_code(value: str) -> str:
+    """argparse type for country codes: ignore pasted surrounding whitespace."""
+    return value.strip().upper()
 
 
 def _print(obj) -> None:
@@ -158,7 +164,7 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     output = ck.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -191,6 +197,8 @@ def _run(argv: list[str]) -> int:
     product.add_argument("sku", help="product code from a catalog search")
     orders = command(sub, "orders", "list simulated orders")
     orders.add_argument("--mission", help="return the list_orders JSON object for this mission instead of the full array")
+    order = command(orders.add_subparsers(dest="action"), "get", "show one simulated order by ID")
+    order.add_argument("order_id", help="order ID from the orders list")
     audit = command(sub, "audit", "inspect the audit log and check its integrity")
     au = audit.add_subparsers(dest="action", required=True)
     command(au, "verify", "verify the audit log chain")
@@ -198,7 +206,7 @@ def _run(argv: list[str]) -> int:
     al.add_argument("--limit", type=_audit_limit, default=20, help="last N events (default 20, 0 for all)")
     al.add_argument("--mission", help="show only events for this mission ID")
     command(sub, "config", "print a client configuration snippet").add_argument(
-        "--client", choices=["claude", "cursor", "vscode", "windsurf", "zed", "cline"],
+        "--client", choices=["claude", "cursor", "vscode", "windsurf", "gemini", "codex", "goose", "zed", "cline"],
         help="choose the target MCP client")
     command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
             "one approved and one rejected, audit verified")
@@ -230,19 +238,30 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from apps.api.products import CATALOG
         known = sorted({p["category"] for p in CATALOG.values()})
         by_casefold = {k.casefold(): k for k in known}
-        unknown = sorted({c for c in (a.category + a.forbid) if c.casefold() not in by_casefold})
+        requested_categories = [c.strip() for c in a.category]
+        requested_forbidden = [c.strip() for c in a.forbid]
+        unknown = sorted({c for c in (requested_categories + requested_forbidden)
+                          if c.casefold() not in by_casefold})
         if unknown:
             ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
-        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.category))
-        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in a.forbid))
-        if not math.isfinite(a.budget) or round(a.budget * 100) < 1:
+        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
+        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
+        overlap = [c for c in categories if c in set(forbidden)]
+        if overlap:
+            verb = "is" if len(overlap) == 1 else "are"
+            ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
+        paise = a.budget * 100
+        if not math.isfinite(paise) or round(paise) < 1:
             ap.error("--budget must be a positive number of rupees")
-        if not math.isfinite(a.hours) or a.hours <= 0:
+        if not math.isfinite(a.hours * 3600) or a.hours <= 0:
             ap.error("--hours must be a positive number")
+        if a.hours * 3600 < 1:
+            ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
-        budget_paise = round(a.budget * 100)
+        budget_paise = round(paise)
         amount = _inr(budget_paise).removesuffix(".00")
-        intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
+        intent = (a.intent if a.intent and a.intent.strip() else
+                  f"Buy {', '.join(categories)} items within {amount}")
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
@@ -254,9 +273,12 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     elif a.cmd == "mission" and a.action == "revoke":
         ms = store.missions()
         if a.mission_id not in ms:
-            print(f"unknown mission {a.mission_id}")
+            print(f"unknown mission {a.mission_id}", file=sys.stderr)
             return 1
         store.audit_entries()
+        if ms[a.mission_id].get("revoked"):
+            print(f"already revoked {a.mission_id}")
+            return 0
         ms[a.mission_id]["revoked"] = True
         store.save_missions(ms)
         store.append_audit({"type": "MISSION_REVOKED", "mission_id": a.mission_id, "by": "user-cli"})
@@ -264,7 +286,7 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     elif a.cmd == "mission" and a.action == "inspect":
         res = _inspect(a.mission_id)
         if res is None:
-            print(f"unknown mission {a.mission_id}")
+            print(f"unknown mission {a.mission_id}", file=sys.stderr)
             return 1
         _print(res)
     elif a.cmd == "catalog" and a.action == "categories":
@@ -281,11 +303,21 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 1 if ("valid_categories" in res or "error" in res) else 0
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
-        res = tool_get_product(a.sku)
+        res = tool_get_product(a.sku) if a.sku.strip() else {"error": "sku is required"}
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":
-        if a.mission is None:
+        if a.action == "get":
+            if a.mission is not None:
+                ap.error("--mission filters the orders list and cannot be used with get")
+            if not a.order_id.strip():
+                _print({"error": "order id is required"})
+                return 1
+            from mcp_server.server import tool_get_order
+            res = tool_get_order(a.order_id)
+            _print(res)
+            return 1 if "error" in res else 0
+        elif a.mission is None:
             _print(list(store.orders().values()))
         else:
             from mcp_server.server import tool_list_orders
@@ -293,6 +325,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                 ap.error("--mission requires a non-empty mission ID")
             _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
+        if a.mission is not None and not a.mission.strip():
+            ap.error("--mission requires a non-empty mission ID")
         entries, report = store.inspect_audit()
         _print(_audit_rows(entries, a.limit, a.mission))
         if not report["ok"]:
@@ -305,10 +339,31 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 0 if res["ok"] else 2
     elif a.cmd == "config":
         config = _client_config(a.client)
-        _print(config)
+        print(_render_client_config(a.client)) if a.client in {"codex", "goose"} else _print(config)
         if a.client == "vscode":
             payload = json.dumps({"name": "sellable", **config["servers"]["sellable"]})
             # Keep apostrophes inside JSON so the entire argument can be single-quoted.
             payload = payload.replace("'", "\\u0027")
             print(f"code --add-mcp '{payload}'", file=sys.stderr)
     return 0
+
+
+def _render_client_config(client: str) -> str:
+    # Codex reads TOML and Goose reads YAML. Build both from the same
+    # server entry as the JSON clients so the formats cannot drift.
+    server = _client_config(client)["mcpServers"]["sellable"]
+    command = json.dumps(server["command"])
+    args = json.dumps(server["args"])
+    env = server.get("env", {})
+    if client == "codex":
+        lines = ["[mcp_servers.sellable]", f"command = {command}", f"args = {args}"]
+        if env:
+            lines.append("")
+            lines.append("[mcp_servers.sellable.env]")
+            lines.extend(f"{key} = {json.dumps(value)}" for key, value in env.items())
+        return "\n".join(lines)
+    lines = ["extensions:", "  sellable:", "    name: sellable", f"    cmd: {command}", f"    args: {args}", "    type: stdio", "    enabled: true"]
+    if env:
+        lines.append("    envs:")
+        lines.extend(f"      {key}: {json.dumps(value)}" for key, value in env.items())
+    return "\n".join(lines)

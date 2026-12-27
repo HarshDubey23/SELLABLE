@@ -8,6 +8,7 @@ runs with the flag off.
 """
 import asyncio
 import os
+import socket
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,36 @@ client = TestClient(app)
 def _chaos_enabled(monkeypatch):
     """Every drill in this file is a deliberate drill."""
     monkeypatch.setenv("CHAOS_ENABLED", "true")
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Drills run offline: refuse, and then report, any connection that leaves this machine.
+
+    The attempts are recorded as well as refused, because the drills catch exceptions.
+    """
+    real_connect = socket.socket.connect
+    attempts = []
+
+    def connect(sock, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if isinstance(host, str) and host not in ("127.0.0.1", "::1", "localhost"):
+            attempts.append(address)
+            raise OSError(f"chaos drill tried to connect to {address}")
+        return real_connect(sock, address)
+
+    real_getaddrinfo = socket.getaddrinfo
+
+    def getaddrinfo(host, *args, **kwargs):
+        if isinstance(host, str) and host not in ("127.0.0.1", "::1", "localhost"):
+            attempts.append(host)
+            raise OSError(f"chaos drill tried to look up {host}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield
+    assert not attempts, f"chaos drill opened network connections: {attempts}"
 
 
 def test_arming_is_refused_when_chaos_is_not_enabled(monkeypatch):

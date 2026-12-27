@@ -1,8 +1,12 @@
 /** Sessionless merchant client for Node.js 22+. Keep tokens on the server. */
 export type Mission = {mission_id: string; remaining_paise: number; status: string};
 export type Product = {sku: string; name: string; category: string; price_paise: number; stock_left: number};
-export type Proposal = {decision: "PENDING"; approval_id: string; expires_in_seconds: number}
-  | {decision: "REJECT"; reason: string; rule_id: string};
+export type BasketItem = {sku: string; qty: number};
+export type ProposalLine = BasketItem & {unit: string; line: string};
+export type Proposal =
+  | {decision: "PENDING"; approval_id: string; expires_in_seconds: number; total: string; lines: ProposalLine[]}
+  | {decision: "REJECT"; reason: string; rule_id: string; hint?: string; total?: string; lines?: ProposalLine[]};
+export type Policy = {thesis: string; agent_cannot: string[]; rules: {id: string; summary: string}[]};
 export type Order = {status: "PAID"; provider: "simulated"; order_id: string; amount_paise: number};
 export class Sellable {
   #token: string;
@@ -31,7 +35,24 @@ export class Sellable {
     if (!response.ok) throw new Error("HTTP "+response.status);
     if (notify) return;
     const msg = await response.json();
-    if (msg.error || msg.id !== id || msg.result?.isError) throw new Error("Merchant request failed");
+    const fallback = "Merchant request failed";
+    if (msg?.id !== id) throw new Error(fallback);
+    if (msg.error) {
+      const message = msg.error.message;
+      throw new Error(typeof message === "string" && message.trim() ? message : fallback);
+    }
+    if (msg.result?.isError) {
+      const message = msg.result.structuredContent?.error;
+      if (typeof message === "string" && message.trim()) throw new Error(message);
+      const content = msg.result.content;
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (block?.type === "text" && typeof block.text === "string" && block.text.trim())
+            throw new Error(block.text);
+        }
+      }
+      throw new Error(fallback);
+    }
     return msg.result;
   }
   async call<T>(name: string, args: object = {}): Promise<T> {
@@ -42,8 +63,17 @@ export class Sellable {
     return this.call<{count:number; results:Product[]; next_cursor?:string}>("search_catalog",{query,cursor});
   }
   async search(query = "", cursor?: string) { return (await this.searchPage(query, cursor)).results; }
-  propose(mission_id: string, sku: string, qty: number) {
-    return this.call<Proposal>("propose_purchase",{mission_id,items:[{sku,qty}]});
+  getProduct(sku: string) { return this.call<Product>("get_product", {sku}); }
+  getOrder(order_id: string) { return this.call<Order>("get_order", {order_id}); }
+  async listCategories() {
+    return (await this.call<{categories: Record<string, number>}>("list_categories")).categories;
+  }
+  getPolicy() { return this.call<Policy>("get_policy"); }
+  propose(mission_id: string, sku: string, qty: number): Promise<Proposal>;
+  propose(mission_id: string, items: BasketItem[]): Promise<Proposal>;
+  propose(mission_id: string, skuOrItems: string | BasketItem[], qty?: number) {
+    const items = typeof skuOrItems === "string" ? [{sku: skuOrItems, qty}] : skuOrItems;
+    return this.call<Proposal>("propose_purchase", {mission_id, items});
   }
   place(approval_id: string) {
     return this.call<Order | {status:"REFUSED"; reason:string}>("place_order",{approval_id});

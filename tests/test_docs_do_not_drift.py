@@ -15,8 +15,12 @@ superseded documents can be kept without being mistaken for current ones.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import subprocess
+import sys
+import tomllib
 
 import pytest
 
@@ -124,3 +128,60 @@ def test_the_prohibition_exemption_is_narrow():
         "## Things not to say\n\n- 100% secure\n")
     assert "100% secure" not in warning_only, \
         "a don't-say list must not count as making the claim"
+
+
+def test_mcp_readme_has_no_relative_links():
+    """PyPI renders mcp_server/README.md on its own, so relative links break.
+
+    Keep every link in it absolute. A link starting with ../ or ./ would
+    point nowhere on the PyPI page, which is how the screenshots broke.
+    """
+    readme = (REPO / "mcp_server" / "README.md").read_text(encoding="utf-8")
+    assert "](../" not in readme
+    assert "](./" not in readme
+
+
+def _project_version():
+    with (REPO / "pyproject.toml").open("rb") as source:
+        return tomllib.load(source)["project"]["version"]
+
+
+def test_documented_package_pins_match_project():
+    expected = _project_version()
+    docs = set(LIVE_DOCS) - {REPO / "CHANGELOG.md"}
+    for folder in ("examples", "mcp_server", "sdk", "apps"):
+        docs.update((REPO / folder).rglob("*.md"))
+    docs.update((REPO / "mcp_server").rglob("*.html"))
+    for doc in sorted(docs):
+        text = doc.read_text(encoding="utf-8")
+        for pin in re.findall(r"\bsellable[-_]mcp\s*==\s*([\w.+!-]+)", text, re.I):
+            assert pin == expected, f"{doc.relative_to(REPO)} pins {pin}, expected {expected}"
+
+
+def test_registry_versions_match_project():
+    expected = _project_version()
+    manifest = json.loads((REPO / "server.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == expected
+    packages = [p for p in manifest["packages"] if p["identifier"] == "sellable-mcp"]
+    assert packages, "Missing sellable-mcp package in server.json"
+    for package in packages:
+        assert package["version"] == expected
+
+
+def test_server_versions_match_project():
+    from mcp_server import http_server, server
+
+    expected = _project_version()
+    assert server.SERVER_INFO["version"] == expected
+    assert http_server.Handler.server_version == f"sellable-mcp/{expected}"
+    assert f"sellable-mcp=={expected} " in http_server.landing("localhost", False)
+
+
+def test_sandbox_copies_report_the_project_version(tmp_path):
+    """The sandboxes run a copy of the source, with no pyproject.toml and no installed package."""
+    subprocess.run([sys.executable, "deploy/vercel/build.py", "localhost", str(tmp_path / "site")], cwd=REPO, check=True)
+    shown = subprocess.run(
+        [sys.executable, "-c", "from mcp_server.http_server import Handler; print(Handler.server_version)"],
+        cwd=tmp_path / "site", capture_output=True, text=True, check=True)
+    assert shown.stdout.strip() == f"sellable-mcp/{_project_version()}"
+    assert "COPY server.json " in (REPO / "Dockerfile.mcp").read_text(encoding="utf-8")
