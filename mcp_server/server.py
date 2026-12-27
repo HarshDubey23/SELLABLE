@@ -49,6 +49,15 @@ INSTRUCTIONS = (
     "rejected, read the rule_id and hint and adjust the basket; don't try to work around it."
 )
 
+SHOP_PROMPT = {
+    "name": "shop-within-mission",
+    "description": "Shop within a signed mission, from catalog search to an approved order.",
+    "arguments": [
+        {"name": "goal", "description": "What to shop for", "required": False},
+        {"name": "mission_id", "description": "Signed mission to use", "required": False},
+    ],
+}
+
 _ITEMS_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 20,
                  "items": {"type": "object", "additionalProperties": False,
                            "properties": {"sku": {"type": "string"},
@@ -537,10 +546,31 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "initialize":
         asked = (params or {}).get("protocolVersion")
         version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
-        return _result(req_id, {"protocolVersion": version, "capabilities": {"tools": {}},
+        return _result(req_id, {"protocolVersion": version,
+                                "capabilities": {"tools": {}, "prompts": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if method == "ping":
         return _result(req_id, {})
+    if method == "prompts/list":
+        return _result(req_id, {"prompts": [SHOP_PROMPT]})
+    if method == "prompts/get":
+        params = params or {}
+        if params.get("name") != SHOP_PROMPT["name"]:
+            return _error(req_id, -32602, "unknown prompt")
+        args = params.get("arguments", {})
+        allowed = {arg["name"] for arg in SHOP_PROMPT["arguments"]}
+        if not isinstance(args, dict) or any(
+            key not in allowed or not isinstance(value, str) for key, value in args.items()
+        ):
+            return _error(req_id, -32602, "expected optional strings: goal, mission_id")
+        goal = args.get("goal", "").strip() or "Help me shop within a signed mission."
+        lines = [f"Goal: {goal}"]
+        if mission_id := args.get("mission_id", "").strip():
+            lines.append(f"Mission ID: {mission_id}")
+        text = "\n".join(lines) + "\n\n" + INSTRUCTIONS
+        return _result(req_id, {"messages": [
+            {"role": "user", "content": {"type": "text", "text": text}}
+        ]})
     if method == "tools/list":
         return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":

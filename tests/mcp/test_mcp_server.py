@@ -496,6 +496,46 @@ def test_audit_chain_detects_tampering(setup):
     assert bad["ok"] is False and bad["first_bad_seq"] == 1
 
 
+def test_shop_prompt_discovery(tmp_path):
+    c = Client(tmp_path)
+    try:
+        init = c.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                     "clientInfo": {"name": "pytest", "version": "0"}})["result"]
+        assert init["capabilities"]["prompts"] == {}
+        assert "tools" in init["capabilities"]
+        prompt, = c.call("prompts/list")["result"]["prompts"]
+        assert prompt["name"] == "shop-within-mission"
+        assert {a["name"]: a.get("required", False) for a in prompt["arguments"]} == {
+            "goal": False, "mission_id": False,
+        }
+        default = c.call("prompts/get", {"name": prompt["name"]})["result"]
+        assert init["instructions"] in default["messages"][0]["content"]["text"]
+    finally:
+        c.close()
+
+
+def test_shop_prompt_uses_mission_and_instructions(setup):
+    from mcp_server.server import INSTRUCTIONS
+
+    c, mid, _ = setup
+    args = {"goal": "Find a notebook", "mission_id": mid}
+    result = c.call("prompts/get", {"name": "shop-within-mission", "arguments": args})["result"]
+    message, = result["messages"]
+    assert message["role"] == "user"
+    assert message["content"]["type"] == "text"
+    text = message["content"]["text"]
+    assert args["goal"] in text and mid in text and INSTRUCTIONS in text
+
+
+def test_shop_prompt_rejects_invalid_requests(setup):
+    c, _, _ = setup
+    assert c.call("prompts/get", {"name": "nope"})["error"]["code"] == -32602
+    for args in ([], {"goal": 42}, {"mission_id": None}, {"unknown": "value"}):
+        params = {"name": "shop-within-mission", "arguments": args}
+        assert c.call("prompts/get", params)["error"]["code"] == -32602
+    assert c.call("ping")["result"] == {}
+
+
 def test_no_tool_accepts_price_or_payee(setup):
     c, _, _ = setup
     tools = c.call("tools/list")["result"]["tools"]
