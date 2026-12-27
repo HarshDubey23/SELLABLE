@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {Sellable} from './dist/index.js';
 const client = await Sellable.connect(process.env.SELLABLE_AGENT_TOKEN, process.env.MERCHANT_URL);
+await assert.rejects(client.call('get_order', {order_id:'nope'}), /unknown order nope/);
+await assert.rejects(client.call('missing_tool'), /unknown tool: missing_tool/);
 const [mission] = await client.missions();
 assert.equal((await client.search('notebook'))[0].sku,'PAD-21');
 const p = await client.propose(mission.mission_id, 'PAD-21', 1);

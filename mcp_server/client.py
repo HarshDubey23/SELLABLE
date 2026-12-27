@@ -16,6 +16,35 @@ DEFAULT_TIMEOUT = 15
 MAX_HEADER_BYTES = 65536
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
+
+def _message(obj: object, key: str) -> str | None:
+    value = obj.get(key) if isinstance(obj, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _merchant_result(response: object, request_id: int | None) -> dict:
+    fallback = "Merchant request failed"
+    if not isinstance(response, dict) or response.get("id") != request_id:
+        raise RuntimeError(fallback)
+    if "error" in response:
+        raise RuntimeError(_message(response["error"], "message") or fallback)
+
+    result = response.get("result")
+    if not isinstance(result, dict):
+        raise RuntimeError(fallback)
+    if result.get("isError"):
+        message = _message(result.get("structuredContent"), "error")
+        content = result.get("content")
+        if not message and isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    message = _message(block, "text")
+                    if message:
+                        break
+        raise RuntimeError(message or fallback)
+    return result
+
+
 class AsyncClient:
     def __init__(self, token: str, url: str = DEFAULT_MCP_URL) -> None:
         self.u = urlsplit(url)
@@ -119,12 +148,7 @@ class AsyncClient:
             result = json.loads(body)
         except (ValueError, UnicodeDecodeError) as exc:
             raise RuntimeError("Invalid merchant response") from exc
-        if (not isinstance(result, dict) or "error" in result
-                or result.get("id") != request_id
-                or not isinstance(result.get("result"), dict)
-                or result["result"].get("isError")):
-            raise RuntimeError("Merchant request failed")
-        return result["result"]
+        return _merchant_result(result, request_id)
 
     async def call(self, name: str, **arguments) -> dict:
         return (await self._send("tools/call", {"name": name, "arguments": arguments}))["structuredContent"]
@@ -178,9 +202,7 @@ class Client:
             if notify:
                 return
             result = json.load(r)
-        if "error" in result or result.get("id") != payload["id"] or result["result"].get("isError"):
-            raise RuntimeError("Merchant request failed")
-        return result["result"]
+        return _merchant_result(result, payload["id"])
 
     def call(self, name: str, **arguments) -> dict:
         return self._send("tools/call", {"name": name, "arguments": arguments})["structuredContent"]
