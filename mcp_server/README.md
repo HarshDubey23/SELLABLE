@@ -105,7 +105,7 @@ uv sync
 
 Run `sellable-mcp config --client cursor` from the installed environment to
 print a configuration with the absolute executable path. Substitute `claude`,
-`vscode` or `windsurf` for other clients. If you set `SELLABLE_HOME`, the
+`vscode`, `windsurf`, `zed` or `cline` for other clients. If you set `SELLABLE_HOME`, the
 configuration carries its absolute path so the client sees the same missions.
 
 You can also set the executable path by hand:
@@ -210,7 +210,7 @@ SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.
 
 The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP (10 for store checks). A private server without a token answers only programs and web pages on your own computer, so a website you visit cannot use it. Set `SELLABLE_ALLOWED_ORIGINS` to a comma-separated list of addresses to choose which web pages may connect. With a token or `--sandbox`, any page may connect until you set it. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (usually `1`) so the limit applies to the client address the proxy appended to `X-Forwarded-For`; by default that header is ignored, because a client can send any value in it.
 
-`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`) prints the local block
+`sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`, `zed`, `cline`) prints the local block
 for those clients.
 
 ## Give the agent a mission (you, not the agent)

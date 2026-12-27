@@ -691,6 +691,25 @@ def test_cli_config_client(tmp_path):
     assert cli(tmp_path, "config", "--client", "emacs").returncode == 2
 
 
+@pytest.mark.parametrize(("client", "key"), [("zed", "context_servers"), ("cline", "mcpServers")])
+def test_cli_config_zed_and_cline(tmp_path, client, key):
+    server = json.loads(cli(tmp_path, "config").stdout)["mcpServers"]["sellable"]
+    result = cli(tmp_path, "config", "--client", client)
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == {key: {"sellable": server}}
+
+
+def test_cline_installed_command_omits_empty_args(tmp_path, monkeypatch):
+    from mcp_server.cli import _client_config
+
+    entry = tmp_path / "sellable-mcp.exe"
+    entry.touch()
+    monkeypatch.setattr(sys, "argv", [str(entry)])
+    monkeypatch.delenv("SELLABLE_HOME", raising=False)
+    assert _client_config("cline") == {"mcpServers": {"sellable": {"command": str(entry)}}}
+    assert _client_config("zed") == {"context_servers": {"sellable": {"command": str(entry), "args": []}}}
+
+
 @pytest.mark.parametrize("home_name", ["with spaces", "owner's missions", "dollar $HOME"])
 def test_cli_config_vscode_prints_matching_install_command(tmp_path, home_name):
     import shlex
