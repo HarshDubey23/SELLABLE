@@ -205,8 +205,8 @@ The following local configurations were checked on macOS. Tool discovery and ser
 
 Screenshots captured during local setup:
 
-- [Cline](../screenshots/cline-local-mcp.png)
-- [Continue](../screenshots/continue-local-mcp.png)
+- [Cline](https://github.com/HarshDubey23/SELLABLE/blob/main/screenshots/cline-local-mcp.png)
+- [Continue](https://github.com/HarshDubey23/SELLABLE/blob/main/screenshots/continue-local-mcp.png)
 
 Tool discovery was verified in Cline and Continue. An actual tool invocation was not part of this verification.
 
@@ -239,6 +239,11 @@ sellable-mcp serve --http --sandbox --host 0.0.0.0 --port 8765
 # Private: requests require the token
 SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.0.0 --port 8765
 ```
+
+Private HTTP servers bound to an address other than `127.0.0.1`
+or `localhost` require `SELLABLE_MCP_TOKEN` to contain at least
+32 ASCII characters. Generate a token with `openssl rand -hex 24`.
+This requirement does not apply to loopback bindings or `--sandbox`.
 
 The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per client, and a rate limit of 90 requests per minute per IP (10 for store checks). A private server without a token answers only programs and web pages on your own computer, so a website you visit cannot use it. Set `SELLABLE_ALLOWED_ORIGINS` to a comma-separated list of addresses to choose which web pages may connect. With a token or `--sandbox`, any page may connect until you set it. Behind a reverse proxy, set `SELLABLE_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (usually `1`) so the limit applies to the client address the proxy appended to `X-Forwarded-For`; by default that header is ignored, because a client can send any value in it.
 

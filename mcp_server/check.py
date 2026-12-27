@@ -199,7 +199,10 @@ def check_public(payload) -> dict:
 
 
 def _host(store: str) -> str:
-    host = urlsplit(store if "//" in store else f"https://{store}").netloc.lower()
+    address = urlsplit(store if "//" in store else f"https://{store}")
+    if address.scheme not in ("", "http", "https"):
+        raise CannotCheck(f"{_text(store)} is not a web address. Only http and https are supported")
+    host = address.netloc.lower()
     if not HOST.fullmatch(host):
         raise CannotCheck(f"{_text(store)} is not a store address")
     return host

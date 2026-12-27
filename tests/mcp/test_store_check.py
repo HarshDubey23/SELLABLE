@@ -185,6 +185,12 @@ def test_exit_codes_json_and_untrusted_store_text(shop, capsys):
     assert cli.main(["check", "shop.example"]) == 0
 
 
+def test_check_country_trims_surrounding_whitespace(shop, capsys):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--country", " US ", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["country"] == "US"
+
+
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
     title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
     store = shop([[_variant("a")]], {"a": "sold out"})
@@ -468,3 +474,16 @@ def test_refusal_repeats_the_stores_own_words(monkeypatch, body, said):
     with pytest.raises(sc.CannotCheck) as caught:
         sc.check("shop.example")
     assert str(caught.value) == f"{REST}/catalog/search answered HTTP 401{said}"
+
+
+@pytest.mark.parametrize("store", ["ftp://www.allbirds.com", "file://www.allbirds.com",
+                                   "ws://www.allbirds.com", "file:///etc/hosts"])
+def test_only_web_schemes_are_accepted(store):
+    with pytest.raises(sc.CannotCheck, match="http and https"):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["www.allbirds.com", "//www.allbirds.com", "https://www.allbirds.com",
+                                   "http://www.allbirds.com", "HTTPS://www.allbirds.com"])
+def test_web_addresses_resolve_to_the_host(store):
+    assert sc._host(store) == "www.allbirds.com"

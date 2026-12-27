@@ -8,7 +8,7 @@ Use this for evaluation with one trusted operator and one agent, on one host. Th
 
 ## Start with a private CSV
 
-Use a Python 3.12 virtual environment. The merchant service is included from version 2.2.0. From the repository root in PowerShell, run the following commands. For a package-only setup use `python -m pip install --upgrade sellable-mcp` instead of the first line and supply your own CSV path.
+Use a Python 3.12 virtual environment. The merchant service is included from version 2.2.0. From the repository root in PowerShell, run the following commands. For a package-only setup use `python -m pip install --upgrade sellable-mcp` instead of the first line and supply your own CSV path. CSV files require `sku`, `name`, `category`, `stock`, and one price column: either `price_paise` (integer paise) or `price_inr` (rupees with at most two decimals, matching Cart Lab) — not both.
 
 ```powershell
 python -m pip install .
@@ -17,6 +17,17 @@ $env:SELLABLE_REVIEW_TOKEN = python -c "import secrets; print(secrets.token_urls
 $env:SELLABLE_REVIEW_TOKEN | Set-Clipboard
 sellable-merchant csv examples/shop.csv --data "$HOME/.sellable/office" --budget 1000 --allow office --forbid electronics
 ```
+
+On Linux, macOS or WSL, use bash or zsh instead of PowerShell:
+
+```sh
+python -m pip install .
+export SELLABLE_AGENT_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SELLABLE_REVIEW_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+sellable-merchant csv examples/shop.csv --data "$HOME/.sellable/office" --budget 1000 --allow office --forbid electronics
+```
+
+Print the reviewer token only in your own terminal and paste it into the dashboard, then clear it from the terminal scrollback if you can. Give the agent process **only** the agent token.
 
 Open [the local dashboard](http://127.0.0.1:8795/) and paste the reviewer token. Clear the clipboard immediately afterwards. For other shells, set the same two variables using separate randomly generated secrets and launch the same command. Give the agent process **only** the agent token. Do not start the agent as a child of a shell containing reviewer or store secrets.
 
@@ -44,7 +55,7 @@ Provide a read-only [WooCommerce REST API key](https://developer.woocommerce.com
 sellable-merchant woo https://shop.example.org --data ~/.sellable/woo-test --budget 1000 --allow office --forbid electronics
 ```
 
-Both importers stop on invalid published items rather than silently importing incorrect prices. A changed catalog, budget, lifetime or scope requires a new data directory and a new evaluation. Do not use this as persistent accounting across snapshots. Each directory starts its own mission and spend counter.
+Both importers stop on invalid published items rather than silently importing incorrect prices. A changed catalog, budget, lifetime or scope requires a new data directory and a new evaluation. Do not use this as persistent accounting across snapshots. Each directory starts its own mission and spend counter. 
 
 ## Python client
 
