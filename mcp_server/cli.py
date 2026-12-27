@@ -58,6 +58,11 @@ def _audit_limit(value: str) -> int:
     return n
 
 
+def _country_code(value: str) -> str:
+    """argparse type for country codes: ignore pasted surrounding whitespace."""
+    return value.strip().upper()
+
+
 def _print(obj) -> None:
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
@@ -156,7 +161,7 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     output = ck.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -352,10 +357,13 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours) or a.hours <= 0:
             ap.error("--hours must be a positive number")
+        if a.hours * 3600 < 1:
+            ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
-        intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
+        intent = (a.intent if a.intent and a.intent.strip() else
+                  f"Buy {', '.join(categories)} items within {amount}")
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
@@ -397,7 +405,7 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         return 1 if ("valid_categories" in res or "error" in res) else 0
     elif a.cmd == "catalog" and a.action == "get":
         from mcp_server.server import tool_get_product
-        res = tool_get_product(a.sku)
+        res = tool_get_product(a.sku) if a.sku.strip() else {"error": "sku is required"}
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":
@@ -416,6 +424,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                 ap.error("--mission requires a non-empty mission ID")
             _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
+        if a.mission is not None and not a.mission.strip():
+            ap.error("--mission requires a non-empty mission ID")
         entries, report = store.inspect_audit()
         _print(_audit_rows(entries, a.limit, a.mission))
         if not report["ok"]:

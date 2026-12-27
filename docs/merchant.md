@@ -18,6 +18,17 @@ $env:SELLABLE_REVIEW_TOKEN | Set-Clipboard
 sellable-merchant csv examples/shop.csv --data "$HOME/.sellable/office" --budget 1000 --allow office --forbid electronics
 ```
 
+On Linux, macOS or WSL, use bash or zsh instead of PowerShell:
+
+```sh
+python -m pip install .
+export SELLABLE_AGENT_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SELLABLE_REVIEW_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+sellable-merchant csv examples/shop.csv --data "$HOME/.sellable/office" --budget 1000 --allow office --forbid electronics
+```
+
+Print the reviewer token only in your own terminal and paste it into the dashboard, then clear it from the terminal scrollback if you can. Give the agent process **only** the agent token.
+
 Open [the local dashboard](http://127.0.0.1:8795/) and paste the reviewer token. Clear the clipboard immediately afterwards. For other shells, set the same two variables using separate randomly generated secrets and launch the same command. Give the agent process **only** the agent token. Do not start the agent as a child of a shell containing reviewer or store secrets.
 
 Use `http://127.0.0.1:8795/mcp` with Streamable HTTP and an `Authorization: Bearer <agent token>` header. The endpoint is stateless at the transport layer. Your merchant state persists across restarts. In the dashboard, choose **Refresh** after each proposal, verify SKU, quantity, amount, mission and expiry, then approve once or deny. Approval alone never executes an order.
@@ -44,7 +55,7 @@ Provide a read-only [WooCommerce REST API key](https://developer.woocommerce.com
 sellable-merchant woo https://shop.example.org --data ~/.sellable/woo-test --budget 1000 --allow office --forbid electronics
 ```
 
-Both importers stop on invalid published items rather than silently importing incorrect prices. A changed catalog, budget, lifetime or scope requires a new data directory and a new evaluation. Do not use this as persistent accounting across snapshots. Each directory starts its own mission and spend counter.
+Both importers stop on invalid published items rather than silently importing incorrect prices. A changed catalog, budget, lifetime or scope requires a new data directory and a new evaluation. Do not use this as persistent accounting across snapshots. Each directory starts its own mission and spend counter. 
 
 ## Python client
 
