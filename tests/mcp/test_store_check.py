@@ -468,3 +468,16 @@ def test_refusal_repeats_the_stores_own_words(monkeypatch, body, said):
     with pytest.raises(sc.CannotCheck) as caught:
         sc.check("shop.example")
     assert str(caught.value) == f"{REST}/catalog/search answered HTTP 401{said}"
+
+
+@pytest.mark.parametrize("store", ["ftp://www.allbirds.com", "file://www.allbirds.com",
+                                   "ws://www.allbirds.com", "file:///etc/hosts"])
+def test_only_web_schemes_are_accepted(store):
+    with pytest.raises(sc.CannotCheck, match="http and https"):
+        sc._host(store)
+
+
+@pytest.mark.parametrize("store", ["www.allbirds.com", "//www.allbirds.com", "https://www.allbirds.com",
+                                   "http://www.allbirds.com", "HTTPS://www.allbirds.com"])
+def test_web_addresses_resolve_to_the_host(store):
+    assert sc._host(store) == "www.allbirds.com"
