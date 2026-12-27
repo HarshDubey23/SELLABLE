@@ -42,6 +42,10 @@ def home() -> Path:
     return p
 
 
+_JSON_KINDS = {dict: "object", list: "list", str: "string", bool: "boolean",
+               int: "number", float: "number", type(None): "null"}
+
+
 def _read(name: str, default: Any) -> Any:
     db = database.get()
     if db is not None:
@@ -51,9 +55,13 @@ def _read(name: str, default: Any) -> Any:
     if not f.exists():
         return default
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise StoreError(f"{f}: {exc}") from exc
+    if not isinstance(data, dict):
+        kind = _JSON_KINDS.get(type(data), type(data).__name__)
+        raise StoreError(f"{f}: expected a JSON object, got {kind}")
+    return data
 
 
 def _write(name: str, data: Any) -> None:

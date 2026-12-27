@@ -1064,6 +1064,90 @@ def test_cli_names_a_damaged_missions_file_and_leaves_it_alone(tmp_path):
     assert path.read_text(encoding="utf-8") == damaged
 
 
+@pytest.mark.parametrize("filename,value", [
+    (name, value)
+    for name in ("missions.json", "orders.json", "approvals.json")
+    for value in ([], "invalid", 123, True, None)
+])
+def test_cli_rejects_non_object_store_files(tmp_path, filename, value):
+    assert cli(tmp_path, "mission", "new", "--budget", "100",
+               "--category", "books").returncode == 0
+    path = tmp_path / filename
+    payload = json.dumps(value)
+    path.write_text(payload, encoding="utf-8")
+    command = ("orders",) if filename == "orders.json" else ("mission", "list")
+    result = cli(tmp_path, *command)
+    assert result.returncode == 2, result.stderr
+    assert "Traceback" not in result.stderr
+    assert result.stdout == ""
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert str(path) in result.stderr
+    assert "expected a JSON object" in result.stderr
+    assert path.read_text(encoding="utf-8") == payload
+
+
+@pytest.mark.parametrize("filename,value,command", [
+    ("missions.json", {}, ("mission", "list")),
+    ("orders.json", {}, ("orders",)),
+    ("approvals.json", {}, ("mission", "list")),
+])
+def test_cli_accepts_json_object_store_files(tmp_path, filename, value, command):
+    if filename == "approvals.json":
+        assert cli(tmp_path, "mission", "new", "--budget", "100",
+                   "--category", "books").returncode == 0
+    (tmp_path / filename).write_text(json.dumps(value), encoding="utf-8")
+    result = cli(tmp_path, *command)
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("command", [("mission", "list"), ("orders",)])
+def test_cli_missing_store_files_still_work(tmp_path, command):
+    result = cli(tmp_path, *command)
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("filename,command", [
+    ("orders.json", ("orders",)),
+    ("approvals.json", ("mission", "list")),
+])
+def test_cli_invalid_json_store_files_still_exit_2(tmp_path, filename, command):
+    if filename == "approvals.json":
+        assert cli(tmp_path, "mission", "new", "--budget", "100",
+                   "--category", "books").returncode == 0
+    path = tmp_path / filename
+    payload = '{"broken":'
+    path.write_text(payload, encoding="utf-8")
+    result = cli(tmp_path, *command)
+    assert result.returncode == 2, result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert str(path) in result.stderr
+    assert path.read_text(encoding="utf-8") == payload
+
+
+@pytest.mark.parametrize("name,read", [
+    ("missions.json", "missions"),
+    ("orders.json", "orders"),
+    ("approvals.json", "approvals"),
+])
+def test_merchant_database_reads_valid_objects(tmp_path, name, read):
+    import sqlite3
+
+    from mcp_server import store
+
+    db = sqlite3.connect(tmp_path / "merchant.sqlite3")
+    db.execute("CREATE TABLE records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id))")
+    db.execute("INSERT INTO records VALUES(?,?,?)", (name, "m1", json.dumps({"ok": True})))
+    token = store.database.set(db)
+    try:
+        assert getattr(store, read)() == {"m1": {"ok": True}}
+    finally:
+        store.database.reset(token)
+        db.close()
+
+
 def test_stdio_server_answers_parse_errors_and_keeps_going(tmp_path):
     env = {**os.environ, "SELLABLE_HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
     ping = b'{"jsonrpc":"2.0","id":9,"method":"ping"}\n'
