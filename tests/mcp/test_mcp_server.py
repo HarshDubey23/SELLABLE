@@ -496,6 +496,15 @@ def test_audit_chain_detects_tampering(setup):
     assert bad["ok"] is False and bad["first_bad_seq"] == 1
 
 
+def test_every_tool_has_a_non_empty_title(setup):
+    c, _, _ = setup
+    tools = c.call("tools/list")["result"]["tools"]
+    assert tools
+    for tool in tools:
+        title = tool.get("title")
+        assert isinstance(title, str) and title.strip(), tool["name"]
+
+
 def test_no_tool_accepts_price_or_payee(setup):
     c, _, _ = setup
     tools = c.call("tools/list")["result"]["tools"]
