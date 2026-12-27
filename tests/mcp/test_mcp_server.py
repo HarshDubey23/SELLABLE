@@ -776,6 +776,22 @@ def test_cli_mission_new_trims_category_names_and_rejects_trimmed_overlap(tmp_pa
     assert "books is both allowed and forbidden" in overlap.stderr
 
 
+def test_cli_mission_ids_ignore_surrounding_spaces(setup):
+    c, mid, home = setup
+    padded = f"  {mid} \t"
+    shown = json.loads(cli(home, "mission", "inspect", padded).stdout)
+    assert shown["mission_id"] == mid and shown["status"] == "ACTIVE"
+    assert shown == json.loads(cli(home, "mission", "inspect", mid).stdout)
+    revoked = cli(home, "mission", "revoke", padded)
+    assert revoked.returncode == 0, revoked.stderr
+    assert revoked.stdout.strip() == f"revoked {mid}"
+    assert json.loads(cli(home, "mission", "inspect", padded).stdout)["status"] == "REVOKED"
+    unknown = cli(home, "mission", "inspect", "  m_fake  ")
+    assert unknown.returncode == 1 and "unknown mission m_fake" in unknown.stderr
+    assert "  m_fake" not in unknown.stderr
+    assert unknown.stdout == ""
+
+
 def test_cli_mission_inspect(setup):
     c, mid, home = setup
     sku = cheapest(c, "books")
@@ -795,22 +811,6 @@ def test_cli_mission_inspect(setup):
     assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == "REVOKED"
     unknown = cli(home, "mission", "inspect", "m_fake")
     assert unknown.returncode == 1 and "unknown mission" in unknown.stderr
-    assert unknown.stdout == ""
-
-
-def test_cli_mission_ids_ignore_surrounding_spaces(setup):
-    c, mid, home = setup
-    padded = f"  {mid} \t"
-    shown = json.loads(cli(home, "mission", "inspect", padded).stdout)
-    assert shown["mission_id"] == mid and shown["status"] == "ACTIVE"
-    assert shown == json.loads(cli(home, "mission", "inspect", mid).stdout)
-    revoked = cli(home, "mission", "revoke", padded)
-    assert revoked.returncode == 0, revoked.stderr
-    assert revoked.stdout.strip() == f"revoked {mid}"
-    assert json.loads(cli(home, "mission", "inspect", padded).stdout)["status"] == "REVOKED"
-    unknown = cli(home, "mission", "inspect", "  m_fake  ")
-    assert unknown.returncode == 1 and "unknown mission m_fake" in unknown.stderr
-    assert "  m_fake" not in unknown.stderr
     assert unknown.stdout == ""
 
 
