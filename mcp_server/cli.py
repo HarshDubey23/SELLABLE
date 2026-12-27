@@ -284,6 +284,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                 ap.error("--mission requires a non-empty mission ID")
             _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
+        if a.mission is not None and not a.mission.strip():
+            ap.error("--mission requires a non-empty mission ID")
         entries, report = store.inspect_audit()
         _print(_audit_rows(entries, a.limit, a.mission))
         if not report["ok"]:

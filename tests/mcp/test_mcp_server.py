@@ -1047,3 +1047,11 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
+
+
+@pytest.mark.parametrize("mission", ["", "   "])
+def test_cli_audit_log_refuses_blank_mission_filter(tmp_path, mission):
+    result = cli(tmp_path, "audit", "log", "--mission", mission)
+    assert result.returncode == 2
+    assert "--mission requires a non-empty mission ID" in result.stderr
+    assert result.stdout == ""
