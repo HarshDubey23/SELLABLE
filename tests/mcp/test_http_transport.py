@@ -331,3 +331,64 @@ def test_tool_call_with_non_object_params_gets_an_error_reply(sandbox):
     sid = _init(sandbox)
     status, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": [1]}, sid)
     assert status == 200 and reply["id"] == 2 and reply["error"]["code"] == -32602
+
+
+@pytest.mark.parametrize("token", ["", "short", "a" * 31, "é" * 32])
+def test_public_http_rejects_invalid_tokens(tmp_path, token):
+    result = _serve(
+        tmp_path,
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": token},
+    )
+    assert result.returncode == 1
+    assert "32+ ASCII characters" in result.stderr
+    assert "openssl rand -hex 24" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("token", ["a" * 32, "a" * 48])
+def test_public_http_accepts_valid_tokens(tmp_path, token):
+    s = Server(
+        tmp_path,
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": token},
+    )
+    try:
+        assert s.post(INIT)[0] == 401
+        status, _, _ = s.post(
+            INIT,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert status == 200
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_loopback_http_accepts_short_token(tmp_path, host):
+    s = Server(
+        tmp_path,
+        "--host", host,
+        env={"SELLABLE_MCP_TOKEN": "short"},
+    )
+    try:
+        status, _, _ = s.post(
+            INIT,
+            headers={"Authorization": "Bearer short"},
+        )
+        assert status == 200
+    finally:
+        s.close()
+
+
+def test_public_sandbox_does_not_require_token(tmp_path):
+    s = Server(
+        tmp_path,
+        "--sandbox",
+        "--host", "0.0.0.0",
+        env={"SELLABLE_MCP_TOKEN": ""},
+    )
+    try:
+        _init(s)
+    finally:
+        s.close()

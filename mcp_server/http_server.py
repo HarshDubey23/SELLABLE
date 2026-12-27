@@ -361,9 +361,14 @@ def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> Non
     # Without a token, the Origin header is all that separates the user from any website they visit.
     default = "*" if sandbox or Handler.token else ""
     Handler.origins = tuple(o.strip() for o in os.environ.get("SELLABLE_ALLOWED_ORIGINS", default).split(",") if o.strip())
-    if not sandbox and not Handler.token and host not in ("127.0.0.1", "localhost"):
-        raise SystemExit("Refusing to expose your private missions without a token. "
-                         "Set SELLABLE_MCP_TOKEN, bind to 127.0.0.1, or use --sandbox.")
+    if not sandbox and host not in ("127.0.0.1", "localhost"):
+        if len(Handler.token) < 32 or not Handler.token.isascii():
+            raise SystemExit(
+                "Refusing to expose your private missions without a valid token. "
+                 "Set SELLABLE_MCP_TOKEN (32+ ASCII characters; "
+                 "generate one with openssl rand -hex 24), "
+                 "bind to 127.0.0.1, or use --sandbox."
+        )
     if sandbox:
         core.INSTRUCTIONS = (core.INSTRUCTIONS + " This is a public sandbox: the mission was signed "
                              "for this session by the person who configured the server URL, and "
