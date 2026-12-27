@@ -55,6 +55,11 @@ def _audit_limit(value: str) -> int:
     return n
 
 
+def _country_code(value: str) -> str:
+    """argparse type for country codes: ignore pasted surrounding whitespace."""
+    return value.strip().upper()
+
+
 def _print(obj) -> None:
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
@@ -153,7 +158,7 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=str.upper, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     output = ck.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the result as JSON")
