@@ -236,7 +236,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from mcp_server.server import _inr
         budget_paise = round(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
-        intent = a.intent or f"Buy {', '.join(categories)} items within {amount}"
+        intent = (a.intent if a.intent and a.intent.strip() else
+                  f"Buy {', '.join(categories)} items within {amount}")
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
