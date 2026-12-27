@@ -1,6 +1,7 @@
 """The remote MCP transport (Streamable HTTP), driven over real HTTP like a hosted client would."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -100,6 +101,39 @@ def _init(s: Server, path: str = "/mcp") -> str:
     assert sid
     assert s.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)[0] == 202
     return sid
+
+
+def test_http11_reuses_connection_across_requests(sandbox):
+    conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=5)
+    try:
+        conn.request("POST", "/mcp", json.dumps(INIT))
+        sock = conn.sock
+        response = conn.getresponse()
+        assert response.version == 11 and response.status == 200
+        assert len(response.read()) == int(response.headers["Content-Length"])
+        headers = {"Mcp-Session-Id": response.headers["Mcp-Session-Id"]}
+        notification = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        for method, body, status in [("POST", notification, 202), ("DELETE", None, 204),
+                                     ("GET", None, 405)]:
+            conn.request(method, "/mcp", body, headers)
+            response = conn.getresponse()
+            assert response.status == status
+            assert len(response.read()) == int(response.headers["Content-Length"])
+            assert conn.sock is sock
+    finally:
+        conn.close()
+
+
+def test_early_return_closes_connection_with_unread_body(sandbox):
+    conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=5)
+    try:
+        conn.request("POST", "/missing", "{}")
+        response = conn.getresponse()
+        assert response.status == 404
+        assert response.headers["Connection"] == "close"
+        response.read()
+    finally:
+        conn.close()
 
 
 def test_sandbox_session_buys_once_inside_its_signed_mission(sandbox):

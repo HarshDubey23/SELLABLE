@@ -121,12 +121,28 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     server_version = "sellable-mcp/2.2"
     sandbox = False
     token = ""
     origins: tuple[str, ...] = ()  # empty: only pages served from this machine
 
     # ---- helpers ----
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        # A handler can serve multiple requests. Only reuse it after consuming the body.
+        self._body_pending = self.headers.get("Content-Length", "0") != "0"
+        if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1:
+            self.send_error(400, "Unsupported request framing")
+            return False
+        return True
+
+    def _read_body(self, length: int) -> bytes:
+        data = self.rfile.read(length)
+        self._body_pending = len(data) != length
+        return data
+
     def _ip(self) -> str:
         return _client_ip(self.client_address[0], self.headers.get("X-Forwarded-For", ""),
                           _trusted_proxy_hops())
@@ -135,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
               headers: dict[str, str] | None = None) -> None:
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
+        if self._body_pending:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", self._allowed_origin() or "null")
@@ -214,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, json.dumps({"error": "Expected a small JSON request."}))
             try:
                 run = lookup if url.path == "/storefront" else check_public
-                result = run(json.loads(self.rfile.read(int(length))))
+                result = run(json.loads(self._read_body(int(length))))
             except CannotCheck as exc:
                 return self._send(422, json.dumps({"error": f"{exc}."}))
             except (json.JSONDecodeError, UnicodeError, RecursionError):
@@ -251,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_BODY:
             return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
-            payload = json.loads(self.rfile.read(length))
+            payload = json.loads(self._read_body(length))
         except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 
