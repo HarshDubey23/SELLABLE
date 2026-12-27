@@ -6,7 +6,12 @@
   country.replaceChildren(...codes.map(c=>new Option(names.of(c),c)));
   const asked=new URLSearchParams(location.search);
   store.value=asked.get('store')||'';
-  if(codes.includes(asked.get('country')))country.value=asked.get('country');
+  const requested=asked.get('country');
+  if(requested && /^[a-z]{2}$/i.test(requested)){
+    const code=requested.toUpperCase();
+    if(!codes.includes(code))country.add(new Option(names.of(code)||code,code));
+    country.value=code;
+  }
   const words={ok:'Works',fail:'Problem',skip:'Not tested'};
   function row(check){
     const li=document.createElement('li'), state=document.createElement('b'), text=document.createElement('span');

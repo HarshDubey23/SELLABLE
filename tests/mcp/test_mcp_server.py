@@ -103,6 +103,17 @@ def test_default_mission_intent_uses_indian_grouping(tmp_path, budget, paise, ex
     assert mission["intent"] == f"Buy books items within {expected}"
 
 
+@pytest.mark.parametrize(("intent", "expected"), [
+    ("", "Buy books items within ₹100"),
+    ("   ", "Buy books items within ₹100"),
+    ("  Buy a gift  ", "  Buy a gift  "),
+])
+def test_cli_mission_intent_uses_default_for_blank_input(tmp_path, intent, expected):
+    result = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--intent", intent)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["intent"] == expected
+
+
 def test_cli_mission_new_deduplicates_categories_and_forbid_in_order(tmp_path):
     r = cli(
         tmp_path,
@@ -481,21 +492,6 @@ def test_cli_key_folder_reports_path_without_traceback(tmp_path):
     assert key.is_dir()
 
 
-def test_audit_chain_detects_tampering(setup):
-    c, mid, home = setup
-    ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
-    c.tool("place_order", approval_id=ok["approval_id"])
-    assert c.tool("verify_audit_log")["ok"] is True
-    f = home / "audit.jsonl"
-    lines = f.read_text(encoding="utf-8").splitlines()
-    entry = json.loads(lines[1])
-    entry["body"]["total_paise"] = 1
-    lines[1] = json.dumps(entry)
-    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    bad = c.tool("verify_audit_log")
-    assert bad["ok"] is False and bad["first_bad_seq"] == 1
-
-
 def test_shop_prompt_discovery(tmp_path):
     c = Client(tmp_path)
     try:
@@ -534,6 +530,21 @@ def test_shop_prompt_rejects_invalid_requests(setup):
         params = {"name": "shop-within-mission", "arguments": args}
         assert c.call("prompts/get", params)["error"]["code"] == -32602
     assert c.call("ping")["result"] == {}
+
+
+def test_audit_chain_detects_tampering(setup):
+    c, mid, home = setup
+    ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    c.tool("place_order", approval_id=ok["approval_id"])
+    assert c.tool("verify_audit_log")["ok"] is True
+    f = home / "audit.jsonl"
+    lines = f.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(lines[1])
+    entry["body"]["total_paise"] = 1
+    lines[1] = json.dumps(entry)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    bad = c.tool("verify_audit_log")
+    assert bad["ok"] is False and bad["first_bad_seq"] == 1
 
 
 def test_no_tool_accepts_price_or_payee(setup):
@@ -679,6 +690,22 @@ def test_cli_catalog_search_and_get(tmp_path):
     assert got.returncode == 0 and json.loads(got.stdout)["sku"] == res[0]["sku"]
     bad = cli(tmp_path, "catalog", "get", "NOPE-1")
     assert bad.returncode == 1 and "unknown sku" in json.loads(bad.stdout)["error"]
+
+
+@pytest.mark.parametrize("sku", ["", "   "])
+def test_cli_catalog_get_requires_nonblank_sku(tmp_path, sku):
+    result = cli(tmp_path, "catalog", "get", sku)
+    assert result.returncode == 1
+    assert json.loads(result.stdout) == {"error": "sku is required"}
+
+
+def test_cli_catalog_get_accepts_padded_lowercase_sku(tmp_path):
+    search = cli(tmp_path, "catalog", "search", "--category", "books", "--limit", "1")
+    assert search.returncode == 0, search.stderr
+    sku = json.loads(search.stdout)["results"][0]["sku"]
+    result = cli(tmp_path, "catalog", "get", f" {sku.lower()} ")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["sku"] == sku
 
 
 @pytest.mark.parametrize("limit", ["0", "-3", "26", "100"])
@@ -841,13 +868,26 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
     (["--budget", "0.001", "--category", "books"], "--budget must be"),
     (["--budget", "nan", "--category", "books"], "--budget must be"),
     (["--budget", "inf", "--category", "books"], "--budget must be"),
-    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be"),
-    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be"),
+    (["--budget", "100", "--category", "books", "--hours", "-5"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "0"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "nan"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "inf"], "--hours must be a positive number"),
+    (["--budget", "100", "--category", "books", "--hours", "0.0001"], "--hours must be at least 1 second"),
 ])
 def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
     r = cli(tmp_path, "mission", "new", *args)
     assert r.returncode == 2 and message in r.stderr
     assert not (tmp_path / "missions.json").exists()
+    assert not (tmp_path / "audit.jsonl").exists()
+
+
+def test_cli_mission_new_accepts_subhour_lifetime_of_at_least_one_second(tmp_path):
+    r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--hours", "0.001")
+    assert r.returncode == 0, r.stderr
+    mission_id = json.loads(r.stdout)["mission_id"]
+    inspected = cli(tmp_path, "mission", "inspect", mission_id)
+    assert inspected.returncode == 0, inspected.stderr
+    assert json.loads(inspected.stdout)["status"] == "ACTIVE"
 
 
 @pytest.mark.parametrize("damage", [b'{"body":', b'\xff', b'null'])
@@ -1175,3 +1215,11 @@ def test_cli_mission_new_accepts_any_category_case(tmp_path):
     bad = cli(tmp_path, "mission", "new", "--budget", "1000", "--category", "NotACategory")
     assert bad.returncode == 2
     assert "unknown category NotACategory" in bad.stderr
+
+
+@pytest.mark.parametrize("mission", ["", "   "])
+def test_cli_audit_log_refuses_blank_mission_filter(tmp_path, mission):
+    result = cli(tmp_path, "audit", "log", "--mission", mission)
+    assert result.returncode == 2
+    assert "--mission requires a non-empty mission ID" in result.stderr
+    assert result.stdout == ""
