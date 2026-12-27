@@ -10,6 +10,7 @@
     sellable-mcp catalog get <sku>
     sellable-mcp catalog categories
     sellable-mcp orders [--mission <id>]
+    sellable-mcp orders get <order_id>
     sellable-mcp audit verify
     sellable-mcp audit log [--limit 20] [--mission <id>]
     sellable-mcp config [--client claude|cursor|vscode|windsurf]   # MCP client config snippet
@@ -187,6 +188,8 @@ def _run(argv: list[str]) -> int:
     product.add_argument("sku", help="product code from a catalog search")
     orders = command(sub, "orders", "list simulated orders")
     orders.add_argument("--mission", help="return the list_orders JSON object for this mission instead of the full array")
+    order = command(orders.add_subparsers(dest="action"), "get", "show one simulated order by ID")
+    order.add_argument("order_id", help="order ID from the orders list")
     audit = command(sub, "audit", "inspect the audit log and check its integrity")
     au = audit.add_subparsers(dest="action", required=True)
     command(au, "verify", "verify the audit log chain")
@@ -281,7 +284,14 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         _print(res)
         return 1 if "error" in res else 0
     elif a.cmd == "orders":
-        if a.mission is None:
+        if a.action == "get":
+            if a.mission is not None:
+                ap.error("--mission filters the orders list and cannot be used with get")
+            from mcp_server.server import tool_get_order
+            res = tool_get_order(a.order_id)
+            _print(res)
+            return 1 if "error" in res else 0
+        elif a.mission is None:
             _print(list(store.orders().values()))
         else:
             from mcp_server.server import tool_list_orders

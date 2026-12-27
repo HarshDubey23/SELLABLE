@@ -528,7 +528,8 @@ def test_cli_help_describes_commands_and_arguments(tmp_path, monkeypatch):
         "catalog": ["search", "get"],
         "catalog search": ["--query", "--category", "--max-price", "--limit"],
         "catalog get": ["sku"],
-        "orders": ["--mission"],
+        "orders": ["--mission", "get"],
+        "orders get": ["order_id"],
         "audit": ["verify", "log"],
         "audit verify": [],
         "audit log": ["--limit", "--mission"],
@@ -935,6 +936,21 @@ def test_cli_invalid_max_price(tmp_path, price):
     result = cli(tmp_path, "catalog", "search", "--max-price", price)
     assert result.returncode == 2 and "--max-price" in result.stderr
     assert result.stdout == ""
+
+
+def test_cli_orders_get(setup):
+    c, mid, home = setup
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    order = c.tool("place_order", approval_id=proposal["approval_id"])
+    oid = order["order_id"]
+    result = cli(home, "orders", "get", oid)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == c.tool("get_order", order_id=oid)
+
+    missing = cli(home, "orders", "get", "missing")
+    assert missing.returncode == 1
+    assert json.loads(missing.stdout) == {"error": "unknown order missing"}
+    assert cli(home, "orders", "--mission", mid, "get", oid).returncode == 2
 
 
 def test_cli_orders_by_mission_matches_tool(tmp_path):
