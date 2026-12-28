@@ -257,6 +257,8 @@ def test_store_address_reports_internal_whitespace(store):
     "alice:hunter2@shop.example",
     "https://alice:hunter2@shop.example:8443",
     "alice@shop.example",
+    "ftp://alice:hunter2@shop.example",
+    "ftp://alice@shop.example",
 ])
 def test_store_address_rejects_credentials_without_echoing_them(store, monkeypatch, capsys):
     monkeypatch.setattr(sc.socket, "getaddrinfo", lambda *a, **kw: pytest.fail("unexpected DNS lookup"))
