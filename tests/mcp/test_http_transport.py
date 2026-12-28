@@ -7,10 +7,12 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -276,6 +278,124 @@ def test_store_check_route_refuses_bad_input_and_rations_each_client(sandbox):
     assert sandbox.post({**ask, "query": "x"}, path="/check")[0] == 400
     assert [sandbox.post(ask, path="/check")[0] for _ in range(9)] == [422] * 8 + [429]
     assert sandbox.post({}, path="/proof")[0] == 200   # the other tools keep their own allowance
+
+
+@pytest.fixture
+def mocked_origin_server(tmp_path, monkeypatch):
+    """Real loopback HTTP, but none of the four routes call a store or create a purchase."""
+    from mcp_server import check, proof, storefront
+    from mcp_server import http_server as hs
+
+    monkeypatch.setattr(hs, "_hits", {})
+    monkeypatch.setattr(hs, "_sessions", {"fixture": {"home": str(tmp_path), "seen": time.time()}})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setenv("SELLABLE_MCP_QUIET", "1")
+    monkeypatch.setenv("SELLABLE_TRUSTED_PROXY_HOPS", "0")
+    callbacks = {
+        "/check": Mock(return_value={"mock": "/check"}),
+        "/storefront": Mock(return_value={"mock": "/storefront"}),
+        "/proof": Mock(return_value={"mock": "/proof"}),
+        "/mcp": Mock(return_value=json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"mock": "/mcp"}})),
+    }
+    monkeypatch.setattr(check, "check_public", callbacks["/check"])
+    monkeypatch.setattr(storefront, "lookup", callbacks["/storefront"])
+    monkeypatch.setattr(proof, "check", callbacks["/proof"])
+    monkeypatch.setattr(hs.core, "handle_message", callbacks["/mcp"])
+
+    class OriginHandler(hs.Handler):
+        sandbox = True
+        origins = ("https://allowed.example",)
+
+    with hs.ThreadingHTTPServer(("127.0.0.1", 0), OriginHandler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post(path, origin="https://allowed.example"):
+            headers = {"Content-Type": "application/json", "Mcp-Session-Id": "fixture"}
+            if origin is not None:
+                headers["Origin"] = origin
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                body = {"jsonrpc": "2.0", "id": 1, "method": "ping"} if path == "/mcp" else {}
+                conn.request("POST", path, json.dumps(body), headers)
+                response = conn.getresponse()
+                return response.status, response.headers, json.loads(response.read())
+            finally:
+                conn.close()
+
+        try:
+            yield post, callbacks, hs
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+
+
+@pytest.mark.parametrize("path", ["/check", "/storefront", "/proof", "/mcp"])
+def test_blocked_origin_is_forbidden_without_consuming_rate_limit(mocked_origin_server, path):
+    post, callbacks, hs = mocked_origin_server
+    for origin in ("https://blocked.example", "null", "https://allowed.example.evil.example"):
+        status, headers, body = post(path, origin)
+        assert status == 403 and body == {"error": "origin not allowed"}
+        assert "Retry-After" not in headers
+        assert headers["Access-Control-Allow-Origin"] == "null"
+        assert not hs._hits
+        callbacks[path].assert_not_called()
+
+    # An allowed origin and a client with no Origin still reach the mock.
+    for origin in ("https://allowed.example", None):
+        status, headers, body = post(path, origin)
+        assert status == 200
+        assert headers["Access-Control-Allow-Origin"] == (origin or "*")
+        assert (body["result"] if path == "/mcp" else body) == {"mock": path}
+    assert callbacks[path].call_count == 2
+    assert len(hs._hits["127.0.0.1"]) == 2
+    if path == "/check":
+        assert len(hs._hits["check 127.0.0.1"]) == 2
+    else:
+        assert "check 127.0.0.1" not in hs._hits
+
+
+@pytest.mark.parametrize("path", ["/check", "/storefront", "/proof", "/mcp"])
+def test_general_rate_limit_retry_after_and_blocked_origin_precedence(mocked_origin_server, path):
+    post, callbacks, hs = mocked_origin_server
+    key = "127.0.0.1"
+    hs._hits[key] = [time.time()] * (hs.RATE_PER_MIN - 1)
+    assert post(path)[0] == 200
+    assert len(hs._hits[key]) == hs.RATE_PER_MIN
+
+    status, headers, body = post(path)
+    assert status == 429 and "error" in body
+    assert headers["Retry-After"] == ("30" if path == "/mcp" else "60")
+    assert callbacks[path].call_count == 1
+    assert len(hs._hits[key]) == hs.RATE_PER_MIN + 1
+    if path == "/check":
+        assert len(hs._hits["check " + key]) == 1  # the shared limit short-circuits the check limit
+
+    counts = {bucket: list(hits) for bucket, hits in hs._hits.items()}
+    status, headers, body = post(path, "https://blocked.example")
+    assert status == 403 and body == {"error": "origin not allowed"}
+    assert "Retry-After" not in headers
+    assert hs._hits == counts
+    assert callbacks[path].call_count == 1
+
+
+def test_check_specific_rate_limit_retry_after(mocked_origin_server):
+    post, callbacks, hs = mocked_origin_server
+    key = "check 127.0.0.1"
+    hs._hits[key] = [time.time()] * (hs.CHECKS_PER_MIN - 1)
+    assert post("/check")[0] == 200
+    status, headers, body = post("/check")
+    assert status == 429 and "error" in body
+    assert headers["Retry-After"] == "60"
+    assert callbacks["/check"].call_count == 1
+    assert len(hs._hits[key]) == hs.CHECKS_PER_MIN + 1
+    assert len(hs._hits["127.0.0.1"]) == 2
+
+    counts = {bucket: list(hits) for bucket, hits in hs._hits.items()}
+    assert post("/check", "https://blocked.example")[0] == 403
+    assert hs._hits == counts
+    assert post("/storefront")[0] == 200  # only /check has exhausted its separate allowance
+    assert callbacks["/storefront"].call_count == 1
 
 
 def test_spoofed_forwarded_for_does_not_escape_the_rate_limit(sandbox):

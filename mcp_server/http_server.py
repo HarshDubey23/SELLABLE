@@ -234,12 +234,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         url = urlparse(self.path)
         if url.path in ("/storefront", "/check") and self.sandbox:
+            if self._allowed_origin() is None:
+                return self._send(403, json.dumps({"error": "origin not allowed"}))
+            if _limited(self._ip()) or url.path == "/check" and _limited("check " + self._ip(), CHECKS_PER_MIN):
+                return self._send(429, json.dumps({"error": "Wait a minute before trying again."}),
+                                  headers={"Retry-After": "60"})
             from mcp_server.check import CannotCheck, check_public
             from mcp_server.storefront import StoreUnavailable, lookup
 
-            if (self._allowed_origin() is None or _limited(self._ip())
-                    or url.path == "/check" and _limited("check " + self._ip(), CHECKS_PER_MIN)):
-                return self._send(429, json.dumps({"error": "Wait a minute before trying again."}))
             length = self.headers.get("Content-Length", "")
             if (not length.isascii() or not length.isdigit() or len(length) > 4
                     or not 1 <= int(length) <= 2048 or self.headers.get_content_type() != "application/json"):
@@ -257,8 +259,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(502, json.dumps({"error": "Store unavailable. Try again shortly."}))
             return self._send(200, json.dumps(result), headers={"Cache-Control": "no-store"})
         if url.path == "/proof" and self.sandbox:
-            if self._allowed_origin() is None or _limited(self._ip()):
-                return self._send(429, json.dumps({"error": "try again later"}))
+            if self._allowed_origin() is None:
+                return self._send(403, json.dumps({"error": "origin not allowed"}))
+            if _limited(self._ip()):
+                return self._send(429, json.dumps({"error": "try again later"}),
+                                  headers={"Retry-After": "60"})
             from mcp_server.proof import check
             qty = self.headers.get("X-Book-Count", "6")
             if qty not in {"1", "2", "3", "4", "5", "6"}:
