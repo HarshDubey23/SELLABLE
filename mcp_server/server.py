@@ -280,11 +280,20 @@ def _search_cursor(offset: int) -> str:
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_HYPHEN_SPAN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _SEARCH_FILLER_WORDS = frozenset({"a", "an", "the", "about", "for", "of", "on", "with"})
 
 
-def _tokens(text: str) -> frozenset[str]:
+def _word_tokens(text: str) -> frozenset[str]:
     return frozenset(_singular(w) for w in _WORD_RE.findall(text.lower()))
+
+
+def _tokens(text: str) -> frozenset[str]:
+    """Tokenize words plus joined hyphenated compounds (e.g. "t-shirt" -> "tshirt")."""
+    lowered = text.lower()
+    base = _word_tokens(lowered)
+    joined = {_singular(s.replace("-", "")) for s in _HYPHEN_SPAN_RE.findall(lowered)}
+    return frozenset(base | joined)
 
 
 def _index_entry(
@@ -360,7 +369,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 + (1 if w in desc_t else 0)
                 for w in words
             )
-            if fam_t and fam_t == word_set:
+            fam = str((p.get("attributes") or {}).get("family", ""))
+            if fam and (word_set == _word_tokens(fam) or word_set == _word_tokens(fam.replace("-", ""))):
                 score += 12
         hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
     hits.sort(key=lambda h: h[:4])

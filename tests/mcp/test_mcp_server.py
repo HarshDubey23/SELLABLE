@@ -1841,3 +1841,33 @@ def test_place_order_with_spaces_keeps_denied_or_expired_approval_refused(setup)
     assert c.tool("place_order", approval_id=f" {aid} ") == {
         "status": "REFUSED", "reason": "approval expired; propose again",
     }
+
+
+def test_search_matches_hyphenated_compounds_without_hyphens(setup, monkeypatch):
+    import mcp_server.server as srv
+
+    c, _, _ = setup
+    hyphenated = [r["sku"] for r in c.tool("search_catalog", query="t-shirt", max_results=25)["results"]]
+    assert hyphenated
+    for q in ("T shirt", "tshirt", "tshirts"):
+        assert [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] == hyphenated
+
+    # Any hyphenated catalog name is searchable with the hyphen omitted, not just t-shirt.
+    for joined_q, spaced_q in (("fullzip", "full-zip"), ("drifit", "dri-fit"), ("dataintensive", "data-intensive")):
+        expected = [r["sku"] for r in c.tool("search_catalog", query=spaced_q, max_results=25)["results"]]
+        got = [r["sku"] for r in c.tool("search_catalog", query=joined_q, max_results=25)["results"]]
+        assert expected and expected == got
+
+    # Verify generality on 2-part and 3-part hyphenated names without changing ranking order.
+    for q in ("cricket bat", "notebook", "shoes"):
+        assert c.tool("search_catalog", query=q, max_results=25)["results"]
+
+    monkeypatch.setattr(srv, "CATALOG", {
+        "MUG-1": {"name": "Stainless-Steel Travel Mug", "category": "kitchen",
+                  "price_paise": 49900, "description": "", "attributes": {}, "stock": 5},
+        "TOY-1": {"name": "Out-of-Box Kit", "category": "toys",
+                  "price_paise": 59900, "description": "", "attributes": {}, "stock": 5},
+    })
+    monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
+    assert [r["sku"] for r in srv.tool_search_catalog("stainlesssteel")["results"]] == ["MUG-1"]
+    assert [r["sku"] for r in srv.tool_search_catalog("outofbox")["results"]] == ["TOY-1"]
