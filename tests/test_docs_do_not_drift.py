@@ -15,6 +15,7 @@ superseded documents can be kept without being mistaken for current ones.
 """
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
 import re
@@ -139,6 +140,32 @@ def test_mcp_readme_has_no_relative_links():
     readme = (REPO / "mcp_server" / "README.md").read_text(encoding="utf-8")
     assert "](../" not in readme
     assert "](./" not in readme
+
+
+def test_mcp_readme_lists_environment_variables():
+    mcp = REPO / "mcp_server"
+    reads = set()
+    for path in mcp.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in {"os.environ.get", "os.getenv"}:
+                key = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "key"), None)
+            elif (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+                  and ast.unparse(node.value) == "os.environ"):
+                key = node.slice
+            else:
+                continue
+            if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("SELLABLE_"):
+                reads.add(key.value)
+
+    assert reads, "No SELLABLE_ environment reads found in mcp_server/*.py"
+    readme = (mcp / "README.md").read_text(encoding="utf-8")
+    section = readme.partition("## Environment variables\n")[2].strip()
+    table = section.split("\n\n", 1)[0]
+    documented = set(re.findall(r"^\|\s*`(SELLABLE_\w+)`\s*\|", table, re.MULTILINE))
+    missing = sorted(reads - documented)
+    assert documented, f"No environment variable rows in the MCP README table. Missing: {missing}"
+    assert not missing, f"Missing from the MCP README environment variable table: {missing}"
 
 
 def _project_version():

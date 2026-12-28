@@ -240,8 +240,8 @@ sellable-mcp serve --http --sandbox --host 0.0.0.0 --port 8765
 SELLABLE_MCP_TOKEN=$(openssl rand -hex 24) sellable-mcp serve --http --host 0.0.0.0 --port 8765
 ```
 
-Private HTTP servers bound to an address other than `127.0.0.1`
-or `localhost` require `SELLABLE_MCP_TOKEN` to contain at least
+Private HTTP servers bound to a host other than `localhost` or a loopback
+IP address require `SELLABLE_MCP_TOKEN` to contain at least
 32 ASCII characters. Generate a token with `openssl rand -hex 24`.
 This requirement does not apply to loopback bindings or `--sandbox`.
 
@@ -249,6 +249,23 @@ The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per c
 
 `sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`, `gemini`, `codex`, `goose`, `zed`, `cline`) prints the local block
 for those clients.
+
+## Environment variables
+
+| Variable | Purpose | Default | Command or mode that reads it |
+| --- | --- | --- | --- |
+| `SELLABLE_HOME` | Directory for local state. Client configurations include the absolute path when set. | `~/.sellable` if unset or empty | `sellable-mcp` (stdio, local commands, private HTTP fallback) |
+| `SELLABLE_MCP_QUIET` | Set to `1` to suppress HTTP request logs. | Logging enabled for any other value or when unset | `sellable-mcp serve --http` |
+| `SELLABLE_PRIVATE_HOME` | Directory for private HTTP state. | If unset or empty, use `SELLABLE_HOME` or `~/.sellable` | `sellable-mcp serve --http` without `--sandbox` |
+| `SELLABLE_SANDBOX_ROOT` | Parent directory for temporary sandbox sessions. | If unset or empty, `sellable-sandbox` under the system temporary directory | `sellable-mcp serve --http --sandbox` |
+| `SELLABLE_MCP_TOKEN` | Bearer token for private HTTP requests. Private non-loopback bindings require at least 32 ASCII characters. Optional on loopback. Sandbox skips token authentication. | Empty string | `sellable-mcp serve --http` |
+| `SELLABLE_ALLOWED_ORIGINS` | Comma-separated browser origins. An explicitly empty value allows only local origins, even in sandbox mode or with a token. | If unset, `*` with `--sandbox` or a nonempty MCP token, otherwise local origins only | `sellable-mcp serve --http` |
+| `SELLABLE_TRUSTED_PROXY_HOPS` | Number of trusted reverse proxies for client IP detection. Must be a nonnegative integer. At zero, ignore `X-Forwarded-For`. | `0` if unset or blank | `sellable-mcp serve --http` |
+| `SELLABLE_AGENT_TOKEN` | Agent access to `/mcp`. Required, at least 32 ASCII characters. | Empty string | `sellable-merchant` |
+| `SELLABLE_REVIEW_TOKEN` | Operator review access. Required, at least 32 ASCII characters and different from `SELLABLE_AGENT_TOKEN`. | Empty string | `sellable-merchant` |
+
+`sellable-replay` and `python -m mcp_server.proof` save and restore `SELLABLE_HOME`
+while using temporary state. `sellable-merchant` sets it from `--data`.
 
 ## Give the agent a mission (you, not the agent)
 
