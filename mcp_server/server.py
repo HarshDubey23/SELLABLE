@@ -457,7 +457,11 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
         spent = store.spent_paise(mission_id)
         sold = _sold_counts()
         committed = spent + _pending_paise(mission_id, now)
-        short = [s for s, q in basket if q > _stock_left(s, sold)]
+        short = []
+        for s, q in basket:
+            left = _stock_left(s, sold)
+            if q > left:
+                short.append((s, q, left))
         if committed + total > rec["budget_paise"]:
             out.update(decision="REJECT", rule_id="SPEND",
                        reason=f"{_inr(spent)} already spent and {_inr(committed - spent)} held "
@@ -466,7 +470,10 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                        hint=f"remaining budget is {_inr(rec['budget_paise'] - committed)}; "
                             f"place or let expire the approvals you already hold")
         elif short:
-            out.update(decision="REJECT", rule_id="STOCK", reason=f"not enough stock: {short}")
+            details = ", ".join(f"{s} (asked {q}, {left} left)" for s, q, left in short)
+            hint = "choose another product" if any(left == 0 for _, _, left in short) else "try a smaller quantity"
+            out.update(decision="REJECT", rule_id="STOCK", reason=f"not enough stock: {details}",
+                       hint=hint)
         else:
             aid = "apv_" + secrets.token_urlsafe(12)
             approvals = store.approvals()

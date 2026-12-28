@@ -309,6 +309,29 @@ def test_cumulative_spend_is_enforced(setup):
 
 
 
+@pytest.mark.parametrize("items, reason, hint", [
+    ([{"sku": "BOOK-002", "qty": 4}], "BOOK-002 (asked 4, 3 left)", "smaller quantity"),
+    ([{"sku": "BOOK-007", "qty": 1}], "BOOK-007 (asked 1, 0 left)", "another product"),
+    ([{"sku": "BOOK-002", "qty": 4}, {"sku": "BOOK-007", "qty": 1}],
+     "BOOK-002 (asked 4, 3 left), BOOK-007 (asked 1, 0 left)", "another product"),
+])
+def test_stock_refusal_lists_shortages_without_approval(setup, items, reason, hint):
+    c, mid, home = setup
+    sold = [{"sku": sku, "qty": c.tool("get_product", sku=sku)["stock_left"] - left}
+            for sku, left in (("BOOK-002", 3), ("BOOK-007", 0))]
+    orders = {"previous": {"mission_id": "other", "items": sold}}
+    (home / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
+
+    result = c.tool("propose_purchase", mission_id=mid, items=items)
+    assert result["decision"] == "REJECT"
+    assert result["rule_id"] == "STOCK"
+    assert result["reason"] == f"not enough stock: {reason}"
+    assert hint in result["hint"]
+    assert "approval_id" not in result
+    approvals = home / "approvals.json"
+    assert not approvals.exists() or json.loads(approvals.read_text(encoding="utf-8")) == {}
+
+
 def test_two_approvals_cannot_sell_more_than_the_stock(tmp_path):
     # Approvals do not reserve stock, so place_order checks it again (issue #39).
     r = cli(tmp_path, "mission", "new", "--budget", "20000", "--category", "books", "--hours", "1")
