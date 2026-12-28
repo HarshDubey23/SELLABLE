@@ -258,6 +258,78 @@ def test_local_import_csv_price_paise_still_requires_digits_only(tmp_path: Path,
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="Invalid CSV row 2"):
+    with pytest.raises(ValueError, match=r"row 2: price_paise"):
         local(csv_file)
 
+def test_invalid_csv_stock_identifies_column(tmp_path):
+    csv_file = tmp_path / "invalid_stock.csv"
+    csv_file.write_text(
+        "sku,name,category,price_paise,stock\n"
+        "ABC,Notebook,Stationery,5000,ten\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"row 2: stock"):
+        local(csv_file)
+
+
+@pytest.mark.parametrize(("price", "stock", "column"), [
+    ("5000", "5.5", "stock"),
+    ("5000", "-1", "stock"),
+    ("5000", "", "stock"),
+    ("ten", "5", "price_paise"),
+    ("5.5", "5", "price_paise"),
+    ("-1", "5", "price_paise"),
+    ("", "5", "price_paise"),
+    ("0", "5", "price_paise"),
+])
+def test_csv_bad_cells_identify_column(tmp_path, price, stock, column):
+    path = tmp_path / "products.csv"
+    path.write_text(
+        f"sku,name,category,price_paise,stock\nABC,Book,books,{price},{stock}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=rf"row 2: {column}"):
+        local(path)
+
+
+def test_csv_whitespace_in_numeric_cells(tmp_path):
+    path = tmp_path / "products.csv"
+    path.write_text(
+        "sku,name,category,price_paise,stock\nABC,Book,books, 5000 , 5 \n",
+        encoding="utf-8",
+    )
+    result = local(path)
+    assert result["ABC"]["price_paise"] == 5000
+    assert result["ABC"]["stock"] == 5
+
+
+def test_csv_extra_cells_have_clear_error(tmp_path):
+    path = tmp_path / "products.csv"
+    path.write_text(
+        "sku,name,category,price_paise,stock\nABC,Book,books,5000,5,extra\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="row 2: too many CSV cells"):
+        local(path)
+
+
+@pytest.mark.parametrize("price", ["ten", "", "1.234", "0", "1,2"])
+def test_csv_inr_errors_identify_column(tmp_path, price):
+    path = tmp_path / "products.csv"
+    path.write_text(
+        f'sku,name,category,price_inr,stock\nABC,Book,books,"{price}",5\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="row 2: price_inr"):
+        local(path)
+
+
+def test_csv_invalid_cell_error_redacts_sensitive_text(tmp_path):
+    path = tmp_path / "products.csv"
+    path.write_text(
+        "sku,name,category,price_paise,stock\nABC,Book,books,5000,password=secret123\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="row 2: stock") as err:
+        local(path)
+    assert "secret123" not in str(err.value)

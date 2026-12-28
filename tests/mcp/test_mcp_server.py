@@ -460,6 +460,35 @@ def test_invalid_baskets_are_rejected_and_audited(setup):
     assert ok["decision"] == "APPROVE", ok
 
 
+def test_propose_purchase_rejection_reasons_name_bad_field(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+    valid_items = [{"sku": sku, "qty": 1}]
+
+    long_justification = "x" * 501
+    for bad_just in (long_justification, 123):
+        r = c.tool("propose_purchase", mission_id=mid, items=valid_items, justification=bad_just)
+        assert r["decision"] == "REJECT" and r["rule_id"] == "INVALID_BASKET"
+        assert "justification" in r["reason"]
+        assert "500" in r["reason"]
+
+    r_mid = c.tool("propose_purchase", mission_id=123, items=valid_items, justification="ok")
+    assert r_mid["decision"] == "REJECT" and r_mid["rule_id"] == "INVALID_BASKET"
+    assert "mission_id" in r_mid["reason"]
+
+    r_items = c.tool("propose_purchase", mission_id=mid, items=[], justification="ok")
+    assert r_items["decision"] == "REJECT" and r_items["rule_id"] == "INVALID_BASKET"
+    assert r_items["reason"] == "Use 1–20 lines with only a SKU and integer quantity from 1 to 50."
+
+    log = (home / "audit.jsonl").read_text(encoding="utf-8")
+    assert long_justification not in log
+    bodies = [json.loads(line)["body"] for line in log.splitlines()]
+    invalid = [b for b in bodies if b.get("rule_id") == "INVALID_BASKET"]
+    assert len(invalid) == 4
+    assert any(b.get("mission_id") is None for b in invalid)
+    assert c.tool("verify_audit_log")["ok"] is True
+
+
 def test_editing_the_budget_on_disk_breaks_the_signature(setup):
     c, mid, home = setup
     f = home / "missions.json"
@@ -1077,6 +1106,24 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
     assert not (tmp_path / "audit.jsonl").exists()
 
 
+@pytest.mark.parametrize("budget, paise", [
+    ("₹2,000", 200_000), ("2,000", 200_000), ("1,00,000", 10_000_000),
+])
+def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["budget_paise"] == paise
+
+
+@pytest.mark.parametrize("budget", ["2,00", "0,500", "1,2", "₹-500", "abc"])
+def test_cli_mission_new_refuses_malformed_budget(tmp_path, budget):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 2 and "Traceback" not in r.stderr
+    assert "--budget must be an amount in rupees such as 2000 or" in r.stderr
+    assert not (tmp_path / "missions.json").exists()
+    assert not (tmp_path / "audit.jsonl").exists()
+
+
 def test_cli_mission_new_accepts_subhour_lifetime_of_at_least_one_second(tmp_path):
     before = time.time()
     r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--hours", "0.001")
@@ -1545,16 +1592,26 @@ def test_cli_audit_log_refuses_blank_mission_filter(tmp_path, mission):
 
 def test_doctor_fresh_home_runs_and_reports_all_checks(tmp_path):
     r = cli(tmp_path, "doctor")
-    assert r.returncode != 0, r.stderr
+    assert r.returncode == 0, r.stderr
     assert "Traceback" not in r.stderr
     assert "SELLABLE MCP Doctor" in r.stdout
     assert "[PASS] Python version:" in r.stdout
     assert "[PASS] Package version:" in r.stdout
     assert f"[PASS] SELLABLE_HOME: {tmp_path}" in r.stdout
     assert "[PASS] SELLABLE_HOME is writable" in r.stdout
-    assert "[FAIL] Signing key missing" in r.stdout
+    assert "[PASS] Signing key: none yet" in r.stdout
     assert "[PASS] Active missions: 0" in r.stdout
     assert "[PASS] Audit verification passed" in r.stdout
+    assert "Overall status: HEALTHY" in r.stdout
+    assert not (tmp_path / "key").exists()
+
+
+def test_doctor_reports_a_lost_signing_key(tmp_path):
+    assert cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books").returncode == 0
+    (tmp_path / "key").unlink()
+    r = cli(tmp_path, "doctor")
+    assert r.returncode == 1, r.stderr
+    assert "[FAIL] Signing key missing" in r.stdout
     assert "Overall status: UNHEALTHY" in r.stdout
 
 

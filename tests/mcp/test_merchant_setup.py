@@ -1,5 +1,8 @@
 import errno
+import json
 import subprocess
+import threading
+from http.client import HTTPConnection
 
 import pytest
 
@@ -12,13 +15,13 @@ CATALOG = (
 )
 
 
-def run_main(monkeypatch, capsys, tmp_path, *argv, port=0):
+def run_main(monkeypatch, capsys, tmp_path, *argv, port=0, budget="1000"):
     monkeypatch.setenv("SELLABLE_AGENT_TOKEN", "a" * 32)
     monkeypatch.setenv("SELLABLE_REVIEW_TOKEN", "b" * 32)
     monkeypatch.setattr(
         "sys.argv",
         ["sellable-merchant", *argv, "--data", str(tmp_path / "data"),
-         "--budget", "1000", "--port", str(port)],
+         "--budget", budget, "--port", str(port)],
     )
     with pytest.raises(SystemExit) as exit_info:
         merchant.main()
@@ -102,6 +105,42 @@ def test_main_negative_port(monkeypatch, capsys, tmp_path):
     err = run_main(monkeypatch, capsys, tmp_path,
                    "csv", write_catalog(tmp_path), "--allow", "office", port=-1)
     assert "cannot listen on 127.0.0.1:-1" in err
+
+
+@pytest.mark.parametrize("budget, rupees", [
+    ("₹2,000", 2000), ("2,000", 2000), ("1,00,000", 100_000),
+])
+def test_main_accepts_rupee_formatted_budget(monkeypatch, capsys, tmp_path, budget, rupees):
+    seen = []
+
+    def stop(products, budget, *policy):
+        seen.append(budget)
+        raise ValueError("stopped before serving")
+
+    monkeypatch.setattr(merchant, "initialize", stop)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget=budget)
+    assert "stopped before serving" in err
+    assert seen == [rupees] and type(seen[0]) is int
+
+
+@pytest.mark.parametrize("budget", [
+    "2,00", "0,500", "1,2", "₹-500", "abc", "2000.50", "2,000.50", "₹2,000.00",
+])
+def test_main_refuses_malformed_or_fractional_budget(monkeypatch, capsys, tmp_path, budget):
+    def unreachable(*args):
+        raise AssertionError("a refused budget reached initialize")
+
+    monkeypatch.setattr(merchant, "initialize", unreachable)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget=budget)
+    assert f"--budget must be a whole amount in rupees such as 2000 or ₹2,000, got {budget!r}" in err
+
+
+def test_main_grouped_budget_keeps_the_upper_limit(monkeypatch, capsys, tmp_path):
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget="1,00,00,00,001")
+    assert "budget must be between 1 and 1000000000 INR (got 1000000001)" in err
 
 
 def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
@@ -208,3 +247,84 @@ def test_get_root_with_wrong_host_or_origin_explains_expected_address(
             conn.close()
         finally:
             httpd.shutdown()
+
+
+@pytest.fixture
+def merchant_http(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    with merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler) as http:
+        http.agent = "a" * 32
+        http.operator = "b" * 32
+        worker = threading.Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        client = HTTPConnection("127.0.0.1", http.server_port, timeout=5)
+        try:
+            yield client
+        finally:
+            client.close()
+            http.shutdown()
+            worker.join()
+
+
+def test_merchant_get_mcp(merchant_http):
+    merchant_http.request("GET", "/mcp")
+    response = merchant_http.getresponse()
+    assert response.status == 405
+    assert response.getheader("Allow") == "POST"
+    assert json.loads(response.read())["error"]
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/reviews", "/decide"])
+def test_merchant_wrong_token(merchant_http, path):
+    secret = "wrong-token"
+    # The server rejects unauthorized requests before reading the body.
+    merchant_http.request("POST", path, headers={
+        "Authorization": f"Bearer {secret}", "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 401
+    assert response.getheader("WWW-Authenticate") == "Bearer"
+    raw = response.read()
+    assert json.loads(raw)["error"]
+    assert secret.encode() not in raw
+
+
+@pytest.mark.parametrize(("length", "content_type", "status", "reason"), [
+    ("65537", "application/json", 413, "size"),
+    ("0", "application/json", 400, "length"),
+    ("-1", "application/json", 400, "length"),
+    ("invalid", "application/json", 400, "length"),
+    (None, "application/json", 400, "length"),
+    ("2", "text/plain", 400, "Content-Type"),
+])
+def test_merchant_invalid_request(merchant_http, length, content_type, status, reason):
+    merchant_http.putrequest("POST", "/mcp")
+    merchant_http.putheader("Authorization", "Bearer " + "a" * 32)
+    merchant_http.putheader("Content-Type", content_type)
+    if length is not None:
+        merchant_http.putheader("Content-Length", length)
+    # The handler should reject before attempting to read an invalid body.
+    merchant_http.endheaders()
+    response = merchant_http.getresponse()
+    assert response.status == status
+    assert response.getheader("Content-Type") == "application/json"
+    assert reason.lower() in json.loads(response.read())["error"].lower()
+
+
+def test_merchant_valid_requests_unchanged(merchant_http):
+    merchant_http.request("GET", "/")
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert response.getheader("Allow") is None
+    assert response.getheader("Content-Type").startswith("text/html")
+    assert response.read()
+
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    merchant_http.request("POST", "/mcp", body, {
+        "Authorization": "Bearer " + "a" * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert response.getheader("WWW-Authenticate") is None
+    assert json.loads(response.read()) == {"jsonrpc": "2.0", "id": 1, "result": {}}
