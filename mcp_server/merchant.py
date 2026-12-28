@@ -38,11 +38,19 @@ def initialize(products, budget, allowed, forbidden, hours):
     if not allowed:
         raise ValueError("at least one --allow category is required")
     by_casefold = {category.casefold(): category for category in sorted(categories)}
-    for category in allowed + forbidden:
-        if category.casefold() not in by_casefold:
-            raise ValueError(f"unknown category {category}; the catalog has: {', '.join(sorted(categories))}")
-    allowed = [category if category in categories else by_casefold[category.casefold()] for category in allowed]
-    forbidden = [category if category in categories else by_casefold[category.casefold()] for category in forbidden]
+
+    def normalize(names):
+        resolved = []
+        for raw in names:
+            name = raw.strip()
+            if not name or name.casefold() not in by_casefold:
+                reason = f"unknown category {name}" if name else "blank category"
+                raise ValueError(f"{reason}; the catalog has: {', '.join(sorted(categories))}")
+            resolved.append(name if name in categories else by_casefold[name.casefold()])
+        return list(dict.fromkeys(resolved))
+
+    allowed = normalize(allowed)
+    forbidden = normalize(forbidden)
     overlap = sorted(set(allowed) & set(forbidden))
     if overlap:
         raise ValueError(f"category {overlap[0]} is both allowed and forbidden")

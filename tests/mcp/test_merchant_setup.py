@@ -117,6 +117,8 @@ def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
     ({"A1": {"category": "office"}}, 1000, [], [], 24, "--allow category is required"),
     ({"A1": {"category": "office"}}, 1000, ["office"], ["books"], 24,
      "unknown category books; the catalog has: office"),
+    ({"A1": {"category": "office"}}, 1000, ["   "], [], 24,
+     "blank category; the catalog has: office"),
     ({"A1": {"category": "office"}}, 1000, ["office"], ["office"], 24,
      "category office is both allowed and forbidden"),
 ])
@@ -142,17 +144,21 @@ def test_cli_query_explains_a_shopify_failure(monkeypatch, failure, message):
 
 def test_initialize_normalizes_categories_and_reuses_snapshot(tmp_path, monkeypatch):
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
-    products = {"A1": {"category": "office"}, "B1": {"category": "electronics"}}
+    products = {"A1": {"category": "office"}, "B1": {"category": "electronics"},
+                "C1": {"category": "stationery"}}
 
     monkeypatch.setattr(merchant.server, "CATALOG", {})
-    merchant.initialize(products, 1000, ["Office"], ["Electronics"], 24)
+    merchant.initialize(products, 1000, [" Stationery ", "Office", "stationery", " office "],
+                        ["Electronics ", " electronics"], 24)
     with merchant.transaction():
         missions = merchant.store.missions()
     mission, = missions.values()
-    assert mission["allowed_categories"] == ["office"]
+    # The store sorts signed lists, but the review text follows the input order.
+    assert mission["allowed_categories"] == ["office", "stationery"]
+    assert mission["intent"] == "Merchant review: stationery, office"
     assert mission["forbidden_categories"] == ["electronics"]
 
-    merchant.initialize(products, 1000, ["office"], ["ELECTRONICS"], 24)
+    merchant.initialize(products, 1000, ["Stationery", "office"], ["ELECTRONICS"], 24)
     with merchant.transaction():
         assert merchant.store.missions() == missions
 
@@ -160,4 +166,4 @@ def test_initialize_normalizes_categories_and_reuses_snapshot(tmp_path, monkeypa
 def test_initialize_refuses_case_insensitive_category_overlap():
     products = {"A1": {"category": "office"}}
     with pytest.raises(ValueError, match="category office is both allowed and forbidden"):
-        merchant.initialize(products, 1000, ["Office"], ["office"], 24)
+        merchant.initialize(products, 1000, [" Office"], ["office "], 24)
