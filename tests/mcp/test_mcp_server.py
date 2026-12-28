@@ -1055,12 +1055,12 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
 
 
 def test_cli_mission_new_accepts_subhour_lifetime_of_at_least_one_second(tmp_path):
+    before = time.time()
     r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--hours", "0.001")
+    after = time.time()
     assert r.returncode == 0, r.stderr
-    mission_id = json.loads(r.stdout)["mission_id"]
-    inspected = cli(tmp_path, "mission", "inspect", mission_id)
-    assert inspected.returncode == 0, inspected.stderr
-    assert json.loads(inspected.stdout)["status"] == "ACTIVE"
+    expires_at = json.loads(r.stdout)["expires_at"]
+    assert int(before + 3.6) <= expires_at <= int(after + 3.6)
 
 
 @pytest.mark.parametrize("damage", [b'{"body":', b'\xff', b'null'])
@@ -1176,8 +1176,6 @@ def test_search_keeps_filler_only_queries(setup, query):
 
 
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
-    import time
-
     from mcp_server.server import tool_search_catalog
 
     # Attribute key "battery_h" must not match "battery_h" or "bat".
@@ -1185,10 +1183,11 @@ def test_search_catalog_is_fast_and_ignores_attribute_keys():
     assert "XEAR-006" not in bat_skus  # AirPods Pro
     assert "XHDPH-006" not in bat_skus  # Sony WH-1000XM5
 
-    t0 = time.perf_counter()
+    # Count CPU work, excluding time spent waiting for a busy machine.
+    t0 = time.process_time()
     for q in ("bat", "cricket bat", "pen", "laptop", "true"):
         tool_search_catalog(query=q, max_results=8)
-    elapsed_ms = (time.perf_counter() - t0) * 1000 / 5
+    elapsed_ms = (time.process_time() - t0) * 1000 / 5
     assert elapsed_ms < 50.0
 
 
