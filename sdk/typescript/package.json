@@ -12,11 +12,11 @@
   "engines": {
     "node": ">=22"
   },
- "scripts": {
+ "scripts":  {
   "build": "tsc -p .",
   "test": "node test.mjs",
   "test:integration": "node check.mjs"
-},
+  },
   "devDependencies": {
     "typescript": "7.0.2"
   }
