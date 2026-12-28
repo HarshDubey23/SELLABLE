@@ -18,7 +18,6 @@ on PyPI as `sellable-mcp`.
 - Cart Lab reads the columns of a catalog CSV by name, so they can be in any order and extra ones are ignored. It names a missing column (#404, by [Akshit926](https://github.com/Akshit926)).
 
 ### Fixed
-- The store check refuses country codes that are not ISO 3166-1 countries, and suggests `GB` for `UK`, instead of sending them to the store (#395, by [zhuzihao0912-ui](https://github.com/zhuzihao0912-ui)).
 - The Python and TypeScript merchant clients refuse an endpoint with a password, query or fragment (#454, by [imanhaikal](https://github.com/imanhaikal)).
 - CSV errors in Cart Lab name the row that a spreadsheet shows, also after a blank line (#458, by [imanhaikal](https://github.com/imanhaikal)).
 - Order review in Cart Lab accepts an orders CSV with empty rows, empty columns at the end or capitals in the header (#457, by [Alexander683](https://github.com/Alexander683)).
