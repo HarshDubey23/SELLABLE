@@ -310,14 +310,16 @@ def mocked_origin_server(tmp_path, monkeypatch):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
-        def post(path, origin="https://allowed.example"):
+        def post(path, origin="https://allowed.example", refused=False):
+            # A refusal is sent before the body is read, and /proof never reads one. Closing with
+            # an unread body can reset the connection on Windows, so send none in those cases.
             headers = {"Content-Type": "application/json", "Mcp-Session-Id": "fixture"}
             if origin is not None:
                 headers["Origin"] = origin
             conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
             try:
                 body = {"jsonrpc": "2.0", "id": 1, "method": "ping"} if path == "/mcp" else {}
-                conn.request("POST", path, json.dumps(body), headers)
+                conn.request("POST", path, None if refused or path == "/proof" else json.dumps(body), headers)
                 response = conn.getresponse()
                 return response.status, response.headers, json.loads(response.read())
             finally:
@@ -334,7 +336,7 @@ def mocked_origin_server(tmp_path, monkeypatch):
 def test_blocked_origin_is_forbidden_without_consuming_rate_limit(mocked_origin_server, path):
     post, callbacks, hs = mocked_origin_server
     for origin in ("https://blocked.example", "null", "https://allowed.example.evil.example"):
-        status, headers, body = post(path, origin)
+        status, headers, body = post(path, origin, refused=True)
         assert status == 403 and body == {"error": "origin not allowed"}
         assert "Retry-After" not in headers
         assert headers["Access-Control-Allow-Origin"] == "null"
@@ -363,7 +365,7 @@ def test_general_rate_limit_retry_after_and_blocked_origin_precedence(mocked_ori
     assert post(path)[0] == 200
     assert len(hs._hits[key]) == hs.RATE_PER_MIN
 
-    status, headers, body = post(path)
+    status, headers, body = post(path, refused=True)
     assert status == 429 and "error" in body
     assert headers["Retry-After"] == ("30" if path == "/mcp" else "60")
     assert callbacks[path].call_count == 1
@@ -372,7 +374,7 @@ def test_general_rate_limit_retry_after_and_blocked_origin_precedence(mocked_ori
         assert len(hs._hits["check " + key]) == 1  # the shared limit short-circuits the check limit
 
     counts = {bucket: list(hits) for bucket, hits in hs._hits.items()}
-    status, headers, body = post(path, "https://blocked.example")
+    status, headers, body = post(path, "https://blocked.example", refused=True)
     assert status == 403 and body == {"error": "origin not allowed"}
     assert "Retry-After" not in headers
     assert hs._hits == counts
@@ -384,7 +386,7 @@ def test_check_specific_rate_limit_retry_after(mocked_origin_server):
     key = "check 127.0.0.1"
     hs._hits[key] = [time.time()] * (hs.CHECKS_PER_MIN - 1)
     assert post("/check")[0] == 200
-    status, headers, body = post("/check")
+    status, headers, body = post("/check", refused=True)
     assert status == 429 and "error" in body
     assert headers["Retry-After"] == "60"
     assert callbacks["/check"].call_count == 1
@@ -392,7 +394,7 @@ def test_check_specific_rate_limit_retry_after(mocked_origin_server):
     assert len(hs._hits["127.0.0.1"]) == 2
 
     counts = {bucket: list(hits) for bucket, hits in hs._hits.items()}
-    assert post("/check", "https://blocked.example")[0] == 403
+    assert post("/check", "https://blocked.example", refused=True)[0] == 403
     assert hs._hits == counts
     assert post("/storefront")[0] == 200  # only /check has exhausted its separate allowance
     assert callbacks["/storefront"].call_count == 1
