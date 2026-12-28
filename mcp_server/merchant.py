@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             return self.reply(400, {"error": "Content-Type must be application/json"})
         try:
-            msg = json.loads(self.rfile.read(size).decode("utf-8"))
+            msg = json.loads(self.rfile.read(size))
         except UnicodeDecodeError:
             return self.reply(400, {"error": "Invalid UTF-8"})
         except ValueError:

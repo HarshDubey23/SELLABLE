@@ -383,3 +383,13 @@ def test_merchant_body_errors(merchant_http, monkeypatch, path, body, error):
     response = merchant_http.getresponse()
     assert response.status == 400
     assert json.loads(response.read()) == {"error": error}
+
+
+def test_merchant_accepts_a_body_with_a_utf8_bom(merchant_http):
+    merchant_http.request("POST", "/mcp", b'\xef\xbb\xbf{"jsonrpc":"2.0","id":1,"method":"ping"}', {
+        "Authorization": "Bearer " + "a" * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert json.loads(response.read())["result"] == {}
