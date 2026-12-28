@@ -475,9 +475,11 @@ def test_cli_mission_revoke_is_idempotent(setup):
     assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == "REVOKED"
 
 
-@pytest.mark.parametrize("action", ["revoke", "inspect"])
-def test_cli_unknown_mission_reports_to_stderr(tmp_path, action):
-    result = cli(tmp_path, "mission", action, "m_fake")
+@pytest.mark.parametrize("command", [
+    ("mission", "revoke"), ("mission", "inspect"), ("orders", "--mission"), ("audit", "log", "--mission"),
+])
+def test_cli_unknown_mission_reports_to_stderr(tmp_path, command):
+    result = cli(tmp_path, *command, "m_fake")
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr.strip() == "unknown mission m_fake"
@@ -837,7 +839,9 @@ def test_cli_audit_log(setup):
     assert [x["type"] for x in rows] == ["MISSION_SIGNED", "PROPOSAL", "ORDER"]
     assert rows[0]["actor"] == "user-cli" and rows[1]["status"] == "APPROVE"
     assert rows[2]["status"] == f"PAID {order['order_id']}" and rows[2]["mission_id"] == mid
-    assert json.loads(cli(home, "audit", "log", "--mission", "m_fake").stdout) == []
+    filtered = cli(home, "audit", "log", "--mission", mid)
+    assert filtered.returncode == 0, filtered.stderr
+    assert json.loads(filtered.stdout) == [row for row in rows if row["mission_id"] == mid]
     last = json.loads(cli(home, "audit", "log", "--limit", "1").stdout)
     assert [x["type"] for x in last] == ["ORDER"]
 
@@ -1268,20 +1272,33 @@ def test_cli_orders_get(setup):
         assert json.loads(blank.stdout) == {"error": "order id is required"}
 
 
-def test_cli_orders_by_mission_matches_tool(tmp_path):
-    orders = {"a": {"mission_id": "m_a", "created_at": 3},
+def test_cli_orders_by_mission_matches_tool(setup):
+    client, mid, home = setup
+    orders = {"a": {"mission_id": mid, "created_at": 3},
               "b": {"mission_id": "m_b", "created_at": 2},
-              "c": {"mission_id": "m_a", "created_at": 1}}
-    (tmp_path / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
-    assert json.loads(cli(tmp_path, "orders").stdout) == list(orders.values())
-    client = Client(tmp_path)
-    try:
-        for mission in ("m_a", "m_missing"):
-            result = cli(tmp_path, "orders", "--mission", mission)
-            assert result.returncode == 0, result.stderr
-            assert json.loads(result.stdout) == client.tool("list_orders", mission_id=mission)
-    finally:
-        client.close()
+              "c": {"mission_id": mid, "created_at": 1}}
+    (home / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
+    assert json.loads(cli(home, "orders").stdout) == list(orders.values())
+    result = cli(home, "orders", "--mission", mid)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == client.tool("list_orders", mission_id=mid)
+
+
+def test_cli_known_mission_with_no_orders_or_events(setup):
+    _, mid, home = setup
+    (home / "audit.jsonl").unlink()  # Remove the signing event from this temporary store.
+    for command, expected in [(("orders",), {"orders": []}), (("audit", "log"), [])]:
+        result = cli(home, *command, "--mission", mid)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == expected
+
+
+def test_cli_damaged_audit_takes_priority_over_unknown_mission(tmp_path):
+    (tmp_path / "audit.jsonl").write_text("broken\n", encoding="utf-8")
+    result = cli(tmp_path, "audit", "log", "--mission", "m_fake")
+    assert result.returncode == 2
+    assert "audit.jsonl" in result.stderr
+    assert json.loads(result.stdout) == []
 
 
 def test_cli_blank_mission_does_not_list_all_orders(tmp_path):

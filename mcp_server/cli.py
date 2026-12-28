@@ -438,11 +438,18 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             from mcp_server.server import tool_list_orders
             if not a.mission.strip():
                 ap.error("--mission requires a non-empty mission ID")
+            if a.mission not in store.missions():
+                print(f"unknown mission {a.mission}", file=sys.stderr)
+                return 1
             _print(tool_list_orders(mission_id=a.mission))
     elif a.cmd == "audit" and a.action == "log":
         if a.mission is not None and not a.mission.strip():
             ap.error("--mission requires a non-empty mission ID")
         entries, report = store.inspect_audit()
+        # A damaged log must still report its verified prefix and exit 2.
+        if report["ok"] and a.mission is not None and a.mission not in store.missions():
+            print(f"unknown mission {a.mission}", file=sys.stderr)
+            return 1
         _print(_audit_rows(entries, a.limit, a.mission))
         if not report["ok"]:
             detail = report.get("error", f"broken chain at sequence {report['first_bad_seq']}")
