@@ -83,7 +83,12 @@ def local(path):
     products = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, strict=True)
-        fieldnames = set(reader.fieldnames or [])
+        if not reader.fieldnames:
+            raise ValueError("CSV is empty")
+        reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
+        fieldnames = set(reader.fieldnames)
+        if len(fieldnames) != len(reader.fieldnames):
+            raise ValueError("CSV contains duplicate column names")
         if "price_paise" in fieldnames and "price_inr" in fieldnames:
             raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
         required = {"sku", "name", "category", "stock"}
