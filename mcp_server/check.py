@@ -75,6 +75,8 @@ COUNTRIES = frozenset(
         "VN VU WF WS YE YT ZA ZM ZW "
     ).split()
 )
+# "XK" is not an ISO code, but Shopify uses it for Kosovo, so stores accept it.
+ACCEPTED_COUNTRIES = COUNTRIES | {"XK"}
 
 HOST = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}", re.I)
 
@@ -476,7 +478,7 @@ def check(store: str, country: str = "US", query: str = "", public: bool = False
         raise CannotCheck("country must be a two-letter code such as US")
     if country == "UK":
         raise CannotCheck("UK is not an ISO country code; use GB for the United Kingdom")
-    if country not in COUNTRIES:
+    if country not in ACCEPTED_COUNTRIES:
         raise CannotCheck(f"{country} is not an ISO 3166-1 country code such as US")
     host = _host(store)
     token = _wait_on_429.set(not public)
