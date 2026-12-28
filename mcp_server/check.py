@@ -208,7 +208,9 @@ def _host(store: str) -> str:
     address = urlsplit(store if "//" in store else f"https://{store}")
     if address.scheme not in ("", "http", "https"):
         raise CannotCheck(f"{_text(store)} is not a web address. Only http and https are supported")
-    # Keep credentials and non-default ports visible to HOST for rejection.
+    if address.username is not None or address.password is not None or "@" in address.netloc:
+        raise CannotCheck("The store address must not contain a user name or password")
+    # Keep non-default ports visible to HOST for rejection.
     default_port = ":80" if address.scheme == "http" else ":443"
     host = address.netloc.lower().removesuffix(default_port)
     if not HOST.fullmatch(host):
