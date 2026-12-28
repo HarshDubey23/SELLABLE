@@ -87,7 +87,8 @@ def local(path):
             raise ValueError("CSV is empty")
         reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
         fieldnames = set(reader.fieldnames)
-        if len(fieldnames) != len(reader.fieldnames):
+        named = [name for name in reader.fieldnames if name]  # spreadsheets add blank columns
+        if len(set(named)) != len(named):
             raise ValueError("CSV contains duplicate column names")
         if "price_paise" in fieldnames and "price_inr" in fieldnames:
             raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")

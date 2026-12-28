@@ -61,13 +61,14 @@ def test_local_import_csv_with_missing_required_column(tmp_path: Path):
 @pytest.mark.parametrize("header", [
     "SKU,Name,Category,Price_INR,Stock",
     "sku, name, category, price_inr, stock",
+    "sku,name,category,price_inr,stock,,",
 ])
 def test_local_normalizes_headers(tmp_path: Path, header: str):
     path = tmp_path / "products.csv"
-    row = "A1,Book,books,15,3\n"
-    path.write_text("sku,name,category,price_inr,stock\n" + row, encoding="utf-8")
+    row = "A1,Book,books,15,3"
+    path.write_text("sku,name,category,price_inr,stock\n" + row + "\n", encoding="utf-8")
     expected = local(path)
-    path.write_text(header + "\n" + row, encoding="utf-8")
+    path.write_text(header + "\n" + row + "," * (header.count(",") - 4) + "\n", encoding="utf-8")
     assert local(path) == expected
 
 
