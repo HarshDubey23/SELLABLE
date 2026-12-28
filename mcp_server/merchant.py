@@ -98,8 +98,6 @@ def decide(aid, decision):
     store.append_audit({"type": "HUMAN_REVIEW", "approval_id": aid,
                         "decision": decision, "proposal_hash": rec["proposal_hash"]})
     return {"state": decision}
-
-
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -121,41 +119,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            return self.reply(403)
+            address = f"127.0.0.1:{self.server.server_port}"
+            return self.reply(403, f"Open http://{address}/".encode(), True)
         if self.path == "/":
             return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
         self.reply(405 if self.path == "/mcp" else 404)
-
-    def do_POST(self):
-        if not self.allowed():
-            return self.reply(403)
-        if self.path not in ("/mcp", "/reviews", "/decide"):
-            return self.reply(404)
-        key = self.server.agent if self.path == "/mcp" else self.server.operator
-        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
-            return self.reply(401)
-        try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 65536 or self.headers.get_content_type() != "application/json":
-                return self.reply(400)
-            msg = json.loads(self.rfile.read(size))
-            if not isinstance(msg, dict):
-                return self.reply(400)
-            with transaction():
-                if self.path == "/reviews":
-                    result = reviews()
-                elif self.path == "/decide":
-                    result = decide(msg["id"], msg["decision"])
-                else:
-                    raw = server.handle_message(msg)
-                    result = json.loads(raw) if raw else None
-                    if result and result.get("result", {}).get("isError"):
-                        store.database.get().rollback()
-        except (KeyError, TypeError, ValueError, AttributeError):
-            return self.reply(400, {"error": "Invalid, expired or already decided request"})
-        except (OSError, sqlite3.Error):
-            return self.reply(503, {"error": "Storage unavailable"})
-        self.reply(202 if result is None else 200, result)
 
 
 def main():
