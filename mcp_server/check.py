@@ -200,6 +200,8 @@ def check_public(payload) -> dict:
 
 def _host(store: str) -> str:
     store = store.strip()
+    if not store:
+        raise CannotCheck("store address is required, for example www.allbirds.com")
     # urlsplit silently removes tabs and newlines, so check before parsing.
     if any(c.isspace() for c in store):
         raise CannotCheck("The store address contains a space. Remove it and try again.")

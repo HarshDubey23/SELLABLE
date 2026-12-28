@@ -239,6 +239,13 @@ def test_store_address_rejects_invalid_ports_and_hosts(store):
         sc._host(store)
 
 
+@pytest.mark.parametrize("store", ["", "   "])
+def test_blank_store_address_stops_before_network_access(store, monkeypatch, capsys):
+    monkeypatch.setattr(sc.socket, "getaddrinfo", lambda *a, **kw: pytest.fail("unexpected DNS lookup"))
+    assert cli.main(["check", store]) == 2
+    assert "store address is required" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("store", ["shop .example", "shop.\texample", "https://shop.example/a b"])
 def test_store_address_reports_internal_whitespace(store):
     with pytest.raises(sc.CannotCheck, match="contains a space"):
