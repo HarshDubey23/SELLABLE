@@ -362,3 +362,24 @@ def test_merchant_valid_requests_unchanged(merchant_http):
     assert response.status == 200
     assert response.getheader("WWW-Authenticate") is None
     assert json.loads(response.read()) == {"jsonrpc": "2.0", "id": 1, "result": {}}
+
+
+@pytest.mark.parametrize("path,body,error", [
+    ("/mcp", b"private-data", "Invalid JSON"),
+    ("/reviews", b'"\xff"', "Invalid UTF-8"),
+    ("/mcp", b'["private-data"]', "Expected one JSON object"),
+    ("/decide", b'{}', "Missing required field: id"),
+    ("/decide", b'{"decision":"DENIED"}', "Missing required field: id"),
+    ("/decide", b'{"id":"private-data"}', "Missing required field: decision"),
+    ("/decide", b'{"id":"unknown","decision":"DENIED"}', "Invalid, expired or already decided request"),
+])
+def test_merchant_body_errors(merchant_http, monkeypatch, path, body, error):
+    monkeypatch.setattr(merchant.store, "approvals", lambda: {})
+    token = "a" if path == "/mcp" else "b"
+    merchant_http.request("POST", path, body, {
+        "Authorization": "Bearer " + token * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 400
+    assert json.loads(response.read()) == {"error": error}
