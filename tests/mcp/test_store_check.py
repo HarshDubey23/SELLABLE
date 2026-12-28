@@ -237,6 +237,12 @@ def test_check_accepts_every_assigned_iso_country_code(monkeypatch):
     assert seen == sorted(sc.COUNTRIES)
 
 
+def test_check_accepts_xk_for_kosovo(monkeypatch):
+    """XK is not ISO, but Shopify uses it for Kosovo, so it must be accepted."""
+    monkeypatch.setattr(sc, "_walk", lambda host, country, query, public: {"country": country})
+    assert sc.check("shop.example", "XK") == {"country": "XK"}
+
+
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
     title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
     store = shop([[_variant("a")]], {"a": "sold out"})
