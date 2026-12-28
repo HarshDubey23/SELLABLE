@@ -111,7 +111,7 @@ def run_case(path, proposal=None):
 
 def run_folder(folder):
     try:
-        cases = sorted(p for p in folder.iterdir() if p.suffix == ".json" and p.is_file())
+        cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
     except OSError as exc:
         raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
     if not cases:

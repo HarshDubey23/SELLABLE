@@ -393,3 +393,19 @@ def test_merchant_accepts_a_body_with_a_utf8_bom(merchant_http):
     response = merchant_http.getresponse()
     assert response.status == 200
     assert json.loads(response.read())["result"] == {}
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/reviews", "/decide"])
+def test_merchant_rejects_deeply_nested_json(merchant_http, capsys, path):
+    body = b"[" * 60_000
+    token = "a" if path == "/mcp" else "b"
+    merchant_http.request("POST", path, body, {
+        "Authorization": "Bearer " + token * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    raw = response.read()
+    assert response.status == 400
+    assert json.loads(raw) == {"error": "Invalid JSON"}
+    assert b"[[" not in raw
+    assert "Traceback" not in capsys.readouterr().err

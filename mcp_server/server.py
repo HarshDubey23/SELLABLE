@@ -280,11 +280,20 @@ def _search_cursor(offset: int) -> str:
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_HYPHEN_SPAN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _SEARCH_FILLER_WORDS = frozenset({"a", "an", "the", "about", "for", "of", "on", "with"})
 
 
-def _tokens(text: str) -> frozenset[str]:
+def _word_tokens(text: str) -> frozenset[str]:
     return frozenset(_singular(w) for w in _WORD_RE.findall(text.lower()))
+
+
+def _tokens(text: str) -> frozenset[str]:
+    """Tokenize words plus joined hyphenated compounds (e.g. "t-shirt" -> "tshirt")."""
+    lowered = text.lower()
+    base = _word_tokens(lowered)
+    joined = {_singular(s.replace("-", "")) for s in _HYPHEN_SPAN_RE.findall(lowered)}
+    return frozenset(base | joined)
 
 
 def _index_entry(
@@ -360,7 +369,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 + (1 if w in desc_t else 0)
                 for w in words
             )
-            if fam_t and fam_t == word_set:
+            fam = str((p.get("attributes") or {}).get("family", ""))
+            if fam and (word_set == _word_tokens(fam) or word_set == _word_tokens(fam.replace("-", ""))):
                 score += 12
         hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
     hits.sort(key=lambda h: h[:4])
@@ -408,6 +418,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     store.audit_entries()  # Refuse before changing local state.
     if not isinstance(mission_id, str):
         return _reject_basket(mission_id, "mission_id must be text.")
+    mission_id = mission_id.strip()
     if not isinstance(justification, str) or len(justification) > 500:
         return _reject_basket(
             mission_id, "justification must be text of at most 500 characters."
@@ -509,6 +520,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
+    if isinstance(approval_id, str):
+        approval_id = approval_id.strip()
     approvals = store.approvals()
     a = approvals.get(approval_id)
     now = int(time.time())
@@ -556,6 +569,8 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
 
 
 def tool_get_order(order_id: str) -> dict[str, Any]:
+    if isinstance(order_id, str):
+        order_id = order_id.strip()
     return store.orders().get(order_id) or {"error": f"unknown order {order_id}"}
 
 

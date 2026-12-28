@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             msg = json.loads(self.rfile.read(size))
         except UnicodeDecodeError:
             return self.reply(400, {"error": "Invalid UTF-8"})
-        except ValueError:
+        except (ValueError, RecursionError):
             return self.reply(400, {"error": "Invalid JSON"})
         if not isinstance(msg, dict):
             return self.reply(400, {"error": "Expected one JSON object"})

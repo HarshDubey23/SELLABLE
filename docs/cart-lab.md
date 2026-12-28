@@ -35,7 +35,7 @@ The browser previews a fresh mission with one allowed category. It checks budget
 
 ## Use a private catalog
 
-Open a UTF-8 CSV with the exact header shown below. Use `price_inr` for rupee amounts with at most two decimals, or `price_paise` for integer paise. For the separate [merchant service](merchant.md), use the paise format. Convert store exports to this schema first.
+Open a UTF-8 CSV with the columns shown below. They can be in any order, and extra columns are ignored. Use `price_inr` for rupee amounts with at most two decimals, or `price_paise` for integer paise. For the separate [merchant service](merchant.md), use the paise format. Convert store exports to this schema first.
 
 ```csv
 sku,name,category,price_inr,stock

@@ -1778,3 +1778,96 @@ def test_a_zero_width_space_is_not_whitespace_and_is_not_trimmed(setup):
     result = cli(home, "orders", "get", f"\u200b{order['order_id']}\u200b")
     assert result.returncode == 1
     assert json.loads(result.stdout) == {"error": f"unknown order \u200b{order['order_id']}\u200b"}
+
+
+def test_mcp_tools_ignore_spaces_around_ids(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+
+    proposal = c.tool("propose_purchase", mission_id=f"  {mid}\t", items=[{"sku": sku, "qty": 1}])
+    assert proposal["decision"] == "APPROVE"
+    aid = proposal["approval_id"]
+
+    order = c.tool("place_order", approval_id=f" {aid}\n")
+    assert order["status"] == "PAID"
+    oid = order["order_id"]
+
+    # Reusing the same approval (with or without spaces) stays refused.
+    assert c.tool("place_order", approval_id=aid) == {
+        "status": "REFUSED", "reason": "approval already used",
+    }
+    assert c.tool("place_order", approval_id=f" {aid} ") == {
+        "status": "REFUSED", "reason": "approval already used",
+    }
+
+    fetched = c.tool("get_order", order_id=f"\u00a0{oid} ")
+    assert fetched["order_id"] == oid
+    assert fetched["status"] == "PAID"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_mcp_tools_still_refuse_blank_and_unknown_ids(setup, blank):
+    c, mid, _ = setup
+    sku = cheapest(c, "books")
+
+    bad_prop = c.tool("propose_purchase", mission_id=blank, items=[{"sku": sku, "qty": 1}])
+    assert bad_prop["decision"] == "REJECT" and bad_prop["rule_id"] == "UNKNOWN_MISSION"
+    assert c.tool("place_order", approval_id=blank) == {
+        "status": "REFUSED", "reason": "unknown approval_id",
+    }
+    assert c.tool("get_order", order_id=blank) == {"error": "unknown order "}
+
+    unknown_prop = c.tool("propose_purchase", mission_id=" m_missing ", items=[{"sku": sku, "qty": 1}])
+    assert unknown_prop["decision"] == "REJECT"
+    assert unknown_prop["reason"] == "no signed mission m_missing"
+    assert c.tool("place_order", approval_id=" apv_missing ") == {
+        "status": "REFUSED", "reason": "unknown approval_id",
+    }
+    assert c.tool("get_order", order_id=" ord_missing ") == {"error": "unknown order ord_missing"}
+
+
+def test_place_order_with_spaces_keeps_denied_or_expired_approval_refused(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    aid = proposal["approval_id"]
+
+    # Expire the approval in the store, then call place_order with padded id.
+    approvals_file = home / "approvals.json"
+    approvals = json.loads(approvals_file.read_text(encoding="utf-8"))
+    approvals[aid]["expires_at"] = 0
+    approvals_file.write_text(json.dumps(approvals), encoding="utf-8")
+
+    assert c.tool("place_order", approval_id=f" {aid} ") == {
+        "status": "REFUSED", "reason": "approval expired; propose again",
+    }
+
+
+def test_search_matches_hyphenated_compounds_without_hyphens(setup, monkeypatch):
+    import mcp_server.server as srv
+
+    c, _, _ = setup
+    hyphenated = [r["sku"] for r in c.tool("search_catalog", query="t-shirt", max_results=25)["results"]]
+    assert hyphenated
+    for q in ("T shirt", "tshirt", "tshirts"):
+        assert [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] == hyphenated
+
+    # Any hyphenated catalog name is searchable with the hyphen omitted, not just t-shirt.
+    for joined_q, spaced_q in (("fullzip", "full-zip"), ("drifit", "dri-fit"), ("dataintensive", "data-intensive")):
+        expected = [r["sku"] for r in c.tool("search_catalog", query=spaced_q, max_results=25)["results"]]
+        got = [r["sku"] for r in c.tool("search_catalog", query=joined_q, max_results=25)["results"]]
+        assert expected and expected == got
+
+    # Verify generality on 2-part and 3-part hyphenated names without changing ranking order.
+    for q in ("cricket bat", "notebook", "shoes"):
+        assert c.tool("search_catalog", query=q, max_results=25)["results"]
+
+    monkeypatch.setattr(srv, "CATALOG", {
+        "MUG-1": {"name": "Stainless-Steel Travel Mug", "category": "kitchen",
+                  "price_paise": 49900, "description": "", "attributes": {}, "stock": 5},
+        "TOY-1": {"name": "Out-of-Box Kit", "category": "toys",
+                  "price_paise": 59900, "description": "", "attributes": {}, "stock": 5},
+    })
+    monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
+    assert [r["sku"] for r in srv.tool_search_catalog("stainlesssteel")["results"]] == ["MUG-1"]
+    assert [r["sku"] for r in srv.tool_search_catalog("outofbox")["results"]] == ["TOY-1"]

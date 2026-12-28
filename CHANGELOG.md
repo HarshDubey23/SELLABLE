@@ -15,11 +15,15 @@ on PyPI as `sellable-mcp`.
 
 ### Changed
 - Order review in Cart Lab says what is wrong with a row, such as an unknown SKU or a missing quantity, instead of one message for every mistake (#459, by [Alexander683](https://github.com/Alexander683)).
+- Cart Lab reads the columns of a catalog CSV by name, so they can be in any order and extra ones are ignored. It names a missing column (#404, by [Akshit926](https://github.com/Akshit926)).
 
 ### Fixed
 - The Python and TypeScript merchant clients refuse an endpoint with a password, query or fragment (#454, by [imanhaikal](https://github.com/imanhaikal)).
 - CSV errors in Cart Lab name the row that a spreadsheet shows, also after a blank line (#458, by [imanhaikal](https://github.com/imanhaikal)).
 - Order review in Cart Lab accepts an orders CSV with empty rows, empty columns at the end or capitals in the header (#457, by [Alexander683](https://github.com/Alexander683)).
+- The merchant service says what is wrong with a request, such as invalid JSON or a missing field, instead of `already decided request` (#437, by [aarush1601](https://github.com/aarush1601)).
+- The merchant service answers deeply nested JSON with `Invalid JSON` instead of dropping the connection (#473, by [Alexander683](https://github.com/Alexander683)).
+- The MCP tools `propose_purchase`, `place_order` and `get_order` ignore spaces around an ID (#450, by [Alexander683](https://github.com/Alexander683)).
 
 ## [2.6.0] - 2026-12-28
 
