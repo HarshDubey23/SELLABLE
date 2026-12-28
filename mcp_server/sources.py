@@ -94,6 +94,8 @@ def local(path):
             raise ValueError("CSV is missing column: price_paise (or price_inr)")
         use_inr = "price_inr" in fieldnames
         for row in reader:
+            if not row or all(not (val or "").strip() for val in row.values()):
+                continue
             if None in row or not re.fullmatch(r"[0-9]{1,12}", row["stock"] or ""):
                 raise ValueError(f"Invalid CSV row {reader.line_num}")
             label = f"row {reader.line_num}"
