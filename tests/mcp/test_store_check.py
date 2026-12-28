@@ -220,6 +220,23 @@ def test_check_country_trims_surrounding_whitespace(shop, capsys):
     assert json.loads(capsys.readouterr().out)["country"] == "US"
 
 
+@pytest.mark.parametrize("country, message", [("UK", "use GB"), ("XX", "not an ISO"), ("ZZ", "not an ISO")])
+def test_check_refuses_codes_that_are_not_countries(monkeypatch, country, message):
+    """UK/XX/ZZ must be refused before anything is sent to a store (#395)."""
+    monkeypatch.setattr(sc, "_walk", lambda *args: pytest.fail("walk must not start"))
+    with pytest.raises(sc.CannotCheck, match=message):
+        sc.check("shop.example", country)
+
+
+def test_check_accepts_every_assigned_iso_country_code(monkeypatch):
+    assert len(sc.COUNTRIES) == 249
+    seen = []
+    monkeypatch.setattr(sc, "_walk", lambda host, country, query, public: seen.append(country) or {"country": country})
+    for code in sorted(sc.COUNTRIES):
+        assert sc.check("shop.example", code) == {"country": code}
+    assert seen == sorted(sc.COUNTRIES)
+
+
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
     title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
     store = shop([[_variant("a")]], {"a": "sold out"})
