@@ -58,11 +58,36 @@ def test_local_import_csv_with_missing_required_column(tmp_path: Path):
         local(csv_file)
 
 
+@pytest.mark.parametrize("header", [
+    "SKU,Name,Category,Price_INR,Stock",
+    "sku, name, category, price_inr, stock",
+])
+def test_local_normalizes_headers(tmp_path: Path, header: str):
+    path = tmp_path / "products.csv"
+    row = "A1,Book,books,15,3\n"
+    path.write_text("sku,name,category,price_inr,stock\n" + row, encoding="utf-8")
+    expected = local(path)
+    path.write_text(header + "\n" + row, encoding="utf-8")
+    assert local(path) == expected
+
+
+@pytest.mark.parametrize(("header", "message"), [
+    ("SKU, sku ,name,category,price_inr,stock", "duplicate column"),
+    ("SKU,name,Price_INR,stock", "missing column: category"),
+    ("SKU,name,category,Price_INR,price_paise,stock", "both price_paise and price_inr"),
+])
+def test_local_validates_normalized_headers(tmp_path: Path, header: str, message: str):
+    path = tmp_path / "products.csv"
+    path.write_text(header + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        local(path)
+
+
 def test_local_import_empty_csv(tmp_path: Path):
     csv_file = tmp_path / "products.csv"
     csv_file.write_text("", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="CSV is missing column:"):
+    with pytest.raises(ValueError, match="CSV is empty"):
         local(csv_file)
 
 
