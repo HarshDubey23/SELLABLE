@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-from mcp_server import store
+from mcp_server import sources, store
 
 
 def _search_limit(value: str) -> int:
@@ -56,6 +56,15 @@ def _audit_limit(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"--limit must be 0 (all) or a positive number, got {n}")
     return n
+
+
+def _budget(value: str) -> float:
+    """argparse type for --budget: plain rupees, or ₹ and commas grouped as in a CSV price."""
+    try:
+        return float(sources._parse_csv_price_inr(value.strip(), "--budget"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--budget must be an amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
 
 
 def _country_code(value: str) -> str:
@@ -178,7 +187,7 @@ def _run(argv: list[str]) -> int:
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
-    new.add_argument("--budget", type=float, required=True, help="budget in rupees")
+    new.add_argument("--budget", type=_budget, required=True, help="budget in rupees")
     new.add_argument("--category", action="append", required=True,
                      help="allowed category (repeatable)")
     new.add_argument("--forbid", action="append", default=[], help="forbidden category (repeatable)")
@@ -306,13 +315,17 @@ def _doctor() -> int:
         failures += 1
 
     # Check 4: Signing key (existence only, never contents)
-    key = None
+    key, new_install = None, False
     try:
         key = store.key(create=False)
+        # The first mission creates the key, so a new installation has none yet.
+        new_install = key is None and not store.missions()
     except Exception:
-        key = None
+        pass
     if key is not None:
         print("[PASS] Signing key exists")
+    elif new_install:
+        print("[PASS] Signing key: none yet, `sellable-mcp mission new` creates it")
     else:
         print("[FAIL] Signing key missing")
         failures += 1

@@ -123,7 +123,7 @@
     controls.forEach(b=>b.disabled=true);
     stage.textContent='Running';
     notes.textContent='Opening an isolated MCP session…';
-    let session,seq=0;
+    let session,seq=0,attempts=0;
     const headers={'Content-Type':'application/json'};
     async function request(method,params) {
       const response=await fetch('/mcp',{method:'POST',headers,
@@ -139,6 +139,7 @@
       return message.result;
     }
     async function invoke(name,args={}) {
+      if (name==='place_order') attempts++;
       const data=(await request('tools/call',{name,arguments:args})).structuredContent;
       if (!data || data.error) throw Error('Could not run '+name);
       $('#events').textContent+=name+'\n'+JSON.stringify(data,
@@ -177,9 +178,9 @@
       stage.textContent=accepted?'Verified':'Blocked';
       stage.className=accepted?'pass':'stop';
       notes.className='pass';
-      notes.textContent=accepted?'2 attempts · 1 order · Audit verified':'0 orders · Audit verified';
+      notes.textContent=attempts+' attempts · '+orders.length+(orders.length===1?' order':' orders')+' · Audit verified';
       const report=JSON.stringify({simulated:true,sku:sku(),quantity,
-        decision:result.decision,rule:result.rule_id||null,orders:orders.length,
+        decision:result.decision,rule:result.rule_id||null,orders:orders.length,attempts,
         retry:accepted?'REFUSED':'SKIPPED',audit_verified:audit.ok},null,2);
       $('#saveResult').hidden=false;
       $('#saveResult').onclick=()=>{
