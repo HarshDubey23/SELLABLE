@@ -93,3 +93,69 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         assert "A,22100,R1_BUDGET" in report and "D,,INVALID" in report
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
         browser.close()
+
+
+def test_order_review_accepts_hash_prefixed_ids(tmp_path):
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put_orders(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode("utf-8")
+            })
+
+        put_orders("order_id,sku,qty\n#1001,PAD-21,3\n#1001,INK-11,1\nA101,PAD-21,1")
+        error = page.locator("#orderError")
+        pw.expect(error).to_have_text("")
+        pw.expect(page.locator("#batchCount")).to_contain_text("2 ready for review")
+        pw.expect(page.locator(".orderRow")).to_have_count(2)
+        pw.expect(page.locator(".orderRow strong").first).to_have_text("#1001")
+        pw.expect(page.locator("#saveDraft")).to_be_enabled()
+        pw.expect(page.locator("#saveReport")).to_be_enabled()
+
+        find = page.locator("#findOrder")
+        find.fill("#1001")
+        pw.expect(page.locator(".orderRow")).to_have_count(1)
+        pw.expect(page.locator(".orderRow strong")).to_have_text("#1001")
+        find.fill("100")
+        pw.expect(page.locator(".orderRow")).to_have_count(1)
+        find.fill("A101")
+        pw.expect(page.locator(".orderRow strong")).to_have_text("A101")
+        find.fill("")
+        pw.expect(page.locator(".orderRow")).to_have_count(2)
+
+        with page.expect_download() as saved:
+            page.locator("#saveDraft").click()
+        saved.value.save_as(tmp_path / "draft-orders.csv")
+        draft = (tmp_path / "draft-orders.csv").read_text(encoding="utf-8").splitlines()
+        assert draft == [
+            "order_id,sku,qty", "#1001,PAD-21,3", "#1001,INK-11,1", "A101,PAD-21,1"
+        ]
+
+        with page.expect_download() as saved:
+            page.locator("#saveReport").click()
+        saved.value.save_as(tmp_path / "order-review.csv")
+        report = (tmp_path / "order-review.csv").read_text(encoding="utf-8").splitlines()
+        assert [line.split(",")[:3] for line in report[1:]] == [
+            ["#1001", "91500", "PENDING"], ["A101", "27500", "PENDING"]
+        ]
+
+        for bad in ("=1001", "+1001", "-1001", "@1001", "##1001", "#", "#-1", "A#1",
+                    "#" + "1" * 80, "1" * 81):
+            put_orders(f"order_id,sku,qty\n{bad},PAD-21,1")
+            pw.expect(error).to_contain_text("Use a plain order ID at record 2. Previous orders retained.")
+            pw.expect(page.locator(".orderRow strong").first).to_have_text("#1001")
+
+        longest_hash = "#" + "1" * 79
+        longest_plain = "A_1.b-" + "9" * 74
+        assert len(longest_hash) == len(longest_plain) == 80
+        put_orders(f"order_id,sku,qty\n{longest_hash},PAD-21,1\n{longest_plain},PAD-21,1")
+        pw.expect(error).to_have_text("")
+        pw.expect(page.locator(".orderRow strong")).to_have_text([longest_hash, longest_plain])
+        browser.close()

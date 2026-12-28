@@ -154,7 +154,7 @@
     if(catalog.size===0)throw Error('Open a catalog first.');
     const byId=new Map();
     rows.forEach(([id,sku,qty,...extra],index)=>{
-      if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id))
+      if(id.length>80||!/^#?[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id))
         throw Error('Use a plain order ID at record '+(index+2)+'.');
       if(!byId.has(id))byId.set(id,{id,basket:new Map()});
       const group=byId.get(id);
