@@ -406,9 +406,14 @@ def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
+    if not isinstance(mission_id, str):
+        return _reject_basket(mission_id, "mission_id must be text.")
+    if not isinstance(justification, str) or len(justification) > 500:
+        return _reject_basket(
+            mission_id, "justification must be text of at most 500 characters."
+        )
     if (not isinstance(items, list) or not 1 <= len(items) <= 20 or
-            not isinstance(justification, str) or len(justification) > 500 or
-            not isinstance(mission_id, str) or any(
+            any(
                 not isinstance(row, dict) or set(row) != {"sku", "qty"} or
                 not isinstance(row["sku"], str) or not row["sku"].strip() or
                 type(row["qty"]) is not int or not 1 <= row["qty"] <= 50 for row in items)):

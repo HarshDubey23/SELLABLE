@@ -460,6 +460,35 @@ def test_invalid_baskets_are_rejected_and_audited(setup):
     assert ok["decision"] == "APPROVE", ok
 
 
+def test_propose_purchase_rejection_reasons_name_bad_field(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+    valid_items = [{"sku": sku, "qty": 1}]
+
+    long_justification = "x" * 501
+    for bad_just in (long_justification, 123):
+        r = c.tool("propose_purchase", mission_id=mid, items=valid_items, justification=bad_just)
+        assert r["decision"] == "REJECT" and r["rule_id"] == "INVALID_BASKET"
+        assert "justification" in r["reason"]
+        assert "500" in r["reason"]
+
+    r_mid = c.tool("propose_purchase", mission_id=123, items=valid_items, justification="ok")
+    assert r_mid["decision"] == "REJECT" and r_mid["rule_id"] == "INVALID_BASKET"
+    assert "mission_id" in r_mid["reason"]
+
+    r_items = c.tool("propose_purchase", mission_id=mid, items=[], justification="ok")
+    assert r_items["decision"] == "REJECT" and r_items["rule_id"] == "INVALID_BASKET"
+    assert r_items["reason"] == "Use 1–20 lines with only a SKU and integer quantity from 1 to 50."
+
+    log = (home / "audit.jsonl").read_text(encoding="utf-8")
+    assert long_justification not in log
+    bodies = [json.loads(line)["body"] for line in log.splitlines()]
+    invalid = [b for b in bodies if b.get("rule_id") == "INVALID_BASKET"]
+    assert len(invalid) == 4
+    assert any(b.get("mission_id") is None for b in invalid)
+    assert c.tool("verify_audit_log")["ok"] is True
+
+
 def test_editing_the_budget_on_disk_breaks_the_signature(setup):
     c, mid, home = setup
     f = home / "missions.json"
