@@ -712,3 +712,81 @@ def test_fetch_page_blocks_redirects_oversize_and_private_hosts(monkeypatch):
     _resolves_to(monkeypatch, shop="10.0.0.5")
     with pytest.raises(sc.CannotCheck, match="not a public store address"):
         sc._fetch_page("https://shop.example/p", "shop.example", public=True)
+
+
+@pytest.mark.parametrize("offer", [
+    {"@type": "Offer", "url": "https://shop.example/p?variant=111", "price": "20.00", "priceCurrency": "USD"},
+    {"@type": "Offer", "sku": "SMALL", "price": "20.00", "priceCurrency": "USD"},
+])
+def test_page_check_skips_single_offer_for_different_variant(shop, offer):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@type": "Product", "offers": offer})
+    shop([[_variant("222", 2500, "USD", sku="LARGE")]], {"222": (2500, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_page_check_skips_unnamed_single_offer_when_product_has_multiple_variants(shop):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@type": "Product",
+                          "offers": {"@type": "Offer", "price": "20.00", "priceCurrency": "USD"}})
+    shop([[_variant("a", 2500, "USD"), _variant("b", 3000, "USD")]], {"a": (2500, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_page_check_skips_malformed_urls_and_html_without_crashing(shop, monkeypatch):
+    # Invalid IPv6 page URL -> skip, never fetched
+    store = shop([[_variant("a")]], {"a": (2000, "USD")}, product_urls={0: "https://[bad"})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+    assert store.page_calls == []
+
+    # Invalid IPv6 offer URL inside JSON-LD -> skip
+    url = "https://shop.example/products/mug"
+    bad_offer_html = _ld_json_page({"@type": "Product",
+                                    "offers": {"@type": "Offer", "url": "https://[bad",
+                                               "price": "20.00", "priceCurrency": "USD"}})
+    shop([[_variant("a")]], {"a": (2000, "USD")}, product_urls={0: url}, pages={url: bad_offer_html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+    # Malformed HTML containing <![foo bar]> -> skip
+    shop([[_variant("a")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: "<html><body><![foo bar]></body></html>"})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_fetch_page_turns_non_ascii_url_and_bad_charset_into_cannot_check(monkeypatch):
+    # Non-ASCII URL path -> UnicodeEncodeError turned into CannotCheck (skip)
+    def raise_unicode(self, request, timeout):
+        raise UnicodeEncodeError("ascii", "/é", 1, 2, "ordinal not in range(128)")
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", raise_unicode)
+    with pytest.raises(sc.CannotCheck, match="no answer from"):
+        sc._fetch_page("https://shop.example/é", "shop.example")
+
+    # Invalid Content-Type charset -> LookupError turned into CannotCheck (skip)
+    class _BadCharset:
+        headers = type("H", (), {"get_content_charset": lambda self: "nonsense"})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _limit):
+            return b"<html></html>"
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda self, req, timeout: _BadCharset())
+    with pytest.raises(sc.CannotCheck, match="unknown charset"):
+        sc._fetch_page("https://shop.example/p", "shop.example")

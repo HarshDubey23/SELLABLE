@@ -134,7 +134,10 @@ def _fetch(url: str, payload: dict | None = None) -> dict:
 def _same_host_https_url(url: object, host: str) -> bool:
     if not isinstance(url, str) or not url or any(c.isspace() for c in url):
         return False
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
     if parts.scheme != "https" or parts.username is not None or parts.password is not None or "@" in parts.netloc:
         return False
     return parts.netloc.lower().removesuffix(":443") == host
@@ -153,7 +156,10 @@ def _fetch_page(url: str, host: str, public: bool = False) -> str:
                 if len(raw) > MAX_BYTES:
                     raise CannotCheck(f"{_text(url)} response is too large")
                 charset = response.headers.get_content_charset() or "utf-8"
-                return raw.decode(charset, errors="replace")
+                try:
+                    return raw.decode(charset, errors="replace")
+                except LookupError as exc:
+                    raise CannotCheck(f"{_text(url)} used unknown charset {_text(charset)}") from exc
         except HTTPError as exc:
             if exc.code in (301, 302, 307, 308):
                 raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}") from exc
@@ -164,7 +170,7 @@ def _fetch_page(url: str, host: str, public: bool = False) -> str:
                     continue
                 raise CannotCheck(f"{_text(host)} is turning away requests for now (HTTP 429)") from exc
             raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
-        except (URLError, OSError) as exc:
+        except (URLError, OSError, UnicodeEncodeError, ValueError) as exc:
             raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
     raise CannotCheck(f"no answer from {_text(url)}")
 
@@ -198,7 +204,10 @@ class _JSONLDParser(HTMLParser):
 
 def _jsonld_products(html: str) -> list[dict]:
     parser = _JSONLDParser()
-    parser.feed(html)
+    try:
+        parser.feed(html)
+    except (AssertionError, ValueError):
+        return []
     products: list[dict] = []
 
     def walk(node: object) -> None:
@@ -236,6 +245,21 @@ def _flatten_offers(raw_offers: object) -> list[dict]:
     return []
 
 
+def _offer_identifies_variant(offer: dict) -> bool:
+    offer_sku = offer.get("sku")
+    if isinstance(offer_sku, str) and offer_sku.strip():
+        return True
+    offer_url = offer.get("url") or offer.get("@id")
+    if isinstance(offer_url, str):
+        try:
+            query = urlsplit(offer_url).query
+        except ValueError:
+            return True
+        if parse_qs(query).get("variant"):
+            return True
+    return False
+
+
 def _offer_matches_variant(offer: dict, variant: dict) -> bool:
     vid = variant.get("id")
     sku = variant.get("sku")
@@ -249,12 +273,16 @@ def _offer_matches_variant(offer: dict, variant: dict) -> bool:
     if isinstance(offer_url, str):
         if isinstance(vurl, str) and offer_url == vurl:
             return True
-        if vid is not None and str(vid) in parse_qs(urlsplit(offer_url).query).get("variant", []):
+        try:
+            query = urlsplit(offer_url).query
+        except ValueError:
+            return False
+        if vid is not None and str(vid) in parse_qs(query).get("variant", []):
             return True
     return False
 
 
-def _select_offer(products: list[dict], variant: dict) -> dict | None:
+def _select_offer(products: list[dict], variant: dict, product_variant_count: int = 1) -> dict | None:
     offers: list[dict] = []
     for product in products:
         offers.extend(_flatten_offers(product.get("offers")))
@@ -264,6 +292,8 @@ def _select_offer(products: list[dict], variant: dict) -> dict | None:
     if len(matched) == 1:
         return matched[0]
     if len(matched) == 0 and len(offers) == 1:
+        if product_variant_count > 1 or _offer_identifies_variant(offers[0]):
+            return None
         return offers[0]
     return None
 
@@ -302,7 +332,7 @@ def _check_page(product: dict, variant: dict, host: str, public: bool) -> tuple[
     products = _jsonld_products(html)
     if not products:
         return "skip", f"{title}: product page has no JSON-LD product data"
-    offer = _select_offer(products, variant)
+    offer = _select_offer(products, variant, product_variant_count=len(product.get("variants") or []))
     if offer is None:
         return "skip", f"{title}: product page offer is missing or ambiguous"
     page_currency = offer.get("priceCurrency")
