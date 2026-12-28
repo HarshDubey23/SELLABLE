@@ -100,20 +100,36 @@ def local(path):
             raise ValueError("CSV is missing column: price_paise (or price_inr)")
         use_inr = "price_inr" in fieldnames
         for row in reader:
-            if None in row or not re.fullmatch(r"[0-9]{1,12}", row["stock"] or ""):
-                raise ValueError(f"Invalid CSV row {reader.line_num}")
             label = f"row {reader.line_num}"
+            if None in row:
+                raise ValueError(f"{label}: too many CSV cells")
+
+            raw_stock = (row["stock"] or "").strip()
+            if not re.fullmatch(r"[0-9]{1,12}", raw_stock):
+                raise ValueError(
+                    f"{label}: stock must be a whole number, got {safe_text(raw_stock)!r}"
+                )
+            price_column = "price_inr" if use_inr else "price_paise"
+            price_label = f"{label}: {price_column}"
+            raw_price = (row[price_column] or "").strip()
             if use_inr:
-                raw_price = (row["price_inr"] or "").strip()
                 if not raw_price:
-                    raise ValueError(f"Invalid CSV row {reader.line_num}")
-                price = _parse_csv_price_inr(raw_price, label)
+                    raise ValueError(f"{price_label}: missing price")
+                price = _parse_csv_price_inr(raw_price, price_label)
             else:
-                if not re.fullmatch(r"[0-9]{1,12}", row["price_paise"] or ""):
-                    raise ValueError(f"Invalid CSV row {reader.line_num}")
-                price = Decimal(row["price_paise"]) / 100
+                if not re.fullmatch(r"[0-9]{1,12}", raw_price):
+                    raise ValueError(
+                        f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
+                    )
+                price = Decimal(raw_price) / 100
+            try:
+                amount = Decimal(str(price)) * 100
+                if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
+                    raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
+            except DecimalException:
+                raise ValueError(f"{price_label}: invalid price") from None
             add(products, row["sku"], row["name"], row["category"],
-                price, int(row["stock"]), label=label)
+                price, int(raw_stock), label=label)
     return products
 
 
