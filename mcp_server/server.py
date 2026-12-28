@@ -35,6 +35,7 @@ from apps.api.gateway import engine  # noqa: E402
 from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E402
 from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
+from mcp_server.observability import observe_tool_call  # noqa: E402
 
 
 def _package_version() -> str:
@@ -641,25 +642,33 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/call":
         params = params or {}
         name = params.get("name", "")
-        if not isinstance(name, str):
-            return _error(req_id, -32602, "invalid params: tool name must be a string")
-        fn = TOOL_FUNCS.get(name)
-        if fn is None:
-            return _error(req_id, -32602, f"unknown tool: {name}")
-        try:
-            with store.locked():
-                out = fn(**(params.get("arguments") or {}))
-            refused = isinstance(out, dict) and (out.get("decision") == "REJECT"
-                                                 or out.get("status") == "REFUSED"
-                                                 or "error" in out)
-            return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
-                out, indent=2, ensure_ascii=False, default=str)}],
-                "structuredContent": out, "isError": bool(refused and "error" in out)})
-        except TypeError as exc:
-            return _error(req_id, -32602, f"invalid arguments: {exc}")
-        except Exception as exc:  # report tool failures to the model instead of crashing
-            return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
-                                    "isError": True})
+        tool = name if isinstance(name, str) and name else "<invalid>"
+        with observe_tool_call(tool) as obs:
+            if not isinstance(name, str):
+                return _error(req_id, -32602, "invalid params: tool name must be a string")
+            fn = TOOL_FUNCS.get(name)
+            if fn is None:
+                return _error(req_id, -32602, f"unknown tool: {name}")
+            try:
+                with store.locked():
+                    out = fn(**(params.get("arguments") or {}))
+                if isinstance(out, dict):
+                    obs["decision"] = (out.get("decision") or out.get("status")
+                                       or ("ERROR" if "error" in out else "OK"))
+                    obs["rule_id"] = out.get("rule_id")
+                else:
+                    obs["decision"] = "OK"
+                refused = isinstance(out, dict) and (out.get("decision") == "REJECT"
+                                                     or out.get("status") == "REFUSED"
+                                                     or "error" in out)
+                return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
+                    out, indent=2, ensure_ascii=False, default=str)}],
+                    "structuredContent": out, "isError": bool(refused and "error" in out)})
+            except TypeError as exc:
+                return _error(req_id, -32602, f"invalid arguments: {exc}")
+            except Exception as exc:  # report tool failures to the model instead of crashing
+                return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
+                                        "isError": True})
     return _error(req_id, -32601, f"method not found: {method}")
 
 
