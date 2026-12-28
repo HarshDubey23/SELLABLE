@@ -2,11 +2,10 @@
 import json
 import os
 import threading
-from http.server import ThreadingHTTPServer
 
 import pytest
 
-from mcp_server.http_server import Handler
+from mcp_server.http_server import Handler, ThreadingHTTPServer
 
 pw = pytest.importorskip("playwright.sync_api")
 
