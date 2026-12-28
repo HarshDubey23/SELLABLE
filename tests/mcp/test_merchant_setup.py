@@ -167,3 +167,36 @@ def test_initialize_refuses_case_insensitive_category_overlap():
     products = {"A1": {"category": "office"}}
     with pytest.raises(ValueError, match="category office is both allowed and forbidden"):
         merchant.initialize(products, 1000, [" Office"], ["office "], 24)
+
+
+def test_get_root_with_wrong_host_explains_expected_address():
+    import http.client
+
+    with merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler) as httpd:
+        port = httpd.server_port
+        import threading
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.putrequest("GET", "/", skip_host=True)
+            conn.putheader("Host", f"localhost:{port}")
+            conn.putheader("Origin", "https://evil.example")
+            conn.endheaders()
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8")
+            assert resp.status == 403
+            assert f"http://127.0.0.1:{port}/" in body
+            assert "localhost" not in body
+            assert "evil.example" not in body
+
+            conn.putrequest("POST", "/mcp", skip_host=True)
+            conn.putheader("Host", f"localhost:{port}")
+            conn.putheader("Content-Length", "0")
+            conn.endheaders()
+            post_resp = conn.getresponse()
+            assert post_resp.status == 403
+            assert post_resp.read() == b""
+            conn.close()
+        finally:
+            httpd.shutdown()
