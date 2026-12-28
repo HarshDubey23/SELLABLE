@@ -115,6 +115,22 @@ def test_local_import_csv_with_empty_extra_column(tmp_path: Path):
     assert "somekey" not in products["A1"]
 
 
+def test_local_import_csv_ignores_empty_trailing_rows(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text(
+        "sku,name,category,price_inr,stock\n"
+        "A1,Pen,Books,10,5\n"
+        ",,,,   \n"
+        ",,\n",
+        encoding="utf-8",
+    )
+
+    products = local(csv_file)
+
+    assert len(products) == 1
+    assert products["A1"]["name"] == "Pen"
+    assert products["A1"]["price_paise"] == 1000
+    assert products["A1"]["stock"] == 5
 def test_local_import_csv_with_price_inr(tmp_path: Path):
     csv_file = tmp_path / "products.csv"
     csv_file.write_text(
