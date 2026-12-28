@@ -249,6 +249,40 @@ def test_get_root_with_wrong_host_or_origin_explains_expected_address(
             httpd.shutdown()
 
 
+def test_main_rejects_missing_csv_and_folder_paths_without_os_errors(monkeypatch, capsys, tmp_path):
+    missing = str(tmp_path / "nofile.csv")
+    err_missing = run_main(monkeypatch, capsys, tmp_path, "csv", missing, "--allow", "office")
+    assert "nofile.csv" in err_missing
+    assert "Errno" not in err_missing and "WinError" not in err_missing
+
+    folder = tmp_path / "examples"
+    folder.mkdir()
+    err_dir = run_main(monkeypatch, capsys, tmp_path, "csv", str(folder), "--allow", "office")
+    assert str(folder) in err_dir
+    assert "folder" in err_dir
+    assert "Errno" not in err_dir and "WinError" not in err_dir
+
+
+def test_main_rejects_file_as_data_folder_without_modifying_it(monkeypatch, capsys, tmp_path):
+    csv_file = tmp_path / "shop.csv"
+    csv_file.write_text(CATALOG, encoding="utf-8")
+    monkeypatch.setenv("SELLABLE_AGENT_TOKEN", "a" * 32)
+    monkeypatch.setenv("SELLABLE_REVIEW_TOKEN", "b" * 32)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["sellable-merchant", "csv", str(csv_file), "--data", str(csv_file),
+         "--budget", "1000", "--allow", "office", "--port", "0"],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        merchant.main()
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
+    assert "--data" in captured.err
+    assert str(csv_file) in captured.err
+    assert "Errno" not in captured.err and "WinError" not in captured.err
+    assert csv_file.read_text(encoding="utf-8") == CATALOG
+
+
 @pytest.fixture
 def merchant_http(tmp_path, monkeypatch):
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))

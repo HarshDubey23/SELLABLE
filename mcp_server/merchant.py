@@ -205,6 +205,8 @@ def main():
     if not agent.isascii() or not operator.isascii() or min(len(agent), len(operator)) < 32 or agent == operator:
         parser.error("Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN (32+ ASCII characters)")
     try:
+        if args.data.exists() and not args.data.is_dir():
+            raise ValueError(f"--data must be a folder, but {args.data} is a file")
         args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.environ["SELLABLE_HOME"] = str(args.data.resolve())
         products = sources.load(args.source, args.location)

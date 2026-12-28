@@ -252,6 +252,24 @@ def test_store_address_reports_internal_whitespace(store):
         sc._host(store)
 
 
+@pytest.mark.parametrize("store", [
+    "https://alice:hunter2@shop.example",
+    "alice:hunter2@shop.example",
+    "https://alice:hunter2@shop.example:8443",
+    "alice@shop.example",
+    "ftp://alice:hunter2@shop.example",
+    "ftp://alice@shop.example",
+])
+def test_store_address_rejects_credentials_without_echoing_them(store, monkeypatch, capsys):
+    monkeypatch.setattr(sc.socket, "getaddrinfo", lambda *a, **kw: pytest.fail("unexpected DNS lookup"))
+    monkeypatch.setattr(sc, "_fetch", lambda *a, **kw: pytest.fail("unexpected network request"))
+    assert cli.main(["check", store]) == 2
+    err = capsys.readouterr().err
+    assert "user name or password" in err
+    assert "alice" not in err
+    assert "hunter2" not in err
+
+
 def _resolves_to(monkeypatch, **hosts):
     def getaddrinfo(host, *args, **kwargs):
         return [(None, None, None, "", (hosts[host.split(".")[0]], 443))]
