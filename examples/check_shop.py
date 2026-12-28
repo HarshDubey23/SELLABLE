@@ -13,15 +13,16 @@ from mcp.client.streamable_http import streamable_http_client
 
 async def verify(streams, remote):
     async with ClientSession(*streams[:2]) as session:
-        info = await session.initialize()
+        # The wire names are the same in SDK 1.x and 2.x; the attribute names are not.
+        info = (await session.initialize()).model_dump(by_alias=True)["serverInfo"]
         tools = await session.list_tools()
-        print(info.serverInfo.name, info.serverInfo.version, len(tools.tools), "tools")
+        print(info["name"], info["version"], len(tools.tools), "tools")
 
         async def call(tool, **args):
-            result = await session.call_tool(tool, args)
-            if result.isError or not result.structuredContent:
-                raise RuntimeError(f"{tool} failed: {result.content}")
-            return result.structuredContent
+            result = (await session.call_tool(tool, args)).model_dump(by_alias=True)
+            if result["isError"] or not result["structuredContent"]:
+                raise RuntimeError(f"{tool} failed: {result['content']}")
+            return result["structuredContent"]
 
         mission = (await call("list_missions"))["missions"][0]
         mid = mission["mission_id"]

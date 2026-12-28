@@ -83,8 +83,9 @@ async def frameworks(client, url):
         async with streamable_http_client(url + "/mcp", http_client=http, terminate_on_close=False) as streams:
             async with ClientSession(*streams[:2]) as session:
                 await session.initialize()
-                result = await session.call_tool("list_missions", {})
-                assert result.structuredContent["missions"][0]["remaining_paise"] == 100000
+                # The wire names are the same in SDK 1.x and 2.x; the attribute names are not.
+                result = (await session.call_tool("list_missions", {})).model_dump(by_alias=True)
+                assert result["structuredContent"]["missions"][0]["remaining_paise"] == 100000
                 print("PASS official MCP client")
 
 
