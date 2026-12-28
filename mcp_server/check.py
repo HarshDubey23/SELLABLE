@@ -241,8 +241,10 @@ def _offer_matches_variant(offer: dict, variant: dict) -> bool:
     sku = variant.get("sku")
     vurl = variant.get("url")
     offer_sku = offer.get("sku")
-    if offer_sku is not None and offer_sku in (sku, vid):
-        return True
+    if isinstance(offer_sku, str):
+        offer_sku = offer_sku.strip()
+        if offer_sku and offer_sku in {v.strip() for v in (sku, vid) if isinstance(v, str) and v.strip()}:
+            return True
     offer_url = offer.get("url") or offer.get("@id")
     if isinstance(offer_url, str):
         if isinstance(vurl, str) and offer_url == vurl:
@@ -270,7 +272,7 @@ def _decimal_to_minor(raw_price: object, currency: str) -> int | None:
     if isinstance(raw_price, bool) or raw_price is None:
         return None
     text = str(raw_price).strip()
-    if not text:
+    if not text or len(text) > 32 or "e" in text.lower():
         return None
     try:
         value = Decimal(text)

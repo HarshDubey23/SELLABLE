@@ -608,6 +608,9 @@ def test_page_price_mismatch_fails_with_both_prices(shop):
     ("-5.00", "USD"),
     ("20.005", "USD"),
     (True, "USD"),
+    ("1e10000000", "USD"),
+    ("2e1", "USD"),
+    ("1" * 40, "USD"),
 ])
 def test_page_price_skips_currency_mismatch_or_bad_price(shop, page_price, page_currency):
     url = "https://shop.example/products/mug"
@@ -671,6 +674,14 @@ def test_page_check_matches_variant_in_multiple_offers_and_skips_ambiguous(shop)
     ]})
     shop([[_variant("a", 2000, "USD", sku="SKU-MISSING")]], {"a": (2000, "USD")},
          product_urls={0: url}, pages={url: ambiguous_html})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+    empty_sku_html = _ld_json_page({"@type": "Product", "offers": [
+        {"@type": "Offer", "sku": "", "price": "20.00", "priceCurrency": "USD"},
+        {"@type": "Offer", "sku": "SKU-2", "price": "25.00", "priceCurrency": "USD"},
+    ]})
+    shop([[_variant("a", 2000, "USD", sku="")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: empty_sku_html})
     assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
 
 
