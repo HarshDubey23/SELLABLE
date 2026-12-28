@@ -8,6 +8,7 @@ export type Proposal =
   | {decision: "REJECT"; reason: string; rule_id: string; hint?: string; total?: string; lines?: ProposalLine[]};
 export type Policy = {thesis: string; agent_cannot: string[]; rules: {id: string; summary: string}[]};
 export type Order = {status: "PAID"; provider: "simulated"; order_id: string; amount_paise: number};
+export type SearchOptions = {category?: string; maxPriceInr?: number; maxResults?: number};
 export class Sellable {
   #token: string;
   #url: string;
@@ -59,10 +60,14 @@ export class Sellable {
     return (await this.send("tools/call", {name, arguments:args})).structuredContent;
   }
   async missions() { return (await this.call<{missions:Mission[]}>("list_missions")).missions; }
-  searchPage(query = "", cursor?: string) {
-    return this.call<{count:number; results:Product[]; next_cursor?:string}>("search_catalog",{query,cursor});
+  searchPage(query = "", cursor?: string, options: SearchOptions = {}) {
+    const {category, maxPriceInr, maxResults} = options;
+    return this.call<{count:number; results:Product[]; next_cursor?:string}>("search_catalog",
+      {query, cursor, category, max_price_inr:maxPriceInr, max_results:maxResults});
   }
-  async search(query = "", cursor?: string) { return (await this.searchPage(query, cursor)).results; }
+  async search(query = "", cursor?: string, options: SearchOptions = {}) {
+    return (await this.searchPage(query, cursor, options)).results;
+  }
   getProduct(sku: string) { return this.call<Product>("get_product", {sku}); }
   getOrder(order_id: string) { return this.call<Order>("get_order", {order_id}); }
   async listCategories() {
@@ -78,6 +83,8 @@ export class Sellable {
   place(approval_id: string) {
     return this.call<Order | {status:"REFUSED"; reason:string}>("place_order",{approval_id});
   }
-  async orders() { return (await this.call<{orders:Order[]}>("list_orders")).orders; }
+  async orders(missionId?: string) {
+    return (await this.call<{orders:Order[]}>("list_orders", {mission_id:missionId})).orders;
+  }
   audit() { return this.call<{ok:boolean;entries:number}>("verify_audit_log"); }
 }
