@@ -282,3 +282,31 @@ def test_order_review_explains_each_row_mistake():
         pw.expect(html_row).to_contain_text("Row 9: SKU <IMG SRC=X ONERROR=ALERT(1)>XXXXXXXXXXXX… is not in the catalog.")
         pw.expect(page.locator("#reviewRows img")).to_have_count(0)
         browser.close()
+
+
+def test_catalog_csv_skips_empty_rows():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        def upload(body):
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        header = "sku,name,category,price_inr,stock\n"
+        upload(header + ",,,,\nTEA,Assam,drinks,110.50,3\n,,,,\n")
+        pw.expect(page.locator("#source")).to_contain_text("Local CSV")
+        pw.expect(page.locator("#basket")).to_contain_text("TEA / drinks")
+
+        errors = page.locator("#csvError")
+        upload(header + ",,,,\nA,Tea,drinks,,3\n")
+        pw.expect(errors).to_contain_text("Invalid INR amount at row 3.")
+
+        upload(header + ",,,,\n,,,,\n")
+        pw.expect(errors).to_contain_text("Use at least one product.")
+        browser.close()

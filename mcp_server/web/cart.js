@@ -36,7 +36,7 @@
     return rows;
   }
   function parse(text){
-    const [header,...rows]=records(text);
+    const [header,...rows]=records(text).filter(row=>row.some(Boolean));
     if(!header)throw Error('CSV is empty.');
     const columns=new Map();
     header.forEach((cell,index)=>{
