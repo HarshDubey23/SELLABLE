@@ -162,8 +162,12 @@ class AsyncClient:
     async def missions(self):
         return (await self.call("list_missions"))["missions"]
 
-    async def search(self, query: str = "", cursor: str | None = None):
-        return (await self.search_page(query, cursor))["results"]
+    async def search(self, query: str = "", cursor: str | None = None, *,
+                     category: str | None = None, max_price_inr: float | None = None,
+                     max_results: int | None = None):
+        page = await self.search_page(query, cursor, category=category,
+                                      max_price_inr=max_price_inr, max_results=max_results)
+        return page["results"]
 
     async def get_product(self, sku: str):
         return await self.call("get_product", sku=sku)
@@ -184,16 +188,25 @@ class AsyncClient:
     async def place(self, approval_id: str):
         return await self.call("place_order", approval_id=approval_id)
 
-    async def orders(self):
-        return (await self.call("list_orders"))["orders"]
+    async def orders(self, mission_id: str | None = None):
+        args = {} if mission_id is None else {"mission_id": mission_id}
+        return (await self.call("list_orders", **args))["orders"]
 
     async def audit(self):
         return await self.call("verify_audit_log")
 
-    async def search_page(self, query: str = "", cursor: str | None = None):
-        args = {"query": query}
+    async def search_page(self, query: str = "", cursor: str | None = None, *,
+                          category: str | None = None, max_price_inr: float | None = None,
+                          max_results: int | None = None):
+        args: dict[str, object] = {"query": query}
         if cursor is not None:
             args["cursor"] = cursor
+        if category is not None:
+            args["category"] = category
+        if max_price_inr is not None:
+            args["max_price_inr"] = max_price_inr
+        if max_results is not None:
+            args["max_results"] = max_results
         return await self.call("search_catalog", **args)
 
 
@@ -234,14 +247,26 @@ class Client:
     def missions(self):
         return self.call("list_missions")["missions"]
 
-    def search_page(self, query: str = "", cursor: str | None = None):
-        args = {"query": query}
+    def search_page(self, query: str = "", cursor: str | None = None, *,
+                    category: str | None = None, max_price_inr: float | None = None,
+                    max_results: int | None = None):
+        args: dict[str, object] = {"query": query}
         if cursor is not None:
             args["cursor"] = cursor
+        if category is not None:
+            args["category"] = category
+        if max_price_inr is not None:
+            args["max_price_inr"] = max_price_inr
+        if max_results is not None:
+            args["max_results"] = max_results
         return self.call("search_catalog", **args)
 
-    def search(self, query: str = "", cursor: str | None = None):
-        return self.search_page(query, cursor)["results"]
+    def search(self, query: str = "", cursor: str | None = None, *,
+               category: str | None = None, max_price_inr: float | None = None,
+               max_results: int | None = None):
+        page = self.search_page(query, cursor, category=category,
+                                max_price_inr=max_price_inr, max_results=max_results)
+        return page["results"]
 
     def get_product(self, sku: str):
         return self.call("get_product", sku=sku)
@@ -262,8 +287,9 @@ class Client:
     def place(self, approval_id: str):
         return self.call("place_order", approval_id=approval_id)
 
-    def orders(self):
-        return self.call("list_orders")["orders"]
+    def orders(self, mission_id: str | None = None):
+        args = {} if mission_id is None else {"mission_id": mission_id}
+        return self.call("list_orders", **args)["orders"]
 
     def audit(self):
         return self.call("verify_audit_log")
