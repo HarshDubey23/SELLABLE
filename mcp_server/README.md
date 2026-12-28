@@ -230,6 +230,25 @@ Continue (`.continue/mcpServers/sellable-remote.yaml`): `type: streamable-http`,
 
 Payments are simulated and the public demo is intended to provide an isolated store and a signed mission (₹2,000, books and stationery, electronics forbidden).
 
+### Sandbox mission URL options
+
+In `--sandbox` mode, you can customize the demo mission signed for each session by passing query parameters on the `/mcp` URL:
+
+| Option | Default | Limits / accepted values | Outside limits or invalid value |
+| --- | --- | --- | --- |
+| `budget` | `2000` (rupees, ₹) | `100` to `100000` | Clamped silently to `100` or `100000` (e.g. `?budget=1e12` signs ₹1,00,000); unreadable values fall back to `2000`. |
+| `hours` | `2` | `1` to `24` | Clamped silently to `1` or `24`; unreadable values fall back to `2`. |
+| `category` | `books`, `stationery` | Known catalog categories (repeatable) | Unknown names are silently dropped; if none remain, falls back to `books`. |
+| `forbid` | `electronics` | Known catalog categories not in `category` (repeatable) | Unknown names or categories also in `category` are silently ignored. |
+
+Example URL:
+
+```text
+/mcp?budget=5000&category=books&hours=4
+```
+
+These URL options exist **only in the sandbox** (`--sandbox`). To sign a real mission for local or private use, run `sellable-mcp mission new`.
+
 ### Host your own remote server
 
 ```bash

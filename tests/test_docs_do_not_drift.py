@@ -212,3 +212,10 @@ def test_sandbox_copies_report_the_project_version(tmp_path):
         cwd=tmp_path / "site", capture_output=True, text=True, check=True)
     assert shown.stdout.strip() == f"sellable-mcp/{_project_version()}"
     assert "COPY server.json " in (REPO / "Dockerfile.mcp").read_text(encoding="utf-8")
+
+
+def test_mcp_readme_documents_sandbox_url_options():
+    readme = (REPO / "mcp_server" / "README.md").read_text(encoding="utf-8")
+    section = readme.partition("### Sandbox mission URL options\n")[2].partition("\n### ")[0]
+    for token in ("`budget`", "`2000`", "`100`", "`100000`", "`hours`", "`2`", "`1`", "`24`", "`category`", "`forbid`", "mission new"):
+        assert token in section, f"Missing {token} in Sandbox mission URL options section"
