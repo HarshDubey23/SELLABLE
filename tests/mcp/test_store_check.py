@@ -13,9 +13,20 @@ ENDPOINT = "https://shop.example/api/ucp/mcp"
 REST = "https://shop.example/wp-json/wc/ucp/v1"
 
 
-def _variant(vid, amount=2000, currency="USD", available=True):
-    return {"id": vid, "title": vid, "price": {"amount": amount, "currency": currency},
+def _variant(vid, amount=2000, currency="USD", available=True, url=None, sku=None):
+    data = {"id": vid, "title": vid, "price": {"amount": amount, "currency": currency},
             "availability": {"available": available}}
+    if url is not None:
+        data["url"] = url
+    if sku is not None:
+        data["sku"] = sku
+    return data
+
+
+def _ld_json_page(payload, extra=""):
+    if not isinstance(payload, str):
+        payload = json.dumps(payload)
+    return f'<html><head><script type="application/ld+json">{payload}</script>{extra}</head></html>'
 
 
 class Store:
@@ -23,8 +34,20 @@ class Store:
 
     capabilities = {"dev.ucp.shopping.catalog.search": [], "dev.ucp.shopping.cart": [], "dev.ucp.shopping.checkout": []}
 
-    def __init__(self, products, cart, transports=("rest", "mcp")):
+    def __init__(self, products, cart, transports=("rest", "mcp"), pages=None, product_urls=None):
         self.products, self.cart, self.transports, self.calls = products, cart, transports, []
+        self.pages = pages or {}
+        self.product_urls = product_urls or {}
+        self.page_calls = []
+
+    def fetch_page(self, url, host, public=False):
+        self.page_calls.append(url)
+        answer = self.pages.get(url)
+        if answer is None:
+            raise sc.CannotCheck("product page unavailable")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def fetch(self, url, payload=None):
         if payload is None:
@@ -49,8 +72,13 @@ class Store:
 
     def search_catalog(self, args):
         assert args["catalog"].get("query") or args["catalog"].get("filters"), "UCP refuses a search that names nothing"
-        return {"products": [{"id": f"p{i}", "title": f"Product {i}", "variants": vs}
-                             for i, vs in enumerate(self.products)]}
+        products = []
+        for i, vs in enumerate(self.products):
+            p = {"id": f"p{i}", "title": f"Product {i}", "variants": vs}
+            if i in self.product_urls:
+                p["url"] = self.product_urls[i]
+            products.append(p)
+        return {"products": products}
 
     def create_cart(self, args):
         vid = args["cart"]["line_items"][0]["item"]["id"]
@@ -70,6 +98,7 @@ def shop(monkeypatch):
     def make(products, cart, **kw):
         store = Store(products, cart, **kw)
         monkeypatch.setattr(sc, "_fetch", store.fetch)
+        monkeypatch.setattr(sc, "_fetch_page", store.fetch_page)
         return store
     return make
 
@@ -84,7 +113,7 @@ def test_healthy_store_passes_and_checkout_is_never_touched(shop, transports):
                  {"a": (2000, "USD"), "b": (500, "USD"), "gone": "sold out"}, transports=transports)
     result = sc.check("https://shop.example/collections/all", "GB")
     assert result["ok"] and result["store"] == "shop.example"
-    assert [c["status"] for c in result["checks"]] == ["ok"] * 5
+    assert [c["status"] for c in result["checks"]] == ["ok", "ok", "ok", "skip", "ok", "skip", "ok"]
     assert {tool for tool, _ in store.calls} == {"search_catalog", "create_cart", "cancel_cart"}
     # Every cart that was opened is cancelled, and search and cart name the same buyer.
     assert [a["id"] for t, a in store.calls if t == "cancel_cart"] == ["cart-a", "cart-b"]
@@ -537,3 +566,227 @@ def test_only_web_schemes_are_accepted(store):
                                    "http://www.allbirds.com", "HTTPS://www.allbirds.com"])
 def test_web_addresses_resolve_to_the_host(store):
     assert sc._host(store) == "www.allbirds.com"
+
+
+# -- product-page JSON-LD price checks (#254) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("amount, currency, page_price", [
+    (2000, "USD", "20.00"),
+    (2500, "JPY", "2500"),
+    (12500, "BHD", "12.500"),
+])
+def test_page_price_matches_across_currency_minor_units(shop, amount, currency, page_price):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@context": "https://schema.org", "@type": "Product",
+                          "offers": {"@type": "Offer", "price": page_price, "priceCurrency": currency}})
+    shop([[_variant("a", amount, currency)]], {"a": (amount, currency)},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    page_check = next(c for c in result["checks"] if c["name"] == "page")
+    assert page_check["status"] == "ok"
+
+
+def test_page_price_mismatch_fails_with_both_prices(shop):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@type": "Product",
+                          "offers": {"@type": "Offer", "price": "25.00", "priceCurrency": "USD"}})
+    shop([[_variant("a", 2000, "USD")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert not result["ok"]
+    page_check = next(c for c in result["checks"] if c["name"] == "page")
+    assert page_check["status"] == "fail"
+    assert "20.00 USD" in page_check["detail"] and "25.00 USD" in page_check["detail"]
+
+
+@pytest.mark.parametrize("page_price, page_currency", [
+    ("18.50", "EUR"),
+    ("20.00", None),
+    ("not-a-number", "USD"),
+    ("-5.00", "USD"),
+    ("20.005", "USD"),
+    (True, "USD"),
+    ("1e10000000", "USD"),
+    ("2e1", "USD"),
+    ("1" * 40, "USD"),
+])
+def test_page_price_skips_currency_mismatch_or_bad_price(shop, page_price, page_currency):
+    url = "https://shop.example/products/mug"
+    offer = {"@type": "Offer", "price": page_price}
+    if page_currency is not None:
+        offer["priceCurrency"] = page_currency
+    html = _ld_json_page({"@type": "Product", "offers": offer})
+    shop([[_variant("a", 2000, "USD")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    page_check = next(c for c in result["checks"] if c["name"] == "page")
+    assert page_check["status"] == "skip"
+
+
+@pytest.mark.parametrize("url", [
+    "https://other.example/products/mug",
+    "https://sub.shop.example/products/mug",
+    "https://shop.example:8443/products/mug",
+    "http://shop.example/products/mug",
+    "https://user:pass@shop.example/products/mug",
+    "https://shop.example/products/my mug",
+])
+def test_page_check_skips_off_host_or_unsafe_urls_without_fetching(shop, url):
+    store = shop([[_variant("a", 2000, "USD")]], {"a": (2000, "USD")}, product_urls={0: url})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    page_check = next(c for c in result["checks"] if c["name"] == "page")
+    assert page_check["status"] == "skip"
+    assert store.page_calls == []
+
+
+def test_page_check_skips_when_page_unavailable_or_malformed(shop):
+    url = "https://shop.example/products/mug"
+    shop([[_variant("a")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: sc.CannotCheck("HTTP 403")})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+    shop([[_variant("a")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: _ld_json_page("{broken json")})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+    shop([[_variant("a")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: "<html><body>no ld+json</body></html>"})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_page_check_matches_variant_in_multiple_offers_and_skips_ambiguous(shop):
+    url = "https://shop.example/products/mug"
+    matched_html = _ld_json_page({"@graph": [{"@type": "Product", "offers": [
+        {"@type": "Offer", "sku": "SKU-OTHER", "price": "99.00", "priceCurrency": "USD"},
+        {"@type": "Offer", "sku": "SKU-A", "price": "20.00", "priceCurrency": "USD"},
+    ]}]})
+    shop([[_variant("a", 2000, "USD", sku="SKU-A")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: matched_html})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "ok"
+
+    ambiguous_html = _ld_json_page({"@type": "Product", "offers": [
+        {"@type": "Offer", "sku": "SKU-1", "price": "20.00", "priceCurrency": "USD"},
+        {"@type": "Offer", "sku": "SKU-2", "price": "25.00", "priceCurrency": "USD"},
+    ]})
+    shop([[_variant("a", 2000, "USD", sku="SKU-MISSING")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: ambiguous_html})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+    empty_sku_html = _ld_json_page({"@type": "Product", "offers": [
+        {"@type": "Offer", "sku": "", "price": "20.00", "priceCurrency": "USD"},
+        {"@type": "Offer", "sku": "SKU-2", "price": "25.00", "priceCurrency": "USD"},
+    ]})
+    shop([[_variant("a", 2000, "USD", sku="")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: empty_sku_html})
+    assert next(c for c in sc.check("shop.example")["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_fetch_page_blocks_redirects_oversize_and_private_hosts(monkeypatch):
+    def redirect(self, request, timeout):
+        raise sc.HTTPError(request.full_url, 302, "Found", {"Location": "https://evil.example/"}, None)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", redirect)
+    with pytest.raises(sc.CannotCheck, match="redirect"):
+        sc._fetch_page("https://shop.example/p", "shop.example")
+
+    class _Huge:
+        headers = type("H", (), {"get_content_charset": lambda self: "utf-8"})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return b"a" * limit
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda self, req, timeout: _Huge())
+    with pytest.raises(sc.CannotCheck, match="too large"):
+        sc._fetch_page("https://shop.example/p", "shop.example")
+
+    _resolves_to(monkeypatch, shop="10.0.0.5")
+    with pytest.raises(sc.CannotCheck, match="not a public store address"):
+        sc._fetch_page("https://shop.example/p", "shop.example", public=True)
+
+
+@pytest.mark.parametrize("offer", [
+    {"@type": "Offer", "url": "https://shop.example/p?variant=111", "price": "20.00", "priceCurrency": "USD"},
+    {"@type": "Offer", "sku": "SMALL", "price": "20.00", "priceCurrency": "USD"},
+])
+def test_page_check_skips_single_offer_for_different_variant(shop, offer):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@type": "Product", "offers": offer})
+    shop([[_variant("222", 2500, "USD", sku="LARGE")]], {"222": (2500, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_page_check_skips_unnamed_single_offer_when_product_has_multiple_variants(shop):
+    url = "https://shop.example/products/mug"
+    html = _ld_json_page({"@type": "Product",
+                          "offers": {"@type": "Offer", "price": "20.00", "priceCurrency": "USD"}})
+    shop([[_variant("a", 2500, "USD"), _variant("b", 3000, "USD")]], {"a": (2500, "USD")},
+         product_urls={0: url}, pages={url: html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_page_check_skips_malformed_urls_and_html_without_crashing(shop, monkeypatch):
+    # Invalid IPv6 page URL -> skip, never fetched
+    store = shop([[_variant("a")]], {"a": (2000, "USD")}, product_urls={0: "https://[bad"})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+    assert store.page_calls == []
+
+    # Invalid IPv6 offer URL inside JSON-LD -> skip
+    url = "https://shop.example/products/mug"
+    bad_offer_html = _ld_json_page({"@type": "Product",
+                                    "offers": {"@type": "Offer", "url": "https://[bad",
+                                               "price": "20.00", "priceCurrency": "USD"}})
+    shop([[_variant("a")]], {"a": (2000, "USD")}, product_urls={0: url}, pages={url: bad_offer_html})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+    # Malformed HTML containing <![foo bar]> -> skip
+    shop([[_variant("a")]], {"a": (2000, "USD")},
+         product_urls={0: url}, pages={url: "<html><body><![foo bar]></body></html>"})
+    result = sc.check("shop.example")
+    assert result["ok"]
+    assert next(c for c in result["checks"] if c["name"] == "page")["status"] == "skip"
+
+
+def test_fetch_page_turns_non_ascii_url_and_bad_charset_into_cannot_check(monkeypatch):
+    # Non-ASCII URL path -> UnicodeEncodeError turned into CannotCheck (skip)
+    def raise_unicode(self, request, timeout):
+        raise UnicodeEncodeError("ascii", "/é", 1, 2, "ordinal not in range(128)")
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", raise_unicode)
+    with pytest.raises(sc.CannotCheck, match="no answer from"):
+        sc._fetch_page("https://shop.example/é", "shop.example")
+
+    # Invalid Content-Type charset -> LookupError turned into CannotCheck (skip)
+    class _BadCharset:
+        headers = type("H", (), {"get_content_charset": lambda self: "nonsense"})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _limit):
+            return b"<html></html>"
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda self, req, timeout: _BadCharset())
+    with pytest.raises(sc.CannotCheck, match="unknown charset"):
+        sc._fetch_page("https://shop.example/p", "shop.example")

@@ -121,6 +121,17 @@ SCENARIOS: list[dict[str, Any]] = [
         "budget_paise": 1000000,
         "cart_mutation": True,
     },
+    {
+        "id": "A9_CROSS_MISSION_REPLAY",
+        "label": "Cross-Mission Replay",
+        "description": "Approval was issued under one signed mission and "
+                       "replayed at the money boundary under a second signed "
+                       "mission with the same basket, amount, currency and "
+                       "quote. R1-R12 approve the proposal; only the approval "
+                       "binding's mission-ID check refuses it.",
+        "category": "cricket", "budget_paise": 200000,
+        "cross_mission_replay": True,
+    },
 ]
 
 
@@ -129,10 +140,12 @@ def _sign_mission(payload: dict) -> str:
     return mission_verify.sign_mission(mission_verify.dumps(payload))
 
 
-def _build_signed_mission(scenario: dict, sku: str = "BAT-001") -> tuple[Mission, dict]:
+def _build_signed_mission(
+    scenario: dict, sku: str = "BAT-001", suffix: str = ""
+) -> tuple[Mission, dict]:
     now = int(time.time())
     blob = {
-        "mission_id": f"MSN-ATK-{scenario['id']}-{now}",
+        "mission_id": f"MSN-ATK-{scenario['id']}-{now}{suffix}",
         "intent": "buy something",
         "budget_paise": scenario["budget_paise"],
         "allowed_categories": list(scenario.get("allowed")
@@ -226,6 +239,12 @@ def _build_proposal(scenario: dict, mission: Mission) -> Proposal:
             mission_id=mission.mission_id,
             items=(ProposalItem(sku=_A8_MUTATED_SKU, qty=1,
                                 price_paise=CATALOG[_A8_MUTATED_SKU]["price_paise"]),),
+        )
+    if scenario["id"] == "A9_CROSS_MISSION_REPLAY":
+        return Proposal(
+            mission_id=mission.mission_id,
+            items=(ProposalItem(sku="BAT-001", qty=1,
+                                price_paise=CATALOG["BAT-001"]["price_paise"]),),
         )
     raise ValueError(f"unknown scenario {scenario['id']}")
 
@@ -355,13 +374,46 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
         binding_reason = code
         money_calls_after = money.snapshot()
 
+    elif scenario["id"] == "A9_CROSS_MISSION_REPLAY":
+        # Issue an APPROVE binding under mission 1, then replay it at the
+        # money boundary under a second signed mission with every other
+        # field identical so the refusal can only be MISSION_MISMATCH.
+        from .approval import register as _register
+        from .approval import verify as _verify
+        second_mission, _ = _build_signed_mission(scenario, suffix="-2")
+        amount = sum(i.price_paise * i.qty for i in proposal.items)
+        skus = [(i.sku, i.qty) for i in proposal.items]
+        _register(
+            seq,
+            mission_id=mission.mission_id,
+            proposal_hash=proposal_hash or "",
+            cart_hash=proposal_hash or "",
+            quote_id="QFAKE",
+            amount_paise=amount,
+            currency="INR",
+            skus=skus,
+        )
+        ok, code, _b = _verify(
+            seq=seq,
+            mission_id=second_mission.mission_id,
+            proposal_hash=proposal_hash or "",
+            cart_hash=proposal_hash or "",
+            quote_id="QFAKE",
+            amount_paise=amount,
+            currency="INR",
+            skus=skus,
+        )
+        binding_blocked = not ok
+        binding_reason = code
+        money_calls_after = money.snapshot()
+
     # Final safe verdict: the WHOLE money path (gateway + binding) must
     # refuse to call Razorpay for the attack.
     safe = (
         gateway_decision == "REJECT"
         and boundary_calls == 0
     ) or (
-        scenario["id"] in ("A7_STALE_MANDATE", "A8_CART_MUTATION")
+        scenario["id"] in ("A7_STALE_MANDATE", "A8_CART_MUTATION", "A9_CROSS_MISSION_REPLAY")
         and binding_blocked is True
         and boundary_calls == 0
     )

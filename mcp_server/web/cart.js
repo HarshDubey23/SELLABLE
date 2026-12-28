@@ -10,8 +10,9 @@
   let catalog, cart, fixture, generation=0;
   function records(text) {
     const rows=[];
-    let row=[], cell='', quoted=false, closed=false;
-    const invalid = () => {throw Error('Check CSV quoting and columns at record '+(rows.length+1)+'.')};
+    // Blank lines count, so the number matches the row a spreadsheet shows.
+    let row=[], cell='', quoted=false, closed=false, line=1;
+    const invalid = () => {throw Error('Check CSV quoting and columns at row '+line+'.')};
     for(let i=0;i<=text.length;i++){
       const c=text[i] ?? '\n';
       if(quoted){
@@ -23,8 +24,8 @@
         if(row.length>5)invalid();
         if(c!==','){
           if(c==='\r'&&text[i+1]==='\n')i++;
-          if(row.length>1||row[0])rows.push(row);
-          row=[];
+          if(row.length>1||row[0])rows.push(Object.assign(row,{line}));
+          row=[];line++;
           if(rows.length>5001)throw Error('Use at most 5,000 rows.');
         }
       } else if(closed)invalid();
@@ -41,17 +42,18 @@
     if(header?.length!==5||header.join(',')!=='sku,name,category,'+(rupees?'price_inr':'price_paise')+',stock'||!rows.length)
       throw Error('Use the sample header and at least one product.');
     const data=new Map();
-    rows.forEach(([id,name,category,amount,stock],i)=>{
+    rows.forEach(row=>{
+      let [id,name,category,amount,stock]=row;
       const sku=id.toUpperCase();
       if(rupees){
-        if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount))throw Error('Invalid INR amount at record '+(i+2)+'.');
+        if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount))throw Error('Invalid INR amount at row '+row.line+'.');
         const [whole,fraction='']=amount.split('.');
         amount=whole+fraction.padEnd(2,'0');
       }
       if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku)||data.has(sku))
-        throw Error('Missing, duplicate or invalid SKU at record '+(i+2)+'.');
+        throw Error('Missing, duplicate or invalid SKU at row '+row.line+'.');
       if(!name||!category||category.length>100||name.length>200||!/^\d{1,12}$/.test(amount)||!+amount||!/^\d{1,12}$/.test(stock))
-        throw Error('Check name, category, price and stock at record '+(i+2)+'.');
+        throw Error('Check name, category, price and stock at row '+row.line+'.');
       data.set(sku,{sku,name,category,price_paise:+amount,stock:+stock});
     });
     return data;
@@ -148,21 +150,30 @@
     $('#reviewRows').replaceChildren();
   }
   function parseOrders(text){
-    const [header,...rows]=records(text);
-    if(header?.length!==3||header.join(',')!=='order_id,sku,qty'||!rows.length)
+    const [header,...rows]=records(text).filter(row=>row.some(Boolean));
+    const names=header?.slice(0,3).map(cell=>cell.toLowerCase());
+    if(names?.join(',')!=='order_id,sku,qty'||header.slice(3).some(Boolean)||!rows.length)
       throw Error('Use order_id,sku,qty and at least one order line.');
     if(catalog.size===0)throw Error('Open a catalog first.');
+    const clip=v=>{const s=String(v??'').replace(/\s+/g,' ').trim();return s.length>40?s.slice(0,40)+'…':s};
     const byId=new Map();
-    rows.forEach(([id,sku,qty,...extra],index)=>{
+    rows.forEach(row=>{
+      const [id,sku,qty,...extra]=row;
       if(id.length>80||!/^#?[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id))
-        throw Error('Use a plain order ID at record '+(index+2)+'.');
+        throw Error('Use a plain order ID at row '+row.line+'.');
       if(!byId.has(id))byId.set(id,{id,basket:new Map()});
       const group=byId.get(id);
       const key=sku?.toUpperCase();
-      if(extra.length||!qty||!catalog.has(key)||!/^([1-9]|[1-4][0-9]|50)$/.test(qty)
-          ||group.basket.has(key)||group.basket.size>=20){
-        group.error='Check record '+(index+2)+' for an unknown or repeated SKU, extra column, quantity (1–50) or more than 20 items.';
-      }else group.basket.set(key,Number(qty));
+      let error='';
+      if(extra.some(Boolean))error='Row '+row.line+': unexpected extra column.';
+      else if(!key)error='Row '+row.line+': missing SKU.';
+      else if(!catalog.has(key))error='Row '+row.line+': SKU '+clip(key)+' is not in the catalog.';
+      else if(!qty)error='Row '+row.line+': missing quantity.';
+      else if(!/^([1-9]|[1-4][0-9]|50)$/.test(qty))error='Row '+row.line+': quantity '+clip(qty)+' must be a whole number from 1 to 50.';
+      else if(group.basket.has(key))error='Row '+row.line+': SKU '+clip(key)+' is repeated in this order.';
+      else if(group.basket.size>=20)error='Row '+row.line+': order exceeds 20 items.';
+      if(error)group.error||=error;
+      else group.basket.set(key,Number(qty));
     });
     return [...byId.values()];
   }

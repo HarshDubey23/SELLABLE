@@ -8,6 +8,19 @@ on PyPI as `sellable-mcp`.
 
 ## [Unreleased]
 
+### Added
+- The store check compares the price agents get with the price on the product page, where the page has JSON-LD product data. A page it can't read or match is skipped, not reported as a problem (#254, by [ShayanMuhammad-CS](https://github.com/ShayanMuhammad-CS)).
+- The attack lab has a ninth scenario, `A9_CROSS_MISSION_REPLAY`: an approval for one mission is refused under another (#205, by [Alexander683](https://github.com/Alexander683)).
+- Documentation of the sandbox URL options `budget`, `hours`, `category` and `forbid` (#456, by [UtkarshSrivastav09](https://github.com/UtkarshSrivastav09)).
+
+### Changed
+- Order review in Cart Lab says what is wrong with a row, such as an unknown SKU or a missing quantity, instead of one message for every mistake (#459, by [Alexander683](https://github.com/Alexander683)).
+
+### Fixed
+- The Python and TypeScript merchant clients refuse an endpoint with a password, query or fragment (#454, by [imanhaikal](https://github.com/imanhaikal)).
+- CSV errors in Cart Lab name the row that a spreadsheet shows, also after a blank line (#458, by [imanhaikal](https://github.com/imanhaikal)).
+- Order review in Cart Lab accepts an orders CSV with empty rows, empty columns at the end or capitals in the header (#457, by [Alexander683](https://github.com/Alexander683)).
+
 ## [2.6.0] - 2026-12-28
 
 ### Added

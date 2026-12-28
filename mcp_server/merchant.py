@@ -154,8 +154,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Content-Type must be application/json"})
         try:
             msg = json.loads(self.rfile.read(size))
-            if not isinstance(msg, dict):
-                return self.reply(400)
+        except UnicodeDecodeError:
+            return self.reply(400, {"error": "Invalid UTF-8"})
+        except ValueError:
+            return self.reply(400, {"error": "Invalid JSON"})
+        if not isinstance(msg, dict):
+            return self.reply(400, {"error": "Expected one JSON object"})
+        if self.path == "/decide":
+            for field in ("id", "decision"):
+                if field not in msg:
+                    return self.reply(400, {"error": f"Missing required field: {field}"})
+        try:
             with transaction():
                 if self.path == "/reviews":
                     result = reviews()

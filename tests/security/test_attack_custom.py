@@ -223,7 +223,7 @@ def test_gauntlet_matches_the_suite_and_measures_its_own_latency(client):
     r = client.post("/attack/gauntlet")
     assert r.status_code == 200
     body = r.json()
-    assert body["totals"]["blocked"] == body["totals"]["total"] == 8
+    assert body["totals"]["blocked"] == body["totals"]["total"] == 9
     assert body["totals"]["money_boundary_calls"] == 0
     assert body["measured_on"] == "this machine, this run"
     for row in body["results"]:

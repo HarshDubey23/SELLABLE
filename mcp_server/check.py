@@ -15,9 +15,11 @@ import re
 import socket
 import time
 from contextvars import ContextVar
+from decimal import Decimal, InvalidOperation
 from html import unescape
+from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
@@ -127,6 +129,224 @@ def _fetch(url: str, payload: dict | None = None) -> dict:
     if not isinstance(body, dict):
         raise CannotCheck(f"{_text(url)} returned unexpected JSON")
     return body
+
+
+def _same_host_https_url(url: object, host: str) -> bool:
+    if not isinstance(url, str) or not url or any(c.isspace() for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return False
+    return parts.netloc.lower().removesuffix(":443") == host
+
+
+def _fetch_page(url: str, host: str, public: bool = False) -> str:
+    if not _same_host_https_url(url, host):
+        raise CannotCheck(f"{_text(url)} is not an https address on {_text(host)}")
+    if public:
+        _require_public(url)
+    req = Request(url, None, {"Accept": "text/html", "User-Agent": "sellable-check"})
+    for attempt in range(2):
+        try:
+            with build_opener(_NoRedirect).open(req, timeout=20) as response:
+                raw = response.read(MAX_BYTES + 1)
+                if len(raw) > MAX_BYTES:
+                    raise CannotCheck(f"{_text(url)} response is too large")
+                charset = response.headers.get_content_charset() or "utf-8"
+                try:
+                    return raw.decode(charset, errors="replace")
+                except LookupError as exc:
+                    raise CannotCheck(f"{_text(url)} used unknown charset {_text(charset)}") from exc
+        except HTTPError as exc:
+            if exc.code in (301, 302, 307, 308):
+                raise CannotCheck(f"{_text(url)} redirects to {_text(exc.headers.get('Location'))}") from exc
+            if exc.code == 429:
+                delay = _retry_after_seconds(exc.headers) if attempt == 0 and _wait_on_429.get() else None
+                if delay is not None:
+                    time.sleep(delay)
+                    continue
+                raise CannotCheck(f"{_text(host)} is turning away requests for now (HTTP 429)") from exc
+            raise CannotCheck(f"{_text(url)} answered HTTP {exc.code}") from exc
+        except (URLError, OSError, UnicodeEncodeError, ValueError) as exc:
+            raise CannotCheck(f"no answer from {_text(url)}: {_text(getattr(exc, 'reason', exc))}") from exc
+    raise CannotCheck(f"no answer from {_text(url)}")
+
+
+class _JSONLDParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._in_ld_json = False
+        self._parts: list[str] = []
+        self.blocks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "script":
+            return
+        script_type = next((v or "" for k, v in attrs if k.lower() == "type"), "")
+        media_type = script_type.split(";", 1)[0].strip().lower()
+        if media_type == "application/ld+json":
+            self._in_ld_json = True
+            self._parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_ld_json:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._in_ld_json and tag.lower() == "script":
+            self.blocks.append("".join(self._parts))
+            self._in_ld_json = False
+            self._parts = []
+
+
+def _jsonld_products(html: str) -> list[dict]:
+    parser = _JSONLDParser()
+    try:
+        parser.feed(html)
+    except (AssertionError, ValueError):
+        return []
+    products: list[dict] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+        node_type = node.get("@type")
+        types = node_type if isinstance(node_type, list) else [node_type]
+        if any(t == "Product" for t in types if isinstance(t, str)):
+            products.append(node)
+        if "@graph" in node:
+            walk(node["@graph"])
+
+    for block in parser.blocks:
+        try:
+            walk(json.loads(block))
+        except (ValueError, RecursionError):
+            continue
+    return products
+
+
+def _flatten_offers(raw_offers: object) -> list[dict]:
+    if isinstance(raw_offers, list):
+        out: list[dict] = []
+        for item in raw_offers:
+            out.extend(_flatten_offers(item))
+        return out
+    if isinstance(raw_offers, dict):
+        if "offers" in raw_offers and isinstance(raw_offers["offers"], (list, dict)):
+            return _flatten_offers(raw_offers["offers"])
+        return [raw_offers]
+    return []
+
+
+def _offer_identifies_variant(offer: dict) -> bool:
+    offer_sku = offer.get("sku")
+    if isinstance(offer_sku, str) and offer_sku.strip():
+        return True
+    offer_url = offer.get("url") or offer.get("@id")
+    if isinstance(offer_url, str):
+        try:
+            query = urlsplit(offer_url).query
+        except ValueError:
+            return True
+        if parse_qs(query).get("variant"):
+            return True
+    return False
+
+
+def _offer_matches_variant(offer: dict, variant: dict) -> bool:
+    vid = variant.get("id")
+    sku = variant.get("sku")
+    vurl = variant.get("url")
+    offer_sku = offer.get("sku")
+    if isinstance(offer_sku, str):
+        offer_sku = offer_sku.strip()
+        if offer_sku and offer_sku in {v.strip() for v in (sku, vid) if isinstance(v, str) and v.strip()}:
+            return True
+    offer_url = offer.get("url") or offer.get("@id")
+    if isinstance(offer_url, str):
+        if isinstance(vurl, str) and offer_url == vurl:
+            return True
+        try:
+            query = urlsplit(offer_url).query
+        except ValueError:
+            return False
+        if vid is not None and str(vid) in parse_qs(query).get("variant", []):
+            return True
+    return False
+
+
+def _select_offer(products: list[dict], variant: dict, product_variant_count: int = 1) -> dict | None:
+    offers: list[dict] = []
+    for product in products:
+        offers.extend(_flatten_offers(product.get("offers")))
+    if not offers:
+        return None
+    matched = [offer for offer in offers if _offer_matches_variant(offer, variant)]
+    if len(matched) == 1:
+        return matched[0]
+    if len(matched) == 0 and len(offers) == 1:
+        if product_variant_count > 1 or _offer_identifies_variant(offers[0]):
+            return None
+        return offers[0]
+    return None
+
+
+def _decimal_to_minor(raw_price: object, currency: str) -> int | None:
+    if isinstance(raw_price, bool) or raw_price is None:
+        return None
+    text = str(raw_price).strip()
+    if not text or len(text) > 32 or "e" in text.lower():
+        return None
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value < 0:
+        return None
+    digits = MINOR_DIGITS.get(currency, 2)
+    scaled = value * (Decimal(10) ** digits)
+    if scaled != scaled.to_integral_value():
+        return None
+    return int(scaled)
+
+
+def _check_page(product: dict, variant: dict, host: str, public: bool) -> tuple[str, str]:
+    title = _text(product["title"])
+    amount, currency = variant["price"]["amount"], variant["price"]["currency"]
+    page_url = variant.get("url") or product.get("url")
+    if not isinstance(page_url, str) or not page_url.strip():
+        return "skip", f"{title}: search gave no product page address"
+    if not _same_host_https_url(page_url, host):
+        return "skip", f"{title}: product page is not an https address on {_text(host)}"
+    try:
+        html = _fetch_page(page_url, host, public=public)
+    except CannotCheck as exc:
+        return "skip", f"{title}: product page could not be checked ({exc})"
+    products = _jsonld_products(html)
+    if not products:
+        return "skip", f"{title}: product page has no JSON-LD product data"
+    offer = _select_offer(products, variant, product_variant_count=len(product.get("variants") or []))
+    if offer is None:
+        return "skip", f"{title}: product page offer is missing or ambiguous"
+    page_currency = offer.get("priceCurrency")
+    if not isinstance(page_currency, str) or not page_currency.strip():
+        return "skip", f"{title}: product page offer has no currency"
+    page_currency = page_currency.strip().upper()
+    if page_currency != currency:
+        return "skip", f"{title}: product page uses {_text(page_currency)}, search uses {_text(currency)}"
+    page_minor = _decimal_to_minor(offer.get("price"), currency)
+    if page_minor is None:
+        return "skip", f"{title}: product page offer has no usable price"
+    if page_minor == amount:
+        return "ok", f"{title}: {_money(amount, currency)} in search and on the product page"
+    return "fail", f"{title}: search says {_money(amount, currency)}, product page shows {_money(page_minor, currency)}"
 
 
 def _call(service: dict, tool: str, **arguments) -> dict:
@@ -308,6 +528,8 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
                                "where tax is listed separately")
         else:
             note("cart", "fail", f"{quoted}, the cart charges {_money(subtotal, cart['currency'])}")
+        page_status, page_detail = _check_page(product, variant, host, public)
+        note("page", page_status, page_detail)
 
     sold_out = next(((p, v) for p, v in variants if not v["availability"]["available"]), None)
     if sold_out is None:
