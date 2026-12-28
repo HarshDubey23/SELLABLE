@@ -93,3 +93,36 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         assert "A,22100,R1_BUDGET" in report and "D,,INVALID" in report
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
         browser.close()
+
+
+def test_csv_errors_name_the_row_of_the_file():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "rows.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        orders = page.locator("#orderError")
+        for body, row in [
+            ("order_id,sku,qty\nO1,PAD-21,2\n#x,PAD-21,1", 3),
+            ("order_id,sku,qty\n\n\nO1,PAD-21,2\n#x,PAD-21,1", 5),
+            ("order_id,sku,qty\r\n\r\n\r\nO1,PAD-21,2\r\n#x,PAD-21,1", 5),
+            ('order_id,sku,qty\n\nO1,"PAD-21\n",2\n#x,PAD-21,1', 4),
+        ]:
+            put("#ordersFile", body)
+            pw.expect(orders).to_contain_text(f"Use a plain order ID at row {row}.")
+        put("#ordersFile", 'order_id,sku,qty\n\nO1,"PAD-21"x,2')
+        pw.expect(orders).to_contain_text("quoting and columns at row 3.")
+
+        header = "sku,name,category,price_paise,stock\n"
+        put("#file", header + "\n\nTEA,Assam,drinks,11050,3\nTEA,Assam,drinks,11050,3")
+        pw.expect(page.locator("body")).to_contain_text("invalid SKU at row 5.")
+        browser.close()
