@@ -22,7 +22,7 @@ def _validate_endpoint(token: str, url: str) -> SplitResult:
     u = urlsplit(url)
     if (not token or not token.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in token)
             or u.scheme != "http" or u.hostname != "127.0.0.1"
-            or u.username or u.path != "/mcp"):
+            or u.username or u.password or u.path != "/mcp" or u.query or u.fragment):
         raise ValueError("Provide a private loopback merchant endpoint and an agent token")
     return u
 

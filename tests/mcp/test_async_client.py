@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from examples.merchant_check import AGENT, review, service
-from mcp_server.client import AsyncClient, Client
+from mcp_server.client import AsyncClient, Client, _validate_endpoint
 
 
 @pytest.mark.parametrize("client_cls", [Client, AsyncClient])
@@ -14,11 +14,19 @@ from mcp_server.client import AsyncClient, Client
     "http://localhost:8795/mcp",
     "http://127.0.0.1:8795/other",
     "http://user@127.0.0.1:8795/mcp",
+    "http://:pw@127.0.0.1:8795/mcp",
+    "http://127.0.0.1:8795/mcp?a=1",
+    "http://127.0.0.1:8795/mcp#x",
 ])
 def test_clients_reject_non_private_endpoints(client_cls, url):
     with pytest.raises(ValueError) as exc_info:
         client_cls("s3cret-token", url)
-    assert "s3cret-token" not in str(exc_info.value)
+    assert str(exc_info.value) == "Provide a private loopback merchant endpoint and an agent token"
+
+
+@pytest.mark.parametrize("port", [8795, 9000])
+def test_the_plain_endpoint_is_accepted_on_any_port(port):
+    assert _validate_endpoint("s3cret-token", f"http://127.0.0.1:{port}/mcp").port == port
 
 
 @pytest.mark.parametrize("client_cls", [Client, AsyncClient])

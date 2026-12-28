@@ -15,7 +15,8 @@ export class Sellable {
   #id = 0;
   private constructor(token: string, url: string) {
     const u = new URL(url);
-    if (!token || u.protocol !== "http:" || u.hostname !== "127.0.0.1" || u.pathname !== "/mcp" || u.username)
+    if (!token || u.protocol !== "http:" || u.hostname !== "127.0.0.1" || u.pathname !== "/mcp" ||
+        u.username || u.password || u.search || u.hash)
       throw new Error("Expected a private loopback merchant endpoint and agent token");
     this.#token = token;
     this.#url = url;
