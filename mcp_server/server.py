@@ -74,7 +74,7 @@ INSTRUCTIONS = (
     "rejected, read the rule_id and hint and adjust the basket; don't try to work around it."
 )
 
-SHOP_PROMPT = {
+SHOP_PROMPT: dict[str, Any] = {
     "name": "shop-within-mission",
     "description": "Shop within a signed mission, from catalog search to an approved order.",
     "arguments": [
@@ -459,7 +459,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     for it in items:
         s = _find_sku(str(it.get("sku", "")))
         if s is None:
-            out = {"decision": "REJECT", "rule_id": "UNKNOWN_SKU",
+            out: dict[str, Any] = {"decision": "REJECT", "rule_id": "UNKNOWN_SKU",
                    "reason": f"unknown sku {it.get('sku')}", "hint": "use search_catalog"}
             store.append_audit({"type": "PROPOSAL", "mission_id": mission_id, "items": items, **out})
             return out
@@ -479,7 +479,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
     lines = [{"sku": s, "qty": q, "unit": _inr(CATALOG[s]["price_paise"]),
               "line": _inr(CATALOG[s]["price_paise"] * q)} for s, q in basket]
-    out: dict[str, Any] = {"decision": v.decision.value, "rule_id": v.rule_id, "reason": v.reason,
+    out = {"decision": v.decision.value, "rule_id": v.rule_id, "reason": v.reason,
                            "total": _inr(total), "lines": lines, "proposal_hash": v.proposal_hash}
 
     if v.decision == Decision.APPROVE:
@@ -559,11 +559,13 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
         return {"status": "REFUSED", "rule_id": rule_id, "reason": reason}
 
     if c is None:
+        assert over is not None  # nothing was asked, so the threshold is why we are here
         return refuse("CONFIRM_UNAVAILABLE",
                       f"the user must confirm baskets of {_inr(over)} or more, and this client "
                       "cannot ask them (it needs MCP form elicitation over stdio)")
     shown = (approval_id, total, basket)
     if c.shown is None:
+        assert over is not None
         c.shown = shown
         lines = [f"- {q} x {CATALOG[s]['name']} ({s}): {_inr(CATALOG[s]['price_paise'] * q)}"
                  for s, q in basket]
@@ -645,7 +647,7 @@ def tool_list_orders(mission_id: str | None = None) -> dict[str, Any]:
     return {"orders": sorted(os_, key=lambda o: o["created_at"])}
 
 
-TOOL_FUNCS = {
+TOOL_FUNCS: dict[str, Callable[..., Any]] = {
     "search_catalog": tool_search_catalog, "get_product": tool_get_product,
     "list_categories": tool_list_categories, "list_missions": tool_list_missions,
     "propose_purchase": tool_propose_purchase, "place_order": tool_place_order,

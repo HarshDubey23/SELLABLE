@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Any
 
 from mcp_server import sources, store
 
@@ -148,7 +149,7 @@ def _client_config(client: str | None) -> dict:
     if os.name == "nt" and entry.name.lower() == "sellable-mcp":
         entry = entry.with_suffix(".exe")
     if entry.name.lower() in {"sellable-mcp", "sellable-mcp.exe"} and entry.is_file():
-        server = {"command": str(entry.absolute()), "args": []}
+        server: dict[str, Any] = {"command": str(entry.absolute()), "args": []}
     elif shutil.which("uvx"):
         server = {"command": "uvx", "args": ["sellable-mcp"]}
     else:
@@ -325,8 +326,8 @@ def _doctor() -> int:
             home = Path(os.environ.get("SELLABLE_HOME") or (Path.home() / ".sellable")).expanduser()
         except Exception:
             home = None
-        home_ok = bool(home) and home.exists() and home.is_dir()
-    if home_ok:
+        home_ok = home is not None and home.exists() and home.is_dir()
+    if home_ok and home is not None:
         print(f"[PASS] SELLABLE_HOME: {home}")
         probe = home / ".doctor-write-probe"
         writable = False

@@ -320,13 +320,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(429, json.dumps({"error": "slow down: too many requests"}),
                               headers={"Retry-After": "30"})
         try:
-            length = int(self.headers.get("Content-Length") or 0)
+            body_length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self._send(400, json.dumps({"error": "bad body size"}))
-        if length <= 0 or length > MAX_BODY:
-            return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
+        if body_length <= 0 or body_length > MAX_BODY:
+            return self._send(413 if body_length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
-            payload = json.loads(self._read_body(length))
+            payload = json.loads(self._read_body(body_length))
         except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 

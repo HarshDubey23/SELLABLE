@@ -143,6 +143,7 @@ jobs:
         run: |
           ruff check .
           mypy --strict apps/api/gateway/
+          mypy --config-file /dev/null --ignore-missing-imports mcp_server/
 
       - name: Verify the README against the generated evidence
         run: python scripts/verify_readme.py
