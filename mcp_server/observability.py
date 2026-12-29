@@ -65,7 +65,8 @@ def observe_tool_call(tool: str) -> Iterator[dict[str, Any]]:
         return
     start = time.perf_counter()
     span: Any = None
-    with ExitStack() as stack:
+    stack = ExitStack()
+    try:
         if _otel_enabled():
             tracer = _tracer()
             if tracer is not None:
@@ -103,3 +104,9 @@ def observe_tool_call(tool: str) -> Iterator[dict[str, Any]]:
                     print(line, file=sys.stderr, flush=True)
                 except Exception:
                     pass
+    finally:
+        # A span that fails to close must not replace the tool result.
+        try:
+            stack.close()
+        except Exception:
+            pass
