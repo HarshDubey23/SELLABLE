@@ -75,7 +75,7 @@ def test_attack_scenarios_list(client):
     resp = client.get("/attack/scenarios")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["count"] == 9
+    assert data["count"] == len(data["scenarios"]) == 10
 
 
 def test_gateway_proof(client):
