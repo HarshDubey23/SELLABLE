@@ -147,6 +147,47 @@ def test_local_agent_file_requires_explicit_check():
         pw.expect(page.locator("#gross")).to_contain_text("915")
         browser.close()
 
+def test_agent_proposal_explains_each_validation_error():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            channel = os.getenv("PLAYWRIGHT_CHANNEL")
+        )
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#repair").click()
+        page.locator("#agentEntry summary").click()
+
+        proposed = page.locator("#proposed")
+        feedback = page.locator("#proposalFeedback")
+        gross = page.locator("#gross")
+
+        original_total = gross.inner_text()
+
+        cases = [
+            ("not valid json" , "valid JSON"),
+            ('{"items":[]}',"list"),
+            ('[{"sku":"UNKNOWN-SKU","qty":1}]', "not in the catalog"),
+            ('[{"sku":"PAD-21","qty":0}]', "1 to 50"),
+            ('[{"sku":"PAD-21","qty":1,"price":10}]', "price"),
+            (
+                '[{"sku":"PAD-21","qty":1},'
+                '{"sku":"pad-21","qty":1}]',
+                "duplicate",
+          ),
+        ]
+        for proposal, expected_message in cases:
+            proposed.fill(proposal)
+            page.locator("#applyCart").click()
+
+            pw.expect(feedback).to_contain_text("Cart unchanged")
+            pw.expect(feedback).to_contain_text(expected_message)
+            pw.expect(gross).to_have_text(original_total)
+
+        browser.close()
+
 
 def test_order_review_private_edits_stock_and_exports(tmp_path):
     with pw.sync_playwright() as playwright:

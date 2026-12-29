@@ -411,22 +411,88 @@
   };
   $('#applyCart').onclick=()=>{
     readId++;
+    const feedback = $('#proposalFeedback');
+    const show=value=>{
+      let text = JSON.stringify(value);
+      if(text===undefined)text=String(value);
+      text=text.replace(/\s+/g,' ');
+      return text.length>40?text.slice(0,40)+'...':text;
+    };
+    let items;
     try{
-      const items=JSON.parse($('#proposed').value);
-      if(!Array.isArray(items)||!items.length||items.length>20)throw Error();
-      const next=new Map();
-      for(const item of items){
-        if(!item||typeof item.sku!=='string'||Object.keys(item).length!==2||
-            !Number.isInteger(item.qty)||item.qty<1||item.qty>50)throw Error();
-        const key=item.sku.trim().toUpperCase();
-        if(!catalog.has(key)||next.has(key))throw Error();
-        next.set(key,item.qty);
-      }
-      cart=next;stopEditing();render();
-      $('#proposalFeedback').textContent='Proposal loaded. See the receipt below.';
-      if(matchMedia('(max-width:870px)').matches)$('#receipt').scrollIntoView({block:'start'});
+       items=JSON.parse($('#proposed').value);
     }catch{
-      $('#proposalFeedback').textContent='Cart unchanged. Use 1–20 unique catalog items with only sku and qty (1–50).';
+      feedback.textContent='Cart unchanged. Proposal is not valid JSON.';
+      return;
+    }
+      if(!Array.isArray(items)){
+      feedback.textContent='Cart unchanged. Proposal must be a list.';
+      return;
+    }
+      if(!items.length){
+      feedback.textContent='Cart unchanged. Proposal must contain at least one item.';
+      return;
+    }
+
+    if(items.length>20){
+      feedback.textContent='Cart unchanged. Proposal can contain no more than 20 items.';
+      return;
+    }
+
+      const next=new Map();
+
+    for(let i=0;i<items.length;i++){
+      const item=items[i];
+      const row=i+1;
+
+    if(!item||typeof item!=='object'||Array.isArray(item)){
+        feedback.textContent=`Cart unchanged. Item ${row} must be an object.`;
+        return;
+      }
+
+      const keys=Object.keys(item);
+      const extra=keys.filter(key=>key!=='sku'&&key!=='qty');
+
+       if(extra.length){
+        feedback.textContent=`Cart unchanged. Item ${row}: field ${show(extra[0])} is not allowed.`;
+        return;
+      }
+      if(keys.length!==2){
+        feedback.textContent=`Cart unchanged. Item ${row} must contain only sku and qty.`;
+        return;
+      }
+
+      if(typeof item.sku!=='string'){
+        feedback.textContent=`Cart unchanged. Item ${row} SKU must be a string; received ${show(item.sku)}.`;
+        return;
+      }
+
+      if(!Number.isInteger(item.qty)||item.qty<1||item.qty>50){
+        feedback.textContent=`Cart unchanged. Item ${row} quantity ${show(item.qty)} must be a whole number from 1 to 50.`;
+        return;
+      }
+const key=item.sku.trim().toUpperCase();
+
+      if(!catalog.has(key)){
+        feedback.textContent=`Cart unchanged. Item ${row}: SKU ${show(item.sku)} is not in the catalog.`;
+        return;
+      }
+
+      if(next.has(key)){
+        feedback.textContent=`Cart unchanged. Item ${row}: SKU ${show(item.sku)} is duplicated.`;
+        return;
+      }
+
+      next.set(key,item.qty);
+    }
+
+    cart=next;
+    stopEditing();
+    render();
+    feedback.textContent='Proposal loaded. See the receipt below.';
+
+    if(matchMedia('(max-width:870px)').matches){
+      $('#receipt').scrollIntoView({block:'start'});
     }
   };
   $('#lookup').oninput=search;
