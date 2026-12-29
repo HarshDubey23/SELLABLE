@@ -35,6 +35,16 @@
     if(quoted)invalid();
     return rows;
   }
+  async function readCsv(file){
+    const bytes=await file.arrayBuffer();
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    try{
+      return decoder.decode(bytes);
+    }catch(err){
+      if(!(err instanceof TypeError))throw err;
+      throw Error('This CSV is not UTF-8. Save it as "CSV UTF-8" in Excel and try again.');
+    }
+  }
   function parse(text){
     const [header,...rows]=records(text).filter(row=>row.some(Boolean));
     if(!header)throw Error('CSV is empty.');
@@ -324,7 +334,7 @@
     const id=++batchId,version=generation;
     try{
       if(file.size>1000000)throw Error('Choose an orders CSV up to 1 MB.');
-      const body=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      const body=await readCsv(file);
       if(id===batchId&&version===generation)accept(body);
     }catch(err){if(id===batchId&&version===generation)$('#orderError').textContent=err.message+' Previous orders retained.'}
   };
@@ -444,7 +454,7 @@
     const version=++generation;
     try{
       if(file.size>1000000)throw Error('Choose a CSV smaller than 1 MB.');
-      const data=parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+      const data=parse(await readCsv(file));
       if(version===generation)load(data,false);
     }catch(err){if(version===generation)$('#csvError').textContent='File not imported. '+err.message+' Previous cart retained.'}
   };

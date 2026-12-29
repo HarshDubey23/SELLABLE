@@ -76,6 +76,54 @@ def test_store_check_shows_server_errors_for_html_responses():
 
 
 
+@pytest.mark.parametrize(
+    ("invalid_encoding", "valid_encoding"),
+    [("cp1252", "utf-8"), ("utf-16", "utf-8-sig")],
+)
+def test_csv_encoding_errors_retain_cart_and_orders(invalid_encoding, valid_encoding):
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        def upload(selector, csv, encoding):
+            page.locator(selector).set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv", "buffer": csv.encode(encoding),
+            })
+
+        header = "sku,name,category,price_inr,stock\n"
+        upload("#file", header + "TEA,Café,drinks,110,3", valid_encoding)
+        item = page.locator("#basket .identity")
+        pw.expect(item).to_contain_text("Café")
+
+        page.locator('nav a[href="#batch"]').click()
+        orders_header = "order_id,sku,qty\n"
+        upload("#ordersFile", orders_header + "A,TEA,1", valid_encoding)
+        order = page.get_by_role("button", name="Inspect A", exact=True)
+        pw.expect(order).to_be_visible()
+
+        upload("#ordersFile", orders_header + "B,Thé,2", invalid_encoding)
+        orders_error = page.locator("#orderError")
+        pw.expect(orders_error).to_contain_text("Previous orders retained")
+        pw.expect(order).to_be_visible()
+        pw.expect(page.get_by_role("button", name="Inspect B", exact=True)).to_have_count(0)
+
+        page.locator('nav a[href="#cart"]').click()
+        upload("#file", header + "TEA,Thé,drinks,110,3", invalid_encoding)
+        error = page.locator("#csvError")
+        pw.expect(error).to_contain_text("Previous cart retained")
+        pw.expect(item).to_contain_text("Café")
+        page.locator('nav a[href="#batch"]').click()
+        pw.expect(order).to_be_visible()
+
+        for message in (error, orders_error):
+            pw.expect(message).to_contain_text("not UTF-8")
+            pw.expect(message).to_contain_text('Save it as "CSV UTF-8" in Excel')
+        browser.close()
+
+
 def test_catalog_csv_columns_and_limits():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
