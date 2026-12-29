@@ -432,16 +432,16 @@
     };
     let items;
     try{
-       items=JSON.parse($('#proposed').value);
+      items=JSON.parse($('#proposed').value);
     }catch{
       feedback.textContent='Cart unchanged. Proposal is not valid JSON.';
       return;
     }
-      if(!Array.isArray(items)){
+    if(!Array.isArray(items)){
       feedback.textContent='Cart unchanged. Proposal must be a list.';
       return;
     }
-      if(!items.length){
+    if(!items.length){
       feedback.textContent='Cart unchanged. Proposal must contain at least one item.';
       return;
     }
@@ -451,13 +451,13 @@
       return;
     }
 
-      const next=new Map();
+    const next=new Map();
 
     for(let i=0;i<items.length;i++){
       const item=items[i];
       const row=i+1;
 
-    if(!item||typeof item!=='object'||Array.isArray(item)){
+      if(!item||typeof item!=='object'||Array.isArray(item)){
         feedback.textContent=`Cart unchanged. Item ${row} must be an object.`;
         return;
       }
@@ -465,7 +465,7 @@
       const keys=Object.keys(item);
       const extra=keys.filter(key=>key!=='sku'&&key!=='qty');
 
-       if(extra.length){
+      if(extra.length){
         feedback.textContent=`Cart unchanged. Item ${row}: field ${show(extra[0])} is not allowed.`;
         return;
       }
@@ -483,7 +483,7 @@
         feedback.textContent=`Cart unchanged. Item ${row} quantity ${show(item.qty)} must be a whole number from 1 to 50.`;
         return;
       }
-const key=item.sku.trim().toUpperCase();
+      const key=item.sku.trim().toUpperCase();
 
       if(!catalog.has(key)){
         feedback.textContent=`Cart unchanged. Item ${row}: SKU ${show(item.sku)} is not in the catalog.`;
