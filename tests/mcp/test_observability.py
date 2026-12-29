@@ -63,7 +63,8 @@ def test_json_log_covers_unknown_and_failing_tools(monkeypatch, capsys):
     _call("no_such_tool")
     resp = _call("boom_tool")
     assert resp["result"]["isError"] is True
-    records = _lines(capsys)
+    err = capsys.readouterr().err
+    records = [json.loads(line) for line in err.splitlines() if line.lstrip().startswith("{")]
     assert [r["tool"] for r in records] == ["<unknown>", "boom_tool"]
     assert [r["decision"] for r in records] == ["ERROR", "ERROR"]
     assert [r["rule_id"] for r in records] == [None, None]
@@ -135,9 +136,9 @@ def test_span_exit_failure_does_not_hide_paid_order(monkeypatch, capsys):
     fake.trace = types.SimpleNamespace(get_tracer=lambda name: FakeTracer())
     monkeypatch.setitem(sys.modules, "opentelemetry", fake)
     monkeypatch.setitem(
-        server.TOOL_FUNCS, "place_order", lambda: {"status": "PAID"}
+        server.TOOL_FUNCS, "place_order", lambda approval_id: {"status": "PAID"}
     )
-    resp = _call("place_order")
+    resp = _call("place_order", {"approval_id": "apv_test"})
     assert resp["result"]["structuredContent"] == {"status": "PAID"}
     assert capsys.readouterr().err == ""
 

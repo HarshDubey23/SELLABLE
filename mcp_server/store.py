@@ -134,7 +134,9 @@ def sign(blob: str, k: bytes) -> str:
 
 def verify_fn(k: bytes | None):
     def verify(blob: str, sig: str) -> bool:
-        return bool(k) and bool(sig) and hmac.compare_digest(sign(blob, k), sig)
+        if not k or not sig:
+            return False
+        return hmac.compare_digest(sign(blob, k), sig)
     return verify
 
 
@@ -169,7 +171,7 @@ def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden
     m = missions()
     m[mid] = record
     save_missions(m)
-    optional = {k_: blob[k_] for k_ in ("max_item_price_paise", "confirm_over_paise") if k_ in blob}
+    optional: dict[str, Any] = {k_: blob[k_] for k_ in ("max_item_price_paise", "confirm_over_paise") if k_ in blob}
     append_audit({"type": "MISSION_SIGNED", "mission_id": mid, "budget_paise": int(budget_paise),
                   "allowed": sorted(allowed), "by": by, **optional})
     return record
@@ -238,7 +240,7 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             lines = path.read_bytes().splitlines() if path.exists() else []
         except OSError as exc:
             raise StoreError(f"{path}: {exc}") from exc
-    entries = []
+    entries: list[dict[str, Any]] = []
     prev = GENESIS
     count = sum(bool(line.strip()) for line in lines)
     for number, line in enumerate(lines, 1):

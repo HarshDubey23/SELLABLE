@@ -166,7 +166,9 @@ class AsyncClient:
         return _merchant_result(result, request_id)
 
     async def call(self, name: str, **arguments) -> dict:
-        return (await self._send("tools/call", {"name": name, "arguments": arguments}))["structuredContent"]
+        response = await self._send("tools/call", {"name": name, "arguments": arguments})
+        assert response is not None  # only notifications get no response
+        return response["structuredContent"]
 
     async def missions(self):
         return (await self.call("list_missions"))["missions"]
