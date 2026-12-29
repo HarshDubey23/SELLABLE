@@ -428,7 +428,7 @@ def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> No
             unknown = data.keys() - {"budget_inr", "categories", "forbid", "hours", "intent",
                                      "max_item_price_inr", "confirm_over_inr"}
             if unknown:
-                raise ValueError(f"unknown key(s): {', '.join(sorted(unknown))}")
+                raise ValueError(f"unknown key(s): {', '.join(map(repr, sorted(unknown)))}")
             missing = {"budget_inr", "categories"} - data.keys()
             if missing:
                 raise ValueError(f"missing required key(s): {', '.join(sorted(missing))}")
@@ -499,7 +499,9 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     unknown = sorted({c for c in (requested_categories + requested_forbidden)
                       if c.casefold() not in by_casefold})
     if unknown:
-        error("categories/forbid", f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
+        # File-provided strings may contain terminal controls; keep flag diagnostics unchanged.
+        displayed = map(repr, unknown) if a.mission_file is not None else unknown
+        error("categories/forbid", f"unknown category {', '.join(displayed)}; choose from: {', '.join(known)}")
     categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
     forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
     overlap = [c for c in categories if c in set(forbidden)]

@@ -70,7 +70,7 @@ def test_file_signs_same_policy_as_flags(tmp_path, contents, flags):
 
 
 @pytest.mark.parametrize("contents, expected", [
-    ('{"budget_inr":100,"categories":["books"],"surprise":true}', "unknown key(s): surprise"),
+    ('{"budget_inr":100,"categories":["books"],"surprise":true}', "unknown key(s): 'surprise'"),
     ('{"budget_inr":100,"budget_inr":900,"categories":["books"]}', "duplicate key"),
     ('{"budget_inr":100}', "missing required key(s): categories"),
     ('{"categories":["books"]}', "missing required key(s): budget_inr"),
@@ -153,3 +153,52 @@ def test_rejected_file_preserves_existing_store(tmp_path):
     assert result.returncode == 2 and "confirm_over_inr" in result.stderr
     assert Path(path).name in result.stderr
     assert {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()} == before
+
+
+@pytest.mark.parametrize("field, text, diagnostic", [
+    ("key", "x\x1b[2JSigned", "unknown key(s): 'x\\x1b[2JSigned'"),
+    ("key", "\ud800", "unknown key(s): '\\ud800'"),
+    ("categories", "x\x1b[2JSigned", "unknown category 'x\\x1b[2JSigned'"),
+    ("forbid", "x\x1b[2JSigned", "unknown category 'x\\x1b[2JSigned'"),
+    ("categories", "\ud800", "categories must contain valid Unicode strings"),
+])
+def test_untrusted_file_diagnostics_are_escaped(tmp_path, field, text, diagnostic):
+    payload = {"budget_inr": 100, "categories": ["books"]}
+    if field == "key":
+        payload[text] = 1
+    else:
+        payload[field] = [text]
+    path = write_mission(tmp_path, json.dumps(payload))
+    home = tmp_path / "store"
+    result = cli(home, "--from", path)
+    assert result.returncode == 2, result.stderr
+    assert diagnostic in result.stderr
+    assert "\x1b" not in result.stderr
+    assert "Traceback" not in result.stderr
+    assert Path(path).name in result.stderr
+    assert not home.exists()
+
+
+def test_schema_does_not_reject_valid_fractional_rupees(tmp_path):
+    money_keys = ("budget_inr", "max_item_price_inr", "confirm_over_inr")
+    schema = json.loads((ROOT / "docs" / "mission.schema.json").read_text(encoding="utf-8"))
+    assert all("multipleOf" not in schema["properties"][key] for key in money_keys)
+    path = write_mission(tmp_path, json.dumps({
+        "budget_inr": 19.99, "categories": ["books"],
+        "max_item_price_inr": 19.99, "confirm_over_inr": 19.99,
+    }))
+    home = tmp_path / "store"
+    record = signed_record(home, cli(home, "--from", path))
+    assert record["budget_paise"] == 1999
+    assert record["max_item_price_paise"] == 1999
+    assert record["confirm_over_paise"] == 1999
+
+
+@pytest.mark.parametrize("key", ["budget_inr", "max_item_price_inr", "confirm_over_inr"])
+def test_cli_still_rejects_fractional_paise(tmp_path, key):
+    payload = {"budget_inr": 100, "categories": ["books"], key: 19.999}
+    path = write_mission(tmp_path, json.dumps(payload))
+    home = tmp_path / "store"
+    result = cli(home, "--from", path)
+    assert result.returncode == 2 and key in result.stderr, result.stderr
+    assert not home.exists()

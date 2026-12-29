@@ -10,8 +10,7 @@
       "type": "number",
       "description": "Positive plain decimal rupee amount with up to two decimal places.",
       "minimum": 0.01,
-      "maximum": 1000000000,
-      "multipleOf": 0.01
+      "maximum": 1000000000
     },
     "categories": {
       "type": "array",
@@ -32,15 +31,13 @@
     },
     "max_item_price_inr": {
       "type": "number",
-      "description": "Optional maximum price of one unit in rupees; omitted means no cap.",
-      "minimum": 0.01,
-      "multipleOf": 0.01
+      "description": "Optional maximum price of one unit in rupees, with up to two decimal places; omitted means no cap.",
+      "minimum": 0.01
     },
     "confirm_over_inr": {
       "type": "number",
-      "description": "Optional basket value in rupees at or above which the user must confirm; omitted means never ask.",
-      "minimum": 0.01,
-      "multipleOf": 0.01
+      "description": "Optional basket value in rupees, with up to two decimal places, at or above which the user must confirm; omitted means never ask.",
+      "minimum": 0.01
     },
     "intent": {
       "type": "string",
