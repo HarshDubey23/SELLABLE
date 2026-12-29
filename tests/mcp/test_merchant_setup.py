@@ -339,12 +339,27 @@ def test_merchant_invalid_request(merchant_http, length, content_type, status, r
     merchant_http.putheader("Content-Type", content_type)
     if length is not None:
         merchant_http.putheader("Content-Length", length)
-    # The handler should reject before attempting to read an invalid body.
+    # A refusal must still arrive when the announced body is never sent.
     merchant_http.endheaders()
     response = merchant_http.getresponse()
     assert response.status == status
     assert response.getheader("Content-Type") == "application/json"
     assert reason.lower() in json.loads(response.read())["error"].lower()
+
+
+def test_repeated_merchant_refusals_with_unread_bodies(merchant_http):
+    auth = {"Authorization": "Bearer " + "a" * 32}
+    for _ in range(20):
+        for headers, body, expected in [
+            ({"Authorization": "Bearer wrong"}, b"discard-me", 401),
+            ({"Origin": "https://blocked.example"}, b"discard-me", 403),
+            ({**auth, "Content-Type": "text/plain"}, b"discard-me", 400),
+            ({**auth, "Content-Type": "application/json"}, b"x" * 70000, 413),
+        ]:
+            merchant_http.request("POST", "/mcp", body, headers)
+            response = merchant_http.getresponse()
+            assert response.status == expected
+            assert b"discard-me" not in response.read()
 
 
 def test_merchant_valid_requests_unchanged(merchant_http):

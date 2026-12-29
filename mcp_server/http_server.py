@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 from apps.api.products import CATALOG
 from mcp_server import server as core
 from mcp_server import store
-from mcp_server._http import ThreadingHTTPServer
+from mcp_server._http import ThreadingHTTPServer, discard_body
 
 SESSION_TTL_S = 2 * 3600
 MAX_SESSIONS = 400
@@ -201,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes | str = b"", ctype: str = "application/json",
               headers: dict[str, str] | None = None) -> None:
         data = body.encode("utf-8") if isinstance(body, str) else body
+        if self._body_pending:
+            discard_body(self)
         self.send_response(code)
         if self._body_pending:
             self.send_header("Connection", "close")

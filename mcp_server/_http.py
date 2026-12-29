@@ -1,6 +1,46 @@
 """HTTP server shared by the MCP transport and the merchant service."""
 from http import server
 from socketserver import TCPServer
+from time import monotonic
+
+# Cover modest oversize requests on both servers without trusting the advertised size.
+DISCARD_LIMIT = 512 * 1024
+DISCARD_TIMEOUT = 0.25
+
+
+def discard_body(handler: server.BaseHTTPRequestHandler) -> None:
+    """Best effort before closing: unread bytes can reset the connection on Windows."""
+    lengths = handler.headers.get_all("Content-Length", [])
+    if "Transfer-Encoding" in handler.headers or len(lengths) != 1:
+        return
+    length = lengths[0].strip()
+    if not length.isascii() or not length.isdigit():
+        return
+    # Avoid converting an arbitrarily long decimal string.
+    digits = length.lstrip("0")
+    if not digits:
+        return
+    remaining = DISCARD_LIMIT
+    if len(digits) <= len(str(DISCARD_LIMIT)):
+        remaining = min(int(digits), DISCARD_LIMIT)
+    deadline = monotonic() + DISCARD_TIMEOUT
+    previous = handler.connection.gettimeout()
+    try:
+        while remaining:
+            budget = deadline - monotonic()
+            if budget <= 0:
+                break
+            handler.connection.settimeout(budget)
+            # read1 uses buffered bytes or at most one socket read. A slow sender
+            # cannot extend the deadline by sending one byte per timeout.
+            chunk = handler.rfile.read1(min(remaining, 8192))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+    except OSError:
+        pass  # Timeout or disconnect: still attempt the original response.
+    finally:
+        handler.connection.settimeout(previous)
 
 
 class ThreadingHTTPServer(server.ThreadingHTTPServer):

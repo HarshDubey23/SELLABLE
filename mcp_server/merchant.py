@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from mcp_server import server, sources, store
-from mcp_server._http import ThreadingHTTPServer
+from mcp_server._http import ThreadingHTTPServer, discard_body
 
 
 @contextmanager
@@ -113,6 +113,7 @@ class Handler(BaseHTTPRequestHandler):
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
+        self._body_pending = self.command == "POST"
         # Use the same paths as the existing GET and POST handlers.
         allowed: tuple[str, ...]
         if self.path == "/":
@@ -137,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, value=None, html=False, *, headers=None):
         body = value if html else b"" if value is None else json.dumps(value).encode()
+        if self._body_pending:
+            discard_body(self)
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8" if html else "application/json")
         self.send_header("Cache-Control", "no-store")
@@ -183,7 +186,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             return self.reply(400, {"error": "Content-Type must be application/json"})
         try:
-            msg = json.loads(self.rfile.read(size))
+            data = self.rfile.read(size)
+            self._body_pending = False
+            msg = json.loads(data)
         except UnicodeDecodeError:
             return self.reply(400, {"error": "Invalid UTF-8"})
         except (ValueError, RecursionError):

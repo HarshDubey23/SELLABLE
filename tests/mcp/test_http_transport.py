@@ -149,6 +149,67 @@ def test_http11_reuses_connection_across_requests(sandbox):
         conn.close()
 
 
+def test_repeated_refusals_with_a_body_reach_the_client(tmp_path):
+    server = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "s3cret"})
+    try:
+        for _ in range(40):
+            status, headers, body = server.post({"private": "discard-me"})
+            assert status == 401
+            assert headers["Connection"] == "close"
+            assert headers["WWW-Authenticate"] == "Bearer"
+            assert json.loads(body) == {"error": "missing or wrong bearer token"}
+    finally:
+        server.close()
+
+
+def test_refusal_does_not_wait_for_a_missing_body(sandbox):
+    conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=3)
+    try:
+        conn.request("POST", "/missing", headers={"Content-Length": "1000000000"})
+        response = conn.getresponse()
+        assert response.status == 404
+        assert response.getheader("Connection") == "close"
+        assert json.loads(response.read()) == {"error": "not found"}
+    finally:
+        conn.close()
+
+
+def test_discard_stops_at_content_length_or_byte_limit():
+    from io import BytesIO
+
+    from mcp_server._http import DISCARD_LIMIT, discard_body
+
+    handler = Mock()
+    handler.headers = http.client.HTTPMessage()
+    handler.headers["Content-Length"] = "3"
+    handler.rfile = BytesIO(b"abcNEXT")
+    discard_body(handler)
+    assert handler.rfile.read() == b"NEXT"
+
+    handler.headers.replace_header("Content-Length", str(10**12))
+    handler.rfile = BytesIO(b"x" * (DISCARD_LIMIT + 1))
+    discard_body(handler)
+    assert handler.rfile.tell() == DISCARD_LIMIT
+
+
+def test_discard_deadline_is_shared_across_reads(monkeypatch):
+    from mcp_server import _http
+
+    handler = Mock()
+    handler.headers = http.client.HTTPMessage()
+    handler.headers["Content-Length"] = "100"
+    handler.connection.gettimeout.return_value = None
+    handler.rfile.read1.return_value = b"x"
+    # The sender keeps making progress, but the total time budget expires.
+    clock = iter([0, 0, _http.DISCARD_TIMEOUT / 2, _http.DISCARD_TIMEOUT])
+    monkeypatch.setattr(_http, "monotonic", lambda: next(clock))
+    _http.discard_body(handler)
+    assert handler.rfile.read1.call_count == 2
+    assert [c.args[0] for c in handler.connection.settimeout.call_args_list] == [
+        _http.DISCARD_TIMEOUT, _http.DISCARD_TIMEOUT / 2, None,
+    ]
+
+
 def test_early_return_closes_connection_with_unread_body(sandbox):
     conn = http.client.HTTPConnection("127.0.0.1", sandbox.port, timeout=5)
     try:
