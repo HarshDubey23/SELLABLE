@@ -2,6 +2,7 @@ import errno
 import json
 import subprocess
 import threading
+import time
 from http.client import HTTPConnection
 
 import pytest
@@ -286,6 +287,7 @@ def test_main_rejects_file_as_data_folder_without_modifying_it(monkeypatch, caps
 @pytest.fixture
 def merchant_http(tmp_path, monkeypatch):
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
     with merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler) as http:
         http.agent = "a" * 32
         http.operator = "b" * 32
@@ -371,7 +373,8 @@ def test_merchant_valid_requests_unchanged(merchant_http):
     ("/decide", b'{}', "Missing required field: id"),
     ("/decide", b'{"decision":"DENIED"}', "Missing required field: id"),
     ("/decide", b'{"id":"private-data"}', "Missing required field: decision"),
-    ("/decide", b'{"id":"unknown","decision":"DENIED"}', "Invalid, expired or already decided request"),
+    ("/decide", b'{"id":"unknown","decision":"DENIED"}', "No purchase has this approval ID"),
+    ("/decide", b'{"id":["private-data"],"decision":"DENIED"}', "Invalid, expired or already decided request"),
 ])
 def test_merchant_body_errors(merchant_http, monkeypatch, path, body, error):
     monkeypatch.setattr(merchant.store, "approvals", lambda: {})
@@ -383,6 +386,57 @@ def test_merchant_body_errors(merchant_http, monkeypatch, path, body, error):
     response = merchant_http.getresponse()
     assert response.status == 400
     assert json.loads(response.read()) == {"error": error}
+
+
+def post_decision(client, decision, aid="apv_1"):
+    client.request("POST", "/decide", json.dumps({"id": aid, "decision": decision}), {
+        "Authorization": "Bearer " + "b" * 32,
+        "Content-Type": "application/json",
+    })
+    response = client.getresponse()
+    return response.status, json.loads(response.read())
+
+
+def save_approval(**changes):
+    products = {"A1": {"name": "Desk", "category": "office", "price_paise": 1500, "stock": 3}}
+    merchant.initialize(products, 1000, ["office"], [], 24)
+    record = {"mission_id": "m1", "items": [["A1", 1]], "amount_paise": 1500, "proposal_hash": "h",
+              "expires_at": time.time() + 600, "used": False, **changes}
+    with merchant.transaction():
+        merchant.store.save_approvals({"apv_1": record})
+
+
+def saved_state():
+    with merchant.transaction():
+        return merchant.store.approvals(), merchant.store.audit_entries()
+
+
+@pytest.mark.parametrize(("record", "aid", "decision", "error"), [
+    ({}, "apv_unknown", "APPROVED", "No purchase has this approval ID"),
+    ({}, "apv_1", "MAYBE", "The decision must be APPROVED or DENIED"),
+    ({"review": "APPROVED"}, "apv_1", "DENIED", "This purchase was already approved"),
+    ({"review": "DENIED"}, "apv_1", "APPROVED", "This purchase was already denied"),
+    ({"review": "APPROVED", "used": True}, "apv_1", "DENIED", "This purchase was already ordered"),
+    ({"expires_at": 1}, "apv_1", "APPROVED", "This purchase expired before it was decided"),
+])
+def test_merchant_says_why_a_decision_was_refused(merchant_http, record, aid, decision, error):
+    save_approval(**record)
+    before = saved_state()
+    assert post_decision(merchant_http, decision, aid) == (400, {"error": error})
+    assert saved_state() == before
+
+
+def test_merchant_cannot_approve_a_denied_purchase(merchant_http):
+    save_approval()
+    assert post_decision(merchant_http, "DENIED") == (200, {"state": "DENIED"})
+    denied = saved_state()
+    assert denied[0]["apv_1"]["review"] == "DENIED"
+    assert denied[1][-1]["body"]["type"] == "HUMAN_REVIEW"
+    assert denied[1][-1]["body"]["decision"] == "DENIED"
+
+    assert post_decision(merchant_http, "APPROVED") == (
+        400, {"error": "This purchase was already denied"})
+    assert saved_state() == denied
 
 
 def test_merchant_accepts_a_body_with_a_utf8_bom(merchant_http):

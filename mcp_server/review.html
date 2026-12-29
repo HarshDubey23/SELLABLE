@@ -28,7 +28,10 @@ let token='',busy=false;
 function element(tag,value){const el=document.createElement(tag);el.textContent=value;return el}
 async function call(path,data={}){
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
- if(!response.ok)throw Error(response.status===401?'Review token rejected.':'Could not complete request. Refresh to check the latest state.');
+ if(!response.ok){
+  const reason=path==='/decide'&&response.status===400?(await response.json()).error:'Could not complete request';
+  throw Error(response.status===401?'Review token rejected.':reason+'. Refresh to check the latest state.')
+ }
  return response.json()
 }
 async function refresh(update){

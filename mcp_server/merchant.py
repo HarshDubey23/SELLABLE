@@ -86,13 +86,24 @@ def reviews():
     return {"reviews": rows[::-1], "orders": list(store.orders().values()), "audit": store.verify_audit()}
 
 
+class DecisionRefused(ValueError):
+    """A refused decision. Its message is fixed text, written to be shown to the shop owner."""
+
+
 def decide(aid, decision):
+    if decision not in ("APPROVED", "DENIED"):
+        raise DecisionRefused("The decision must be APPROVED or DENIED")
     records = store.approvals()
     rec = records.get(aid)
-    if decision not in ("APPROVED", "DENIED") or not rec or rec.get("review") or rec["used"]:
-        raise ValueError("Invalid or already reviewed")
+    if not rec:
+        raise DecisionRefused("No purchase has this approval ID")
+    if rec["used"]:
+        raise DecisionRefused("This purchase was already ordered")
+    if rec.get("review"):
+        raise DecisionRefused("This purchase was already approved" if rec["review"] == "APPROVED"
+                              else "This purchase was already denied")
     if time.time() >= rec["expires_at"]:
-        raise ValueError("Expired")
+        raise DecisionRefused("This purchase expired before it was decided")
     rec["review"] = decision
     store.save_approvals(records)
     store.append_audit({"type": "HUMAN_REVIEW", "approval_id": aid,
@@ -175,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = json.loads(raw) if raw else None
                     if result and result.get("result", {}).get("isError"):
                         store.database.get().rollback()
+        except DecisionRefused as refusal:
+            return self.reply(400, {"error": str(refusal)})
         except (KeyError, TypeError, ValueError, AttributeError):
             return self.reply(400, {"error": "Invalid, expired or already decided request"})
         except (OSError, sqlite3.Error):
