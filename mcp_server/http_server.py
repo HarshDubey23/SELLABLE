@@ -262,6 +262,33 @@ class Handler(BaseHTTPRequestHandler):
         # Bytes, because compare_digest raises on a str with non-ASCII characters.
         return secrets.compare_digest(auth.encode(), f"Bearer {self.token}".encode())
 
+    def _protocol_version(self) -> tuple[str | None, bool]:
+        """Return (version, explicit) for MCP-Protocol-Version, or (None, True) when invalid."""
+        values = self.headers.get_all("MCP-Protocol-Version", [])
+        if not values:
+            return "2025-03-26", False
+        if len(values) > 1:
+            return None, True
+        version = values[0].strip()
+        if version not in core.SUPPORTED_VERSIONS:
+            return None, True
+        return version, True
+
+    def _reject_protocol_version(self, version: str | None, explicit: bool,
+                                 session: dict[str, Any] | None = None) -> bool:
+        """Send 400 and return True if MCP-Protocol-Version is invalid or mismatches the session."""
+        if version is None:
+            supported = ", ".join(core.SUPPORTED_VERSIONS)
+            self._send(400, json.dumps({"error": f"unsupported MCP-Protocol-Version; supported: {supported}"}))
+            return True
+        negotiated = session.get("protocol_version") if session else None
+        if explicit and negotiated and version != negotiated:
+            self._send(400, json.dumps({
+                "error": f"MCP-Protocol-Version {version} does not match session version {negotiated}",
+            }))
+            return True
+        return False
+
     def log_message(self, fmt: str, *args: Any) -> None:  # keep logs short and free of bodies
         if os.environ.get("SELLABLE_MCP_QUIET") != "1":
             super().log_message(fmt, *args)
@@ -291,8 +318,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         if urlparse(self.path).path != "/mcp":
             return self._send(404, json.dumps({"error": "not found"}))
+        proto, explicit = self._protocol_version()
+        if self._reject_protocol_version(proto, explicit):
+            return
         sid = self.headers.get("Mcp-Session-Id", "")
         with _lock:
+            existing = _sessions.get(sid)
+            if existing and self._reject_protocol_version(proto, explicit, existing):
+                return
             s = _sessions.pop(sid, None)
             if s and s.get("home") and self.sandbox:
                 shutil.rmtree(s["home"], ignore_errors=True)
@@ -348,6 +381,9 @@ class Handler(BaseHTTPRequestHandler):
         if _limited(self._ip()):
             return self._send(429, json.dumps({"error": "slow down: too many requests"}),
                               headers={"Retry-After": "30"})
+        proto, explicit = self._protocol_version()
+        if self._reject_protocol_version(proto, explicit):
+            return
         try:
             body_length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -382,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             elif sid not in _sessions:
                 return self._send(404, json.dumps({"error": "unknown or expired session; initialize again"}))
             sess = _sessions[sid]
+            if not is_init and self._reject_protocol_version(proto, explicit, sess):
+                return
             sess["seen"] = time.time()
             os.environ["SELLABLE_HOME"] = sess["home"]
             replies = []
@@ -389,7 +427,12 @@ class Handler(BaseHTTPRequestHandler):
                 resp = core.handle_message(m)
                 _count(m, resp)
                 if resp is not None:
-                    replies.append(json.loads(resp))
+                    parsed = json.loads(resp)
+                    replies.append(parsed)
+                    if m.get("method") == "initialize" and isinstance(parsed.get("result"), dict):
+                        negotiated = parsed["result"].get("protocolVersion")
+                        if isinstance(negotiated, str):
+                            sess["protocol_version"] = negotiated
 
         if not replies:  # only notifications or responses
             return self._send(202, b"", headers=headers)
