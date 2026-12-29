@@ -642,7 +642,7 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/call":
         params = params or {}
         name = params.get("name", "")
-        tool = name if isinstance(name, str) and name else "<invalid>"
+        tool = name if isinstance(name, str) and name in TOOL_FUNCS else "<unknown>"
         with observe_tool_call(tool) as obs:
             if not isinstance(name, str):
                 return _error(req_id, -32602, "invalid params: tool name must be a string")
