@@ -80,7 +80,7 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
         recognized_forbid = ["electronics"]
         forbid = [c for c in recognized_forbid if c not in allowed]
     else:
-        recognized_forbid: list[str] = []
+        recognized_forbid = []
         for raw in supplied_forbid:
             canonical = by_casefold.get(raw.strip().casefold())
             if canonical is not None:
