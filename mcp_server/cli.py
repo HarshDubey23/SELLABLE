@@ -2,7 +2,8 @@
 
     sellable-mcp check <store> [--country US] [--query "..."] [--json | --markdown]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
-                             [--max-item-price 800] [--forbid electronics] [--hours 24] [--intent "..."]
+                             [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
+                             [--hours 24] [--intent "..."]
     sellable-mcp mission list
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
@@ -214,6 +215,10 @@ def _run(argv: list[str]) -> int:
     new.add_argument("--budget", type=_rupees("--budget"), required=True, help="budget in rupees")
     new.add_argument("--max-item-price", type=_rupees("--max-item-price"),
                      help="highest price of one unit in rupees (default: no cap)")
+    new.add_argument("--confirm-over", type=_rupees("--confirm-over"),
+                     help="ask you in your MCP client before placing a basket of this many rupees or "
+                          "more; checked per basket, so several smaller baskets are not added up "
+                          "(default: never ask)")
     new.add_argument("--category", action="append", required=True,
                      help="allowed category (repeatable)")
     new.add_argument("--forbid", action="append", default=[], help="forbidden category (repeatable)")
@@ -410,7 +415,8 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         if overlap:
             verb = "is" if len(overlap) == 1 else "are"
             ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
-        for option, rupees in (("--budget", a.budget), ("--max-item-price", a.max_item_price)):
+        for option, rupees in (("--budget", a.budget), ("--max-item-price", a.max_item_price),
+                               ("--confirm-over", a.confirm_over)):
             if rupees is not None and rupees * 100 < 1:
                 ap.error(f"{option} must be a positive number of rupees")
         if not math.isfinite(a.hours * 3600) or a.hours <= 0:
@@ -426,11 +432,13 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         intent = (a.intent if a.intent and a.intent.strip() else
                   f"Buy {', '.join(categories)} items within {amount}")
         cap = None if a.max_item_price is None else int(a.max_item_price * 100)
+        confirm_over = None if a.confirm_over is None else int(a.confirm_over * 100)
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours,
-                                max_item_price_paise=cap)
+                                max_item_price_paise=cap, confirm_over_paise=confirm_over)
         _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "max_item_price_paise",
-                                     "allowed_categories", "forbidden_categories", "expires_at")
+                                     "confirm_over_paise", "allowed_categories",
+                                     "forbidden_categories", "expires_at")
                 if k in rec})
         print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
     elif a.cmd == "mission" and a.action == "list":

@@ -301,6 +301,17 @@ Add `--max-item-price 800` to refuse any item that costs more than ₹800 for on
 quantity. An item at exactly ₹800 is allowed. The cap is signed with the mission and checked against
 the catalog price.
 
+Add `--confirm-over 1000` to be asked before any basket of ₹1,000 or more is placed. `place_order`
+then sends an MCP `elicitation/create` request with the basket, the total and the mission, and places
+the order only if you accept. If you decline or cancel, the approval stays unused. The amount is
+signed with the mission.
+
+- It is checked per basket, not against what the mission has already spent. An agent could split one
+  large basket into several small ones to stay under it; the mission budget still limits the total.
+- Your client must support form elicitation over stdio. With any other client, and over HTTP, the
+  order is refused with `CONFIRM_UNAVAILABLE`.
+- There is no separate time limit. An answer after the approval's 10 minutes is refused as expired.
+
 Then ask your agent something like *"buy me two novels for my nephew"*. It will call
 `list_missions` → `search_catalog` → `propose_purchase` → `place_order`.
 

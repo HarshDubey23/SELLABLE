@@ -25,7 +25,10 @@ import re
 import secrets
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +63,7 @@ def _package_version() -> str:
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "sellable", "version": _package_version()}
 APPROVAL_TTL_S = 600
+MAX_WAITING = 32  # requests held while a person is being asked
 MERCHANT = "SELLABLE-DEMO"
 
 INSTRUCTIONS = (
@@ -126,7 +130,9 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "place_order",
      "title": "Place an approved order",
      "description": "Execute a basket the gateway approved. Takes only the approval_id; the "
-                    "amount is the catalog total of the approved basket. Each approval works once.",
+                    "amount is the catalog total of the approved basket. Each approval works once. "
+                    "If the mission has confirm_over, the user is asked first for baskets that "
+                    "reach it.",
      "annotations": {"destructiveHint": False, "idempotentHint": False},
      "inputSchema": {"type": "object", "additionalProperties": False,
                      "properties": {"approval_id": {"type": "string"}},
@@ -174,6 +180,8 @@ POLICY: dict[str, Any] = {
         {"id": "SPEND", "summary": "already spent + unused approvals + this basket within "
                                   "the mission budget"},
         {"id": "STOCK", "summary": "enough stock left"},
+        {"id": "CONFIRM", "summary": "the user accepts, in their MCP client, a basket at or above "
+                                    "the mission's confirm_over amount, if it has one"},
     ],
     "payments": "simulated provider; orders are recorded locally and nothing is charged",
 }
@@ -240,6 +248,7 @@ def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
     status = ("revoked" if rec.get("revoked") else "expired" if now >= rec["expires_at"]
               else "active")
     cap = rec.get("max_item_price_paise")
+    confirm_over = rec.get("confirm_over_paise")
     return {"mission_id": rec["mission_id"], "intent": rec["intent"], "status": status,
             "budget": _inr(rec["budget_paise"]), "spent": _inr(spent),
             "pending": _inr(pending), "remaining": _inr(remaining),
@@ -247,6 +256,7 @@ def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
             "allowed_categories": rec["allowed_categories"],
             "forbidden_categories": rec["forbidden_categories"],
             **({} if cap is None else {"max_item_price": _inr(cap)}),
+            **({} if confirm_over is None else {"confirm_over": _inr(confirm_over)}),
             "expires_in_minutes": max(0, (rec["expires_at"] - now) // 60)}
 
 
@@ -523,6 +533,53 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     return out
 
 
+@dataclass
+class _Confirmation:
+    """What the person was shown, and what they answered, for one place_order call."""
+    shown: tuple[str, int, list[tuple[str, int]]] | None = None  # approval id, total, basket
+    message: str = ""
+    action: str | None = None
+
+
+# Set only while a client that can ask its user is calling. Not a tool argument: the agent fills those.
+_confirmation: ContextVar[_Confirmation | None] = ContextVar("confirmation", default=None)
+
+
+def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[str, int]],
+                     total: int) -> dict[str, Any] | None:
+    """Refuse a basket that reaches the mission's threshold until the person accepted exactly it."""
+    over = rec.get("confirm_over_paise")
+    c = _confirmation.get()
+    # Once asked, the answer decides, even if the basket has shrunk below the threshold since.
+    asked = c is not None and c.shown is not None
+    if not asked and (over is None or total < over):
+        return None
+
+    def refuse(rule_id: str, reason: str) -> dict[str, Any]:
+        return {"status": "REFUSED", "rule_id": rule_id, "reason": reason}
+
+    if c is None:
+        return refuse("CONFIRM_UNAVAILABLE",
+                      f"the user must confirm baskets of {_inr(over)} or more, and this client "
+                      "cannot ask them (it needs MCP form elicitation over stdio)")
+    shown = (approval_id, total, basket)
+    if c.shown is None:
+        c.shown = shown
+        lines = [f"- {q} x {CATALOG[s]['name']} ({s}): {_inr(CATALOG[s]['price_paise'] * q)}"
+                 for s, q in basket]
+        c.message = "\n".join([f"Place this order for {_inr(total)}?", *lines,
+                               f"Mission {rec['mission_id']}: {rec['intent']}",
+                               f"You asked to confirm baskets of {_inr(over)} or more."])
+    if c.action is None:
+        return refuse("CONFIRM_PENDING", "waiting for the user to confirm")
+    if c.action != "accept":
+        return refuse("CONFIRM_REFUSED", "the user did not accept this basket; the approval is "
+                                         "unused. Ask them before trying again")
+    if c.shown != shown:
+        return refuse("CONFIRM_CHANGED", "the basket is not the one the user accepted")
+    return None
+
+
 def tool_place_order(approval_id: str) -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
     if isinstance(approval_id, str):
@@ -554,6 +611,10 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
         return {"status": "REFUSED", "reason": f"re-check failed: {v.rule_id or 'amount changed'}"}
     if store.spent_paise(a["mission_id"]) + total > rec["budget_paise"]:
         return {"status": "REFUSED", "reason": "mission budget already used"}
+    # After the re-check, so the threshold read here is covered by the verified signature.
+    refusal = _confirm_refusal(approval_id, rec, basket, total)
+    if refusal is not None:
+        return refusal
 
     a["used"] = True
     approvals[approval_id] = a
@@ -603,7 +664,10 @@ def _error(req_id: Any, code: int, message: str) -> str:
     return json.dumps({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}})
 
 
-def handle_message(msg: dict[str, Any]) -> str | None:
+def handle_message(msg: dict[str, Any],
+                   ask: Callable[[Any, str], str] | None = None) -> str | None:
+    """Answer one message. `ask(request_id, text)` returns the user's answer; a transport that
+    cannot ask leaves it out, and an order that needs an answer is then refused."""
     if not isinstance(msg, dict):  # e.g. a batch array or a bare string on the stdio pipe
         return _error(None, -32600, "invalid request: expected a JSON object")
     method = msg.get("method")
@@ -653,9 +717,16 @@ def handle_message(msg: dict[str, Any]) -> str | None:
             fn = TOOL_FUNCS.get(name)
             if fn is None:
                 return _error(req_id, -32602, f"unknown tool: {name}")
+            confirmation = _Confirmation() if ask else None
+            token = _confirmation.set(confirmation)
             try:
                 with store.locked():
                     out = fn(**(params.get("arguments") or {}))
+                if ask and confirmation and confirmation.shown:
+                    # Not under the lock: a person may take minutes. The second run checks it all again.
+                    confirmation.action = ask(req_id, confirmation.message)
+                    with store.locked():
+                        out = fn(**(params.get("arguments") or {}))
                 if isinstance(out, dict):
                     obs["decision"] = (out.get("decision") or out.get("status")
                                        or ("ERROR" if "error" in out else "OK"))
@@ -673,18 +744,24 @@ def handle_message(msg: dict[str, Any]) -> str | None:
             except Exception as exc:  # report tool failures to the model instead of crashing
                 return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
                                         "isError": True})
+            finally:
+                _confirmation.reset(token)
     return _error(req_id, -32601, f"method not found: {method}")
 
 
-def serve() -> None:
+def _send(message: str) -> None:
+    sys.stdout.write(message + "\n")
+    sys.stdout.flush()
+
+
+def _read_messages() -> Iterator[Any]:
     # Decode one line at a time so a byte that is not UTF-8 is a parse error for that line,
     # not the end of the whole session (the text stream would raise before we could answer).
     for raw in getattr(sys.stdin, "buffer", sys.stdin):
         try:
             line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
         except UnicodeDecodeError:
-            sys.stdout.write(_error(None, -32700, "parse error") + "\n")
-            sys.stdout.flush()
+            _send(_error(None, -32700, "parse error"))
             continue
         line = line.strip()
         if not line:
@@ -692,13 +769,82 @@ def serve() -> None:
         try:
             msg = json.loads(line)
         except (ValueError, RecursionError):  # bad JSON or a number with too many digits
-            sys.stdout.write(_error(None, -32700, "parse error") + "\n")
-            sys.stdout.flush()
+            _send(_error(None, -32700, "parse error"))
             continue
-        resp = handle_message(msg)
+        yield msg
+
+
+def _supports_form_elicitation(params: Any) -> bool:
+    caps = params.get("capabilities") if isinstance(params, dict) else None
+    mode = caps.get("elicitation") if isinstance(caps, dict) else None
+    return isinstance(mode, dict) and (not mode or "form" in mode)
+
+
+class _StdioSession:
+    """One client on stdin and stdout, which may be asked a question while its call waits."""
+
+    def __init__(self) -> None:
+        self.messages = _read_messages()
+        self.waiting: deque[dict[str, Any]] = deque()
+        self.can_ask = False
+        self.asked = 0
+
+    def run(self) -> None:
+        while True:
+            if self.waiting:
+                self.answer(self.waiting.popleft())
+                continue
+            try:
+                msg = next(self.messages)
+            except StopIteration:
+                return
+            self.answer(msg)
+
+    def answer(self, msg: Any) -> None:
+        if isinstance(msg, dict):
+            if "method" not in msg and ("result" in msg or "error" in msg):
+                return  # a late reply to a question that is already closed
+            if msg.get("method") == "initialize":
+                self.can_ask = _supports_form_elicitation(msg.get("params"))
+        resp = handle_message(msg, self.ask if self.can_ask else None)
         if resp is not None:
-            sys.stdout.write(resp + "\n")
-            sys.stdout.flush()
+            _send(resp)
+
+    def ask(self, call_id: Any, text: str) -> str:
+        """Send elicitation/create and read until its reply. Only "accept" lets the order through."""
+        self.asked += 1
+        ask_id = f"confirm-{self.asked}"
+        _send(json.dumps({"jsonrpc": "2.0", "id": ask_id, "method": "elicitation/create", "params": {
+            "message": text, "requestedSchema": {"type": "object", "properties": {}}}},
+            ensure_ascii=False))
+        for msg in self.messages:
+            if not isinstance(msg, dict):
+                self.answer(msg)
+            elif "method" not in msg and msg.get("id") == ask_id:
+                result = msg.get("result")
+                action = result.get("action") if isinstance(result, dict) else None
+                return action if isinstance(action, str) else "invalid"
+            elif msg.get("method") == "notifications/cancelled":
+                params = msg.get("params")
+                cancelled = params.get("requestId") if isinstance(params, dict) else None
+                if cancelled is None:
+                    continue
+                if cancelled == call_id:
+                    _send(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                      "params": {"requestId": ask_id}}))
+                    return "cancel"
+                self.waiting = deque(m for m in self.waiting if m["id"] != cancelled)
+            elif msg.get("id") is None or msg.get("method") in (None, "ping"):
+                self.answer(msg)
+            elif len(self.waiting) < MAX_WAITING:
+                self.waiting.append(msg)
+            else:
+                _send(_error(msg["id"], -32000, "busy: waiting for the user to confirm an order"))
+        return "cancel"  # the client went away
+
+
+def serve() -> None:
+    _StdioSession().run()
 
 
 def main() -> None:
