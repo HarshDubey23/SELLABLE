@@ -763,3 +763,42 @@ def test_unsupported_method_closes_connection_with_unread_body(sandbox):
     status, headers, body = _method_response(sandbox.port, "PATCH", "/mcp", {"Content-Length": "2"})
     assert status == 405 and headers["Connection"] == "close"
     assert json.loads(body)["error"]
+
+
+def test_staged_vercel_handler_resolves_route_before_method_gate(tmp_path):
+    """Exercise the actual public website handler, not a fake subclass of it."""
+    site = tmp_path / "site"
+    subprocess.run([sys.executable, "deploy/vercel/build.py", "sellable-mcp.vercel.app", str(site)],
+                   cwd=ROOT, check=True)
+    env = {**os.environ, "PYTHONPATH": str(site), "SELLABLE_HOME": str(tmp_path / "private"),
+           "SELLABLE_SANDBOX_ROOT": str(tmp_path / "sandbox"), "SELLABLE_MCP_QUIET": "1"}
+    script = ("from api.index import handler; "
+              "from mcp_server._http import ThreadingHTTPServer; "
+              "server = ThreadingHTTPServer(('127.0.0.1', 0), handler); "
+              "print(server.server_port, flush=True); server.serve_forever()")
+    process = subprocess.Popen([sys.executable, "-c", script], cwd=site, env=env,
+                               stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        port = int(process.stdout.readline())
+        status, headers, body = _method_response(port, "GET", "/api/index?route=mcp")
+        assert status == 405
+        assert headers["Allow"] == "POST, DELETE, OPTIONS"
+        assert headers["Content-Type"] == "application/json"
+        assert "does not open an SSE stream" in json.loads(body)["error"]
+        status, head_headers, body = _method_response(port, "HEAD", "/api/index?route=mcp")
+        assert status == 405 and head_headers["Allow"] == headers["Allow"]
+        assert head_headers["Content-Length"] == headers["Content-Length"] and not body
+        status, headers, body = _method_response(port, "PUT", "/api/index?route=mcp")
+        assert status == 405 and headers["Allow"] == "POST, DELETE, OPTIONS"
+        assert headers["Content-Type"] == "application/json" and json.loads(body)["error"]
+        status, headers, body = _method_response(port, "GET", "/api/index?route=health")
+        assert status == 200 and json.loads(body) == {"ok": True, "sandbox": True}
+        status, headers, body = _method_response(port, "GET", "/api/index?route=index.html")
+        assert status == 200 and headers["Content-Type"].startswith("text/html") and body
+        status, headers, body = _method_response(port, "PUT", "/api/index?route=unknown")
+        assert status == 404 and headers.get("Allow") is None and json.loads(body)["error"]
+        status, headers, body = _method_response(port, "OPTIONS", "/api/index?route=mcp")
+        assert status == 204 and not body and "POST" in headers["Access-Control-Allow-Methods"]
+    finally:
+        process.terminate()
+        process.wait(timeout=10)

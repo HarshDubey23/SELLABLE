@@ -149,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
         if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1:
             self.send_error(400, "Unsupported request framing")
             return False
+        # Deployment adapters may rewrite a request to its actual route.
+        self.path = self._request_path()
         # OPTIONS is an existing CORS preflight, including on unknown paths.
         # Keep supported methods on their original dispatch path.
         if self.command == "OPTIONS":
@@ -161,6 +163,9 @@ class Handler(BaseHTTPRequestHandler):
             return True  # Existing route handlers return their normal 404.
         self._reject_method(path, allowed)
         return False
+
+    def _request_path(self) -> str:
+        return self.path
 
     def _methods_for(self, path: str) -> tuple[str, ...]:
         if path in ("/", "/index.html", "/health", "/stats"):

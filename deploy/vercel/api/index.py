@@ -19,9 +19,6 @@ class handler(Handler):
             return self._send(200, page.read_bytes(), "text/html; charset=utf-8")
         return super().do_GET()
 
-    def parse_request(self):
-        if not super().parse_request():
-            return False
+    def _request_path(self) -> str:
         route = parse_qs(urlsplit(self.path).query).get("route", [""])[0]
-        self.path = "/" + route if route in ("mcp", "check", "storefront", "proof", "health", "stats", "index.html") else "/missing"
-        return True
+        return "/" + route if route in ("mcp", "check", "storefront", "proof", "health", "stats", "index.html") else "/missing"
