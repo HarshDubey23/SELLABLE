@@ -6,8 +6,8 @@ import hashlib
 import hmac
 import json
 import os
-import sys
 import sqlite3
+import sys
 import time
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler
