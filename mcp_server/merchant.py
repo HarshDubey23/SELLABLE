@@ -28,6 +28,67 @@ def transaction():
             store.database.reset(token)
 
 
+_SNAPSHOT_ERROR = "Snapshot or policy changed, or state missing. Use a new private data directory."
+
+
+def _snapshot_changes(previous, current):
+    old, old_budget, old_allowed, old_forbidden, old_hours = previous
+    new, budget, allowed, forbidden, hours = current
+    changes = []
+
+    def price(value):
+        if type(value) is int:
+            whole, fraction = divmod(value, 100)
+            return f"INR {whole}.{fraction:02d}"
+        return repr(value)
+
+    for sku in sorted(old.keys() - new.keys()):
+        changes.append(f"Removed SKU {sku!r}")
+    for sku in sorted(new.keys() - old.keys()):
+        changes.append(f"Added SKU {sku!r}")
+    for sku in sorted(old.keys() & new.keys()):
+        before, after = old[sku], new[sku]
+        if before == after:
+            continue
+        fields = []
+        if before.get("price_paise") != after.get("price_paise"):
+            fields.append(f"price {price(before.get('price_paise'))} -> {price(after.get('price_paise'))}")
+        if before.get("stock") != after.get("stock"):
+            fields.append(f"stock {before.get('stock')!r} -> {after.get('stock')!r}")
+        if before.get("category") != after.get("category"):
+            fields.append(f"category {before.get('category')!r} -> {after.get('category')!r}")
+        if before.get("name") != after.get("name"):
+            fields.append("name changed")
+        if not fields:
+            fields.append("other product fields changed")
+        changes.append(f"SKU {sku!r}: " + "; ".join(fields))
+    if old_budget != budget:
+        changes.append(f"budget INR {old_budget} -> INR {budget}")
+    if old_allowed != allowed:
+        changes.append(f"allowed categories {old_allowed!r} -> {allowed!r}")
+    if old_forbidden != forbidden:
+        changes.append(f"forbidden categories {old_forbidden!r} -> {forbidden!r}")
+    if old_hours != hours:
+        changes.append(f"hours {old_hours} -> {hours}")
+    return changes
+
+
+def _snapshot_error(saved_hash, saved_config, config):
+    # The saved configuration is only evidence for a diagnostic, never authority.
+    if not isinstance(saved_config, str) or hashlib.sha256(saved_config.encode()).hexdigest() != saved_hash:
+        return _SNAPSHOT_ERROR
+    try:
+        changes = _snapshot_changes(json.loads(saved_config), json.loads(config))
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+        return _SNAPSHOT_ERROR
+    if not changes:
+        return _SNAPSHOT_ERROR
+    lines = changes[:10]
+    if len(changes) > 10:
+        lines.append(f"and {len(changes) - 10} more")
+    return "Snapshot or policy changed. Use a new private data directory.\n" + "\n".join(lines)
+
+
 def initialize(products, budget, allowed, forbidden, hours):
     categories = {p["category"] for p in products.values()}
     if not products:
@@ -57,14 +118,21 @@ def initialize(products, budget, allowed, forbidden, hours):
     with transaction() as db:
         db.execute("CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,body TEXT,PRIMARY KEY(kind,id))")
         db.execute("CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,body TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS snapshot(hash TEXT PRIMARY KEY)")
-        saved = db.execute("SELECT hash FROM snapshot").fetchone()
+        db.execute("CREATE TABLE IF NOT EXISTS snapshot(hash TEXT PRIMARY KEY, config TEXT)")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(snapshot)")}
+        if "config" not in columns:
+            db.execute("ALTER TABLE snapshot ADD COLUMN config TEXT")
+        saved = db.execute("SELECT hash, config FROM snapshot").fetchone()
         if saved:
-            if saved[0] != fingerprint or not store.key() or not store.missions():
-                raise ValueError("Snapshot or policy changed, or state missing. Use a new private data directory.")
+            if not store.key() or not store.missions():
+                raise ValueError("Merchant state missing: signing key or mission. Use a new private data directory.")
+            if saved[0] != fingerprint:
+                raise ValueError(_snapshot_error(saved[0], saved[1], config))
             store.audit_entries()
+            if saved[1] is None:
+                db.execute("UPDATE snapshot SET config = ? WHERE hash = ?", (config, fingerprint))
         else:
-            db.execute("INSERT INTO snapshot VALUES(?)", (fingerprint,))
+            db.execute("INSERT INTO snapshot(hash, config) VALUES(?, ?)", (fingerprint, config))
             store.new_mission(intent="Merchant review: " + ", ".join(allowed),
                               budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
     server.CATALOG = products
