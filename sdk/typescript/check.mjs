@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {Sellable} from './dist/index.js';
+for (const url of ['http://:pw@127.0.0.1:8795/mcp', 'http://127.0.0.1:8795/mcp?a=1', 'http://127.0.0.1:8795/mcp#x'])
+  await assert.rejects(Sellable.connect('token', url), {message:'Expected a private loopback merchant endpoint and agent token'});
 const client = await Sellable.connect(process.env.SELLABLE_AGENT_TOKEN, process.env.MERCHANT_URL);
 await assert.rejects(client.call('get_order', {order_id:'nope'}), /unknown order nope/);
 await assert.rejects(client.call('missing_tool'), /unknown tool: missing_tool/);

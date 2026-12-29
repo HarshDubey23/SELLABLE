@@ -35,7 +35,7 @@ The browser previews a fresh mission with one allowed category. It checks budget
 
 ## Use a private catalog
 
-Open a UTF-8 CSV with the exact header shown below. Use `price_inr` for rupee amounts with at most two decimals, or `price_paise` for integer paise. For the separate [merchant service](merchant.md), use the paise format. Convert store exports to this schema first.
+Open a UTF-8 CSV with the columns shown below. They can be in any order, and extra columns are ignored. Use `price_inr` for rupee amounts with at most two decimals, or `price_paise` for integer paise. For the separate [merchant service](merchant.md), use the paise format. Convert store exports to this schema first.
 
 ```csv
 sku,name,category,price_inr,stock
@@ -81,13 +81,13 @@ python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.js
 Without cloning the repo, run the published package with [uv](https://docs.astral.sh/uv/) in the folder containing your downloaded test. The first installation requires network access.
 
 ```sh
-uvx --from sellable-mcp==2.5.1 sellable-replay cart.json
+uvx --from sellable-mcp==2.6.0 sellable-replay cart.json
 ```
 
 To test the office supply example, select **Change PAD-21 to 3** in the sample store and download the ₹915 baseline as `cart.json`. Save the [original agent output](../examples/agent-cart.json) alongside it as `agent-cart.json`. The following command should exit with code 1 and report `R1_BUDGET` because the fourth notebook takes the total to ₹1,190.
 
 ```sh
-uvx --from sellable-mcp==2.5.1 sellable-replay cart.json --proposal agent-cart.json
+uvx --from sellable-mcp==2.6.0 sellable-replay cart.json --proposal agent-cart.json
 ```
 
 For a visual check, expand **Paste an agent's proposed cart**, choose **Open JSON**, then **Check proposal**. Edits to the basket leave the original proposal intact.

@@ -9,6 +9,48 @@ from mcp_server.http_server import landing
 pw = pytest.importorskip("playwright.sync_api")
 
 
+def test_catalog_csv_columns_and_limits():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        def upload(body):
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        extra = "sku,name,category,price_inr,stock,brand\n"
+        for body in (
+            "name,sku,stock,category,price_inr\nAssam,TEA,3,drinks,110.50",
+            extra + 'TEA,Assam,drinks,110.50,3,"Tea, Inc."',
+            " Price_Paise ,Stock,,SKU,Name,Category,\n11050,3,,TEA,Assam,drinks,",
+        ):
+            page.locator("#resetCart").click()
+            upload(body)
+            pw.expect(page.locator("#source")).to_contain_text("Local CSV")
+            pw.expect(page.locator("#basket .identity > *")).to_have_text([
+                "Assam", "TEA / drinks", "₹110.5 · 3 in stock"
+            ])
+
+        for body, message in (
+            ("sku,name,stock,price_inr\nA,Tea,3,10", "missing column: category"),
+            ("sku,name,category,stock\nA,Tea,drinks,3", "price_paise (or price_inr)"),
+            ("sku,name,category,stock,price_inr,Price_Paise\nA,Tea,drinks,3,10,1000", "both price"),
+            ("sku,name,category,stock,price_inr,SKU\nA,Tea,drinks,3,10,B", "duplicate column"),
+            (extra + "A,Tea,drinks,10,3", "row 2"),
+            (extra + "A,Tea,drinks,10,3,X\nB,Tea,drinks,10,3,X,Y", "row 3"),
+            (extra + "A,Tea,drinks,10,3,X\n" * 5001, "5,000 rows"),
+            ("x" * 1_000_001, "1 MB"),
+        ):
+            upload(body)
+            pw.expect(page.locator("#csvError")).to_contain_text(message)
+            pw.expect(page.locator("#basket")).to_contain_text("TEA / drinks")
+        browser.close()
+
+
 def test_local_agent_file_requires_explicit_check():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
@@ -91,5 +133,180 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         saved.value.save_as(tmp_path / "report.csv")
         report = (tmp_path / "report.csv").read_text(encoding="utf-8")
         assert "A,22100,R1_BUDGET" in report and "D,,INVALID" in report
+        put("#ordersFile", "sku,order_id,qty\nTEA,A,1")
+        pw.expect(page.locator("#orderError")).to_contain_text("Use order_id,sku,qty")
+        put("#ordersFile", "order_id,sku,qty\nA,TEA,1,x,y")
+        pw.expect(count).to_contain_text("1 invalid")
+        put("#ordersFile", "order_id,sku,qty\nA,TEA,1,x,y,z")
+        pw.expect(page.locator("#orderError")).to_contain_text("row 2")
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
+        browser.close()
+
+
+def test_csv_errors_name_the_row_of_the_file():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "rows.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        orders = page.locator("#orderError")
+        for body, row in [
+            ("order_id,sku,qty\nO1,PAD-21,2\n#x,PAD-21,1", 3),
+            ("order_id,sku,qty\n\n\nO1,PAD-21,2\n#x,PAD-21,1", 5),
+            ("order_id,sku,qty\r\n\r\n\r\nO1,PAD-21,2\r\n#x,PAD-21,1", 5),
+            ('order_id,sku,qty\n\nO1,"PAD-21\n",2\n#x,PAD-21,1', 4),
+        ]:
+            put("#ordersFile", body)
+            pw.expect(orders).to_contain_text(f"Use a plain order ID at row {row}.")
+        put("#ordersFile", 'order_id,sku,qty\n\nO1,"PAD-21"x,2')
+        pw.expect(orders).to_contain_text("quoting and columns at row 3.")
+
+        header = "sku,name,category,price_paise,stock\n"
+        put("#file", header + "\n\nTEA,Assam,drinks,11050,3\nTEA,Assam,drinks,11050,3")
+        pw.expect(page.locator("body")).to_contain_text("invalid SKU at row 5.")
+        browser.close()
+
+
+def test_order_review_accepts_spreadsheet_csv_variants(tmp_path):
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put_orders(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        def export_draft(name):
+            with page.expect_download() as saved:
+                page.locator("#saveDraft").click()
+            out = tmp_path / name
+            saved.value.save_as(out)
+            return out.read_text(encoding="utf-8")
+
+        plain = "order_id,sku,qty\nA101,PAD-21,2\nA102,INK-11,1\n"
+        put_orders(plain)
+        expected_draft = export_draft("plain.csv")
+
+        variants = [
+            ("empty_rows.csv", "order_id,sku,qty\nA101,PAD-21,2\nA102,INK-11,1\n,,\n,,\n"),
+            ("empty_cols.csv", "order_id,sku,qty,,\nA101,PAD-21,2,,\nA102,INK-11,1,,\n"),
+            ("capitals.csv", "Order_ID,SKU,Qty\nA101,PAD-21,2\nA102,INK-11,1\n"),
+        ]
+        errors = page.locator("#orderError")
+        for filename, body in variants:
+            put_orders(body)
+            pw.expect(errors).to_have_text("")
+            assert export_draft(filename) == expected_draft
+
+        put_orders("order_id,sku,qty\n,,\n,PAD-21,2\n")
+        pw.expect(errors).to_contain_text("Use a plain order ID at row 3.")
+
+        put_orders("order_id,sku,qty,,\nA101,PAD-21,2,,note\n")
+        pw.expect(page.locator("#batchCount")).to_contain_text("1 invalid")
+
+        for bad_header in [
+            "order_id,sku\nA101,PAD-21\n",
+            "order_id,sku,qty,note\nA101,PAD-21,2,x\n",
+        ]:
+            put_orders(bad_header)
+            pw.expect(errors).to_contain_text("Use order_id,sku,qty and at least one order line.")
+
+        browser.close()
+
+
+def test_order_review_explains_each_row_mistake():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "rows.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        catalog_lines = ["sku,name,category,price_paise,stock"] + [
+            f"SKU-{i:02d},Item {i},office,1000,10" for i in range(1, 22)
+        ]
+        put("#file", "\n".join(catalog_lines) + "\n")
+        pw.expect(page.locator("#source")).to_contain_text("21 SKUs")
+
+        long_html_sku = "<img src=x onerror=alert(1)>" + "X" * 40
+        order_lines = [
+            "order_id,sku,qty",
+            "OK1,SKU-01,2",
+            "BAD_UNKNOWN,ZZ-9,1",
+            "BAD_REPEAT,SKU-01,1",
+            "BAD_REPEAT,SKU-01,2",
+            "BAD_NO_QTY,SKU-01,",
+            "BAD_QTY,SKU-01,02",
+            "BAD_EXTRA,SKU-01,1,bonus",
+            f"BAD_HTML,{long_html_sku},1",
+        ] + [f"BAD_MANY,SKU-{i:02d},1" for i in range(1, 22)]
+        put("#ordersFile", "\n".join(order_lines) + "\n")
+
+        pw.expect(page.locator("#batchCount")).to_contain_text("1 ready for review")
+        pw.expect(page.locator("#batchCount")).to_contain_text("7 invalid")
+
+        def row_text(order_id):
+            return page.locator(".orderRow", has=page.locator("strong", has_text=order_id))
+
+        pw.expect(row_text("OK1")).to_contain_text("Review")
+        pw.expect(row_text("BAD_UNKNOWN")).to_contain_text("Row 3: SKU ZZ-9 is not in the catalog.")
+        pw.expect(row_text("BAD_REPEAT")).to_contain_text("Row 5: SKU SKU-01 is repeated in this order.")
+        pw.expect(row_text("BAD_NO_QTY")).to_contain_text("Row 6: missing quantity.")
+        pw.expect(row_text("BAD_QTY")).to_contain_text("Row 7: quantity 02 must be a whole number from 1 to 50.")
+        pw.expect(row_text("BAD_EXTRA")).to_contain_text("Row 8: unexpected extra column.")
+        pw.expect(row_text("BAD_MANY")).to_contain_text("Row 30: order exceeds 20 items.")
+
+        html_row = row_text("BAD_HTML")
+        pw.expect(html_row).to_contain_text("Row 9: SKU <IMG SRC=X ONERROR=ALERT(1)>XXXXXXXXXXXX… is not in the catalog.")
+        pw.expect(page.locator("#reviewRows img")).to_have_count(0)
+        browser.close()
+
+
+def test_catalog_csv_skips_empty_rows():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        def upload(body):
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        header = "sku,name,category,price_inr,stock\n"
+        upload(header + ",,,,\nTEA,Assam,drinks,110.50,3\n,,,,\n")
+        pw.expect(page.locator("#source")).to_contain_text("Local CSV")
+        pw.expect(page.locator("#basket")).to_contain_text("TEA / drinks")
+
+        errors = page.locator("#csvError")
+        upload(header + ",,,,\nA,Tea,drinks,,3\n")
+        pw.expect(errors).to_contain_text("Invalid INR amount at row 3.")
+
+        upload(header + ",,,,\n,,,,\n")
+        pw.expect(errors).to_contain_text("Use at least one product.")
         browser.close()

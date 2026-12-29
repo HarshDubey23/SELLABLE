@@ -37,16 +37,12 @@ A working example in a framework is often the first thing a new user runs.
 Each example should shop inside a signed mission and stop for a human where
 the mission says so.
 
-- LangGraph with a human-review interrupt (#116)
 - CrewAI (#167)
 - Pydantic AI (#136)
-- Google ADK through McpToolset (#137)
 - TypeScript with the AI SDK MCP client (#138)
 
 ## 4. Make the CI check easy to adopt
 
-- Give the Cart replay Action outputs a workflow can act on (#148)
-- One command that checks a local install: `sellable-mcp doctor` (#150)
 - Serve your own CSV catalog from the package (#170)
 
 ## 5. Widen what the checks cover

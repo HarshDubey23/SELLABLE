@@ -124,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
+            if self.path == "/":
+                hint = f"Open http://127.0.0.1:{self.server.server_port}/\n".encode()
+                return self.reply(403, hint, True)
             return self.reply(403)
         if self.path == "/":
             return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
@@ -152,8 +155,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Content-Type must be application/json"})
         try:
             msg = json.loads(self.rfile.read(size))
-            if not isinstance(msg, dict):
-                return self.reply(400)
+        except UnicodeDecodeError:
+            return self.reply(400, {"error": "Invalid UTF-8"})
+        except (ValueError, RecursionError):
+            return self.reply(400, {"error": "Invalid JSON"})
+        if not isinstance(msg, dict):
+            return self.reply(400, {"error": "Expected one JSON object"})
+        if self.path == "/decide":
+            for field in ("id", "decision"):
+                if field not in msg:
+                    return self.reply(400, {"error": f"Missing required field: {field}"})
+        try:
             with transaction():
                 if self.path == "/reviews":
                     result = reviews()
@@ -197,12 +209,16 @@ def main():
     parser.add_argument("--forbid", action="append", default=[], help="Forbidden catalog category (repeatable).")
     parser.add_argument("--hours", type=int, default=24, help="Initial mission lifetime in hours (default: %(default)s).")
     parser.add_argument("--port", type=int, default=8795, help="Local HTTP port (default: %(default)s).")
+    parser.add_argument("--version", action="version", help="print the installed version and exit",
+                        version=f"%(prog)s {server.SERVER_INFO['version']}")
     args = parser.parse_args()
     agent = os.environ.get("SELLABLE_AGENT_TOKEN", "")
     operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")
     if not agent.isascii() or not operator.isascii() or min(len(agent), len(operator)) < 32 or agent == operator:
         parser.error("Set distinct SELLABLE_AGENT_TOKEN and SELLABLE_REVIEW_TOKEN (32+ ASCII characters)")
     try:
+        if args.data.exists() and not args.data.is_dir():
+            raise ValueError(f"--data must be a folder, but {args.data} is a file")
         args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.environ["SELLABLE_HOME"] = str(args.data.resolve())
         products = sources.load(args.source, args.location)

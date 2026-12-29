@@ -5,7 +5,7 @@ import asyncio
 import itertools
 import json
 from asyncio import StreamReader, open_connection
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, urlsplit
 from urllib.request import Request, build_opener
 
@@ -22,9 +22,15 @@ def _validate_endpoint(token: str, url: str) -> SplitResult:
     u = urlsplit(url)
     if (not token or not token.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in token)
             or u.scheme != "http" or u.hostname != "127.0.0.1"
-            or u.username or u.path != "/mcp"):
+            or u.username or u.password or u.path != "/mcp" or u.query or u.fragment):
         raise ValueError("Provide a private loopback merchant endpoint and an agent token")
     return u
+
+
+def _not_running(url: str) -> RuntimeError:
+    # Only for a refused connection, where nothing was sent. If a connection breaks
+    # later the merchant may have acted on the request, so that error is left alone.
+    return RuntimeError(f"No merchant service is running at {url}. Start sellable-merchant and try again.")
 
 
 def _message(obj: object, key: str) -> str | None:
@@ -87,7 +93,10 @@ class AsyncClient:
         )
 
     async def _request(self, method, params, notify=False) -> dict | None:
-        reader, writer = await open_connection(self.u.hostname, self._port)
+        try:
+            reader, writer = await open_connection(self.u.hostname, self._port)
+        except ConnectionRefusedError as exc:
+            raise _not_running(self.url) from exc
         try:
             payload = {"jsonrpc": "2.0", "method": method, "params": params}
             if not notify:
@@ -237,6 +246,10 @@ class Client:
                 result = json.load(r)
         except HTTPError as exc:
             raise RuntimeError(f"Merchant returned HTTP {exc.code}") from None
+        except URLError as exc:
+            if isinstance(exc.reason, ConnectionRefusedError):
+                raise _not_running(self.url) from exc
+            raise
         except (ValueError, UnicodeDecodeError) as exc:
             raise RuntimeError("Invalid merchant response") from exc
         return _merchant_result(result, payload["id"])

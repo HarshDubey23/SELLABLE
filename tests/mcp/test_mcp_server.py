@@ -114,6 +114,18 @@ def test_cli_mission_intent_uses_default_for_blank_input(tmp_path, intent, expec
     assert json.loads(result.stdout)["intent"] == expected
 
 
+def test_cli_mission_intent_limit_accepts_500_and_refuses_501(tmp_path):
+    refused = cli(tmp_path, "mission", "new", "--budget", "500", "--category", "books", "--intent", "x" * 501)
+    assert refused.returncode == 2
+    assert "--intent" in refused.stderr and "500" in refused.stderr
+    assert not (tmp_path / "missions.json").exists()
+    assert not (tmp_path / "audit.jsonl").exists()
+
+    accepted = cli(tmp_path, "mission", "new", "--budget", "500", "--category", "books", "--intent", "x" * 500)
+    assert accepted.returncode == 0, accepted.stderr
+    assert json.loads(accepted.stdout)["intent"] == "x" * 500
+
+
 def test_cli_mission_new_deduplicates_categories_and_forbid_in_order(tmp_path):
     r = cli(
         tmp_path,
@@ -664,6 +676,27 @@ def test_non_object_params_and_non_string_tool_name_are_refused(setup):
     assert c.call("ping")["result"] == {}
 
 
+@pytest.mark.parametrize(("module", "program"), [
+    ("merchant", "sellable-merchant"),
+    ("replay", "sellable-replay"),
+])
+def test_other_cli_version_flags(tmp_path, module, program):
+    from mcp_server.server import SERVER_INFO
+
+    home = tmp_path / "unused"
+    env = {**os.environ, "SELLABLE_HOME": str(home), "PYTHONPATH": str(ROOT)}
+    env.pop("SELLABLE_AGENT_TOKEN", None)
+    env.pop("SELLABLE_REVIEW_TOKEN", None)
+    result = subprocess.run(
+        [sys.executable, "-m", f"mcp_server.{module}", "--version"],
+        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [f"{program} {SERVER_INFO['version']}"]
+    assert result.stderr == ""
+    assert not home.exists()
+
+
 def test_version_flag_matches_server_info(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0, r.stderr
@@ -1075,6 +1108,10 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
 
 
 @pytest.mark.parametrize("args, message", [
+    (["--budget", "500", "--category", ""], "--category cannot be empty"),
+    (["--budget", "500", "--category", "  "], "--category cannot be empty"),
+    (["--budget", "500", "--category", "books", "--forbid", ""], "--forbid cannot be empty"),
+    (["--budget", "500", "--category", "books", "--forbid", "  "], "--forbid cannot be empty"),
     (["--budget", "2000", "--category", "toyz"], "unknown category toyz"),
     (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
      "unknown category electronic"),
@@ -1107,7 +1144,9 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
 
 
 @pytest.mark.parametrize("budget, paise", [
+    ("2000", 200_000), ("2000.5", 200_050), ("2000.55", 200_055),
     ("₹2,000", 200_000), ("2,000", 200_000), ("1,00,000", 10_000_000),
+    ("9" * 26 + ".99", int("9" * 28)),
 ])
 def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise):
     r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
@@ -1115,7 +1154,10 @@ def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise)
     assert json.loads(r.stdout)["budget_paise"] == paise
 
 
-@pytest.mark.parametrize("budget", ["2,00", "0,500", "1,2", "₹-500", "abc"])
+@pytest.mark.parametrize("budget", [
+    "2,00", "0,500", "1,2", "₹-500", "abc",
+    "2000.555", "2000.554", "1e3", "1E2", "0.001", "10_000", "9" * 27,
+])
 def test_cli_mission_new_refuses_malformed_budget(tmp_path, budget):
     r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
     assert r.returncode == 2 and "Traceback" not in r.stderr
@@ -1323,21 +1365,27 @@ def test_cli_catalog_categories_matches_tool(tmp_path):
     assert "list categories and product counts" in help_result.stdout
 
 
-@pytest.mark.parametrize("price", ["0", "500", "499.50"])
-def test_cli_catalog_price_matches_tool(tmp_path, price):
+@pytest.mark.parametrize("price, expected", [
+    ("0", 0), ("500", 500), ("499.50", 499.50),
+    ("1,299", 1299), ("\u20b91,299", 1299),
+    ("\u20b91299", 1299), ("1,29,999", 129999),
+])
+def test_cli_catalog_price_matches_tool(tmp_path, price, expected):
     result = cli(tmp_path, "catalog", "search", "--max-price", price, "--limit", "3")
     assert result.returncode == 0, result.stderr
     client = Client(tmp_path)
     try:
-        assert json.loads(result.stdout) == client.tool("search_catalog", max_price_inr=float(price), max_results=3)
+        assert json.loads(result.stdout) == client.tool("search_catalog", max_price_inr=expected, max_results=3)
     finally:
         client.close()
 
 
-@pytest.mark.parametrize("price", ["-1", "nan", "inf", "abc"])
+@pytest.mark.parametrize("price", ["-1", "nan", "inf", "abc", "1,2", "0,500", "\u20b9-1"])
 def test_cli_invalid_max_price(tmp_path, price):
     result = cli(tmp_path, "catalog", "search", "--max-price", price)
     assert result.returncode == 2 and "--max-price" in result.stderr
+    assert "non-negative number of rupees" in result.stderr
+    assert "invalid float value" not in result.stderr
     assert result.stdout == ""
 
 
@@ -1778,3 +1826,96 @@ def test_a_zero_width_space_is_not_whitespace_and_is_not_trimmed(setup):
     result = cli(home, "orders", "get", f"\u200b{order['order_id']}\u200b")
     assert result.returncode == 1
     assert json.loads(result.stdout) == {"error": f"unknown order \u200b{order['order_id']}\u200b"}
+
+
+def test_mcp_tools_ignore_spaces_around_ids(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+
+    proposal = c.tool("propose_purchase", mission_id=f"  {mid}\t", items=[{"sku": sku, "qty": 1}])
+    assert proposal["decision"] == "APPROVE"
+    aid = proposal["approval_id"]
+
+    order = c.tool("place_order", approval_id=f" {aid}\n")
+    assert order["status"] == "PAID"
+    oid = order["order_id"]
+
+    # Reusing the same approval (with or without spaces) stays refused.
+    assert c.tool("place_order", approval_id=aid) == {
+        "status": "REFUSED", "reason": "approval already used",
+    }
+    assert c.tool("place_order", approval_id=f" {aid} ") == {
+        "status": "REFUSED", "reason": "approval already used",
+    }
+
+    fetched = c.tool("get_order", order_id=f"\u00a0{oid} ")
+    assert fetched["order_id"] == oid
+    assert fetched["status"] == "PAID"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_mcp_tools_still_refuse_blank_and_unknown_ids(setup, blank):
+    c, mid, _ = setup
+    sku = cheapest(c, "books")
+
+    bad_prop = c.tool("propose_purchase", mission_id=blank, items=[{"sku": sku, "qty": 1}])
+    assert bad_prop["decision"] == "REJECT" and bad_prop["rule_id"] == "UNKNOWN_MISSION"
+    assert c.tool("place_order", approval_id=blank) == {
+        "status": "REFUSED", "reason": "unknown approval_id",
+    }
+    assert c.tool("get_order", order_id=blank) == {"error": "unknown order "}
+
+    unknown_prop = c.tool("propose_purchase", mission_id=" m_missing ", items=[{"sku": sku, "qty": 1}])
+    assert unknown_prop["decision"] == "REJECT"
+    assert unknown_prop["reason"] == "no signed mission m_missing"
+    assert c.tool("place_order", approval_id=" apv_missing ") == {
+        "status": "REFUSED", "reason": "unknown approval_id",
+    }
+    assert c.tool("get_order", order_id=" ord_missing ") == {"error": "unknown order ord_missing"}
+
+
+def test_place_order_with_spaces_keeps_denied_or_expired_approval_refused(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "books")
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    aid = proposal["approval_id"]
+
+    # Expire the approval in the store, then call place_order with padded id.
+    approvals_file = home / "approvals.json"
+    approvals = json.loads(approvals_file.read_text(encoding="utf-8"))
+    approvals[aid]["expires_at"] = 0
+    approvals_file.write_text(json.dumps(approvals), encoding="utf-8")
+
+    assert c.tool("place_order", approval_id=f" {aid} ") == {
+        "status": "REFUSED", "reason": "approval expired; propose again",
+    }
+
+
+def test_search_matches_hyphenated_compounds_without_hyphens(setup, monkeypatch):
+    import mcp_server.server as srv
+
+    c, _, _ = setup
+    hyphenated = [r["sku"] for r in c.tool("search_catalog", query="t-shirt", max_results=25)["results"]]
+    assert hyphenated
+    for q in ("T shirt", "tshirt", "tshirts"):
+        assert [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] == hyphenated
+
+    # Any hyphenated catalog name is searchable with the hyphen omitted, not just t-shirt.
+    for joined_q, spaced_q in (("fullzip", "full-zip"), ("drifit", "dri-fit"), ("dataintensive", "data-intensive")):
+        expected = [r["sku"] for r in c.tool("search_catalog", query=spaced_q, max_results=25)["results"]]
+        got = [r["sku"] for r in c.tool("search_catalog", query=joined_q, max_results=25)["results"]]
+        assert expected and expected == got
+
+    # Verify generality on 2-part and 3-part hyphenated names without changing ranking order.
+    for q in ("cricket bat", "notebook", "shoes"):
+        assert c.tool("search_catalog", query=q, max_results=25)["results"]
+
+    monkeypatch.setattr(srv, "CATALOG", {
+        "MUG-1": {"name": "Stainless-Steel Travel Mug", "category": "kitchen",
+                  "price_paise": 49900, "description": "", "attributes": {}, "stock": 5},
+        "TOY-1": {"name": "Out-of-Box Kit", "category": "toys",
+                  "price_paise": 59900, "description": "", "attributes": {}, "stock": 5},
+    })
+    monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
+    assert [r["sku"] for r in srv.tool_search_catalog("stainlesssteel")["results"]] == ["MUG-1"]
+    assert [r["sku"] for r in srv.tool_search_catalog("outofbox")["results"]] == ["TOY-1"]

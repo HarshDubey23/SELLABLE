@@ -230,6 +230,25 @@ Continue (`.continue/mcpServers/sellable-remote.yaml`): `type: streamable-http`,
 
 Payments are simulated and the public demo is intended to provide an isolated store and a signed mission (₹2,000, books and stationery, electronics forbidden).
 
+### Sandbox mission URL options
+
+In `--sandbox` mode, you can customize the demo mission signed for each session by passing query parameters on the `/mcp` URL:
+
+| Option | Default | Limits / accepted values | Outside limits or invalid value |
+| --- | --- | --- | --- |
+| `budget` | `2000` (rupees, ₹) | `100` to `100000` | Clamped silently to `100` or `100000` (e.g. `?budget=1e12` signs ₹1,00,000); unreadable values fall back to `2000`. |
+| `hours` | `2` | `1` to `24` | Clamped silently to `1` or `24`; unreadable values fall back to `2`. |
+| `category` | `books`, `stationery` | Known catalog categories (repeatable) | Unknown names are silently dropped; if none remain, falls back to `books`. |
+| `forbid` | `electronics` | Known catalog categories not in `category` (repeatable) | Unknown names or categories also in `category` are silently ignored. |
+
+Example URL:
+
+```text
+/mcp?budget=5000&category=books&hours=4
+```
+
+These URL options exist **only in the sandbox** (`--sandbox`). To sign a real mission for local or private use, run `sellable-mcp mission new`.
+
 ### Host your own remote server
 
 ```bash
@@ -256,6 +275,8 @@ for those clients.
 | --- | --- | --- | --- |
 | `SELLABLE_HOME` | Directory for local state. Client configurations include the absolute path when set. | `~/.sellable` if unset or empty | `sellable-mcp` (stdio, local commands, private HTTP fallback) |
 | `SELLABLE_MCP_QUIET` | Set to `1` to suppress HTTP request logs. | Logging enabled for any other value or when unset | `sellable-mcp serve --http` |
+| `SELLABLE_LOG_FORMAT` | Set to `json` to write one JSON line per tool call to stderr with only `tool`, `decision`, `rule_id` and `ms`. Tool arguments are never logged. | Off unless set to `json` | `sellable-mcp` |
+| `SELLABLE_OTEL` | Set to `1` to wrap each tool call in an OpenTelemetry span (`tool.<name>`) with `tool`, `decision`, `rule_id` and `ms` attributes. Needs the `otel` extra (`pip install "sellable-mcp[otel]"`); without it, this is a silent no-op. | Off unless set to `1` | `sellable-mcp` |
 | `SELLABLE_PRIVATE_HOME` | Directory for private HTTP state. | If unset or empty, use `SELLABLE_HOME` or `~/.sellable` | `sellable-mcp serve --http` without `--sandbox` |
 | `SELLABLE_SANDBOX_ROOT` | Parent directory for temporary sandbox sessions. | If unset or empty, `sellable-sandbox` under the system temporary directory | `sellable-mcp serve --http --sandbox` |
 | `SELLABLE_MCP_TOKEN` | Bearer token for private HTTP requests. Private non-loopback bindings require at least 32 ASCII characters. Optional on loopback. Sandbox skips token authentication. | Empty string | `sellable-mcp serve --http` |

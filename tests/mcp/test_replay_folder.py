@@ -82,3 +82,27 @@ def test_empty_directory_and_ambiguous_proposal(tmp_path, monkeypatch, capsys):
     assert status == 2 and not rows and "no .json fixtures" in err
     status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--proposal", SAMPLE)
     assert status == 2 and not rows and "single fixture" in err
+
+
+def test_folder_runs_mixed_case_json_extensions(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "good.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "ok.Json").write_text(json.dumps(cart), encoding="utf-8")
+    cart["total_paise"] += 1
+    (tmp_path / "bad.JSON").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "notes.TXT").write_text("ignore", encoding="utf-8")
+
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path)
+    assert status == 1 and not err
+    assert [r["file"] for r in rows[:-1]] == ["bad.JSON", "good.json", "ok.Json"]
+    assert not rows[0]["matched"]
+    assert rows[1]["matched"] and rows[2]["matched"]
+    assert rows[-1] == {"summary": {"matched": 2, "failed": 1}}
+
+    only_upper = tmp_path / "upper"
+    only_upper.mkdir()
+    (only_upper / "A.JSON").write_bytes(SAMPLE.read_bytes())
+    status, rows, err = invoke(monkeypatch, capsys, only_upper)
+    assert status == 0 and not err
+    assert [r["file"] for r in rows[:-1]] == ["A.JSON"]
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 0}}

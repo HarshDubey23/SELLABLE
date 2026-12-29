@@ -24,9 +24,11 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import sys
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from mcp_server import sources, store
@@ -58,13 +60,32 @@ def _audit_limit(value: str) -> int:
     return n
 
 
-def _budget(value: str) -> float:
-    """argparse type for --budget: plain rupees, or ₹ and commas grouped as in a CSV price."""
+def _budget(value: str) -> Decimal:
+    """argparse type for --budget: plain rupees (at most two decimals), or ₹ and commas grouped as in a CSV price."""
     try:
-        return float(sources._parse_csv_price_inr(value.strip(), "--budget"))
-    except ValueError:
+        cleaned = sources._parse_csv_price_inr(value.strip(), "--budget")
+        # 26 digits plus 2 decimals fit Decimal's default 28-digit precision, so * 100 never rounds.
+        if not re.fullmatch(r"[0-9]{1,26}(?:\.[0-9]{1,2})?", cleaned):
+            raise ValueError("budget must be whole paise")
+        amount = Decimal(cleaned)
+        if not amount.is_finite():
+            raise ValueError("budget must be finite")
+        return amount
+    except (ValueError, InvalidOperation):
         raise argparse.ArgumentTypeError(
             f"--budget must be an amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
+
+
+def _max_price(value: str) -> float:
+    """Parse a nonnegative catalog price in rupees, including formatted INR."""
+    try:
+        amount = float(sources._parse_csv_price_inr(value.strip(), "--max-price"))
+        if not math.isfinite(amount) or amount < 0:
+            raise ValueError("invalid maximum price")
+        return amount
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "--max-price must be a non-negative number of rupees, such as 500 or \u20b91,299") from None
 
 
 def _country_code(value: str) -> str:
@@ -204,7 +225,7 @@ def _run(argv: list[str]) -> int:
     cs = command(c, "search", "find products by keyword or category")
     cs.add_argument("--query", default="", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
-    cs.add_argument("--max-price", type=float, help="maximum price in rupees, inclusive")
+    cs.add_argument("--max-price", type=_max_price, help="maximum price in rupees, inclusive")
     cs.add_argument("--limit", type=_search_limit, default=8,
                     help="results to return, 1-25 (default 8)")
     cs.add_argument("--cursor", help="pagination cursor from next_cursor in a previous search")
@@ -370,6 +391,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         by_casefold = {k.casefold(): k for k in known}
         requested_categories = [c.strip() for c in a.category]
         requested_forbidden = [c.strip() for c in a.forbid]
+        if "" in requested_categories:
+            ap.error("--category cannot be empty")
+        if "" in requested_forbidden:
+            ap.error("--forbid cannot be empty")
         unknown = sorted({c for c in (requested_categories + requested_forbidden)
                           if c.casefold() not in by_casefold})
         if unknown:
@@ -381,15 +406,18 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             verb = "is" if len(overlap) == 1 else "are"
             ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
         paise = a.budget * 100
-        if not math.isfinite(paise) or round(paise) < 1:
+        if not paise.is_finite() or paise < 1:
             ap.error("--budget must be a positive number of rupees")
         if not math.isfinite(a.hours * 3600) or a.hours <= 0:
             ap.error("--hours must be a positive number")
         if a.hours * 3600 < 1:
             ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
-        budget_paise = round(paise)
+        budget_paise = int(paise)
         amount = _inr(budget_paise).removesuffix(".00")
+        max_intent_chars = 500
+        if a.intent and len(a.intent) > max_intent_chars:
+            ap.error(f"--intent must be at most {max_intent_chars} characters")
         intent = (a.intent if a.intent and a.intent.strip() else
                   f"Buy {', '.join(categories)} items within {amount}")
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,

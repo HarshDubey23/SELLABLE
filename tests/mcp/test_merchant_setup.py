@@ -208,6 +208,81 @@ def test_initialize_refuses_case_insensitive_category_overlap():
         merchant.initialize(products, 1000, [" Office"], ["office "], 24)
 
 
+@pytest.mark.parametrize("send_wrong_host,send_wrong_origin", [
+    (True, False),
+    (False, True),
+    (True, True),
+])
+def test_get_root_with_wrong_host_or_origin_explains_expected_address(
+    send_wrong_host, send_wrong_origin
+):
+    import http.client
+    import threading
+
+    with merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler) as httpd:
+        port = httpd.server_port
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.putrequest("GET", "/", skip_host=True)
+            conn.putheader("Host", f"localhost:{port}" if send_wrong_host else f"127.0.0.1:{port}")
+            if send_wrong_origin:
+                conn.putheader("Origin", "https://evil.example")
+            conn.endheaders()
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8")
+            assert resp.status == 403
+            assert f"http://127.0.0.1:{port}/" in body
+            assert "localhost" not in body
+            assert "evil.example" not in body
+
+            conn.putrequest("POST", "/mcp", skip_host=True)
+            conn.putheader("Host", f"localhost:{port}")
+            conn.putheader("Content-Length", "0")
+            conn.endheaders()
+            post_resp = conn.getresponse()
+            assert post_resp.status == 403
+            assert post_resp.read() == b""
+            conn.close()
+        finally:
+            httpd.shutdown()
+
+
+def test_main_rejects_missing_csv_and_folder_paths_without_os_errors(monkeypatch, capsys, tmp_path):
+    missing = str(tmp_path / "nofile.csv")
+    err_missing = run_main(monkeypatch, capsys, tmp_path, "csv", missing, "--allow", "office")
+    assert "nofile.csv" in err_missing
+    assert "Errno" not in err_missing and "WinError" not in err_missing
+
+    folder = tmp_path / "examples"
+    folder.mkdir()
+    err_dir = run_main(monkeypatch, capsys, tmp_path, "csv", str(folder), "--allow", "office")
+    assert str(folder) in err_dir
+    assert "folder" in err_dir
+    assert "Errno" not in err_dir and "WinError" not in err_dir
+
+
+def test_main_rejects_file_as_data_folder_without_modifying_it(monkeypatch, capsys, tmp_path):
+    csv_file = tmp_path / "shop.csv"
+    csv_file.write_text(CATALOG, encoding="utf-8")
+    monkeypatch.setenv("SELLABLE_AGENT_TOKEN", "a" * 32)
+    monkeypatch.setenv("SELLABLE_REVIEW_TOKEN", "b" * 32)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["sellable-merchant", "csv", str(csv_file), "--data", str(csv_file),
+         "--budget", "1000", "--allow", "office", "--port", "0"],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        merchant.main()
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
+    assert "--data" in captured.err
+    assert str(csv_file) in captured.err
+    assert "Errno" not in captured.err and "WinError" not in captured.err
+    assert csv_file.read_text(encoding="utf-8") == CATALOG
+
+
 @pytest.fixture
 def merchant_http(tmp_path, monkeypatch):
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
@@ -287,3 +362,50 @@ def test_merchant_valid_requests_unchanged(merchant_http):
     assert response.status == 200
     assert response.getheader("WWW-Authenticate") is None
     assert json.loads(response.read()) == {"jsonrpc": "2.0", "id": 1, "result": {}}
+
+
+@pytest.mark.parametrize("path,body,error", [
+    ("/mcp", b"private-data", "Invalid JSON"),
+    ("/reviews", b'"\xff"', "Invalid UTF-8"),
+    ("/mcp", b'["private-data"]', "Expected one JSON object"),
+    ("/decide", b'{}', "Missing required field: id"),
+    ("/decide", b'{"decision":"DENIED"}', "Missing required field: id"),
+    ("/decide", b'{"id":"private-data"}', "Missing required field: decision"),
+    ("/decide", b'{"id":"unknown","decision":"DENIED"}', "Invalid, expired or already decided request"),
+])
+def test_merchant_body_errors(merchant_http, monkeypatch, path, body, error):
+    monkeypatch.setattr(merchant.store, "approvals", lambda: {})
+    token = "a" if path == "/mcp" else "b"
+    merchant_http.request("POST", path, body, {
+        "Authorization": "Bearer " + token * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 400
+    assert json.loads(response.read()) == {"error": error}
+
+
+def test_merchant_accepts_a_body_with_a_utf8_bom(merchant_http):
+    merchant_http.request("POST", "/mcp", b'\xef\xbb\xbf{"jsonrpc":"2.0","id":1,"method":"ping"}', {
+        "Authorization": "Bearer " + "a" * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert json.loads(response.read())["result"] == {}
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/reviews", "/decide"])
+def test_merchant_rejects_deeply_nested_json(merchant_http, capsys, path):
+    body = b"[" * 60_000
+    token = "a" if path == "/mcp" else "b"
+    merchant_http.request("POST", path, body, {
+        "Authorization": "Bearer " + token * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    raw = response.read()
+    assert response.status == 400
+    assert json.loads(raw) == {"error": "Invalid JSON"}
+    assert b"[[" not in raw
+    assert "Traceback" not in capsys.readouterr().err

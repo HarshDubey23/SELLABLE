@@ -19,7 +19,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sellable-mcp"
-version = "2.5.1"
+version = "2.6.0"
 description = "Check whether AI agents can buy from an online store, and test your own shopping agent safely"
 readme = "mcp_server/README.md"
 requires-python = ">=3.11"
@@ -46,6 +46,7 @@ langchain = ["langchain-core>=1.9.4,<2.0.0"]
 crewai = ["crewai>=1.15.52,<2.0.0"]
 openai-agents = ["openai-agents>=0.20.0,<1.0.0"]
 mcp-client = ["mcp>=1.30.0,<3.0.0"]
+otel = ["opentelemetry-api>=1.30,<2"]
 
 [project.urls]
 Homepage = "https://github.com/HarshDubey23/SELLABLE"

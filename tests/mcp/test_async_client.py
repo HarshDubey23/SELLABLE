@@ -1,11 +1,16 @@
 import asyncio
 import json
+import socket
+import struct
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.error import URLError
 
 import pytest
 
 from examples.merchant_check import AGENT, review, service
-from mcp_server.client import AsyncClient, Client
+from mcp_server.client import AsyncClient, Client, _validate_endpoint
 
 
 @pytest.mark.parametrize("client_cls", [Client, AsyncClient])
@@ -14,11 +19,19 @@ from mcp_server.client import AsyncClient, Client
     "http://localhost:8795/mcp",
     "http://127.0.0.1:8795/other",
     "http://user@127.0.0.1:8795/mcp",
+    "http://:pw@127.0.0.1:8795/mcp",
+    "http://127.0.0.1:8795/mcp?a=1",
+    "http://127.0.0.1:8795/mcp#x",
 ])
 def test_clients_reject_non_private_endpoints(client_cls, url):
     with pytest.raises(ValueError) as exc_info:
         client_cls("s3cret-token", url)
-    assert "s3cret-token" not in str(exc_info.value)
+    assert str(exc_info.value) == "Provide a private loopback merchant endpoint and an agent token"
+
+
+@pytest.mark.parametrize("port", [8795, 9000])
+def test_the_plain_endpoint_is_accepted_on_any_port(port):
+    assert _validate_endpoint("s3cret-token", f"http://127.0.0.1:{port}/mcp").port == port
 
 
 @pytest.mark.parametrize("client_cls", [Client, AsyncClient])
@@ -249,3 +262,88 @@ def test_search_and_orders_leave_out_arguments_that_were_not_passed():
         ]
 
     asyncio.run(run())
+
+
+def _missions(client_cls, token, url):
+    if client_cls is Client:
+        return Client(token, url).missions()
+    return asyncio.run(AsyncClient(token, url).missions())
+
+
+def _place(client_cls, token, url):
+    if client_cls is Client:
+        return Client(token, url).place("approval-1")
+    return asyncio.run(AsyncClient(token, url).place("approval-1"))
+
+
+@pytest.mark.parametrize("client_cls", [Client, AsyncClient])
+def test_clients_say_when_the_merchant_is_not_running(client_cls):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}/mcp"
+    with pytest.raises(RuntimeError) as exc_info:
+        _missions(client_cls, "s3cret-token", url)
+    assert str(exc_info.value) == (
+        f"No merchant service is running at {url}. Start sellable-merchant and try again.")
+    cause = exc_info.value.__cause__
+    if client_cls is Client:
+        assert isinstance(cause, URLError)
+        cause = cause.reason
+    assert isinstance(cause, ConnectionRefusedError)
+
+
+@contextmanager
+def _merchant_that_drops_orders(reset):
+    """Answer the handshake, then read a whole tools/call and hang up without a reply."""
+    received = []
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:  # the test closed the server
+                return
+            with conn, conn.makefile("rb") as stream:
+                length = 0
+                while (line := stream.readline()) not in (b"\r\n", b""):
+                    if line.lower().startswith(b"content-length:"):
+                        length = int(line.split(b":", 1)[1])
+                if not length:  # the wake-up connection below
+                    return
+                request = json.loads(stream.read(length))
+                received.append(request["method"])
+                if request["method"] == "tools/call":
+                    if reset:  # close with RST instead of FIN
+                        linger = struct.pack("hh" if hasattr(socket, "SIO_RCVALL") else "ii", 1, 0)
+                        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+                    continue
+                body = (json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {}}).encode()
+                        if "id" in request else b"")
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode()
+                             + b"\r\nConnection: close\r\n\r\n" + body)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    port = server.getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}/mcp", received
+    finally:
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        thread.join(timeout=5)
+        server.close()
+
+
+@pytest.mark.parametrize("client_cls", [Client, AsyncClient])
+@pytest.mark.parametrize("reset", [False, True])
+def test_a_connection_lost_after_sending_is_not_reported_as_not_running(client_cls, reset):
+    with _merchant_that_drops_orders(reset) as (url, received):
+        with pytest.raises((RuntimeError, OSError)) as exc_info:
+            _place(client_cls, "s3cret-token", url)
+    message = str(exc_info.value)
+    assert "running" not in message
+    assert "sellable-merchant" not in message
+    assert "s3cret-token" not in message
+    # The order may have been placed, so it must not be sent again.
+    assert received == ["initialize", "notifications/initialized", "tools/call"]

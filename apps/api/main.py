@@ -88,7 +88,7 @@ app.include_router(audit_demo_router)      # block preimage + tamper cascade
 app.include_router(receipt_router)
 app.include_router(kill_router)
 app.include_router(market_router)      # /market/* the negotiation
-print("[BOOT] attack lab: enabled (8 scenarios, real gateway, money-call invariant)")
+print("[BOOT] attack lab: enabled (9 scenarios, real gateway, money-call invariant)")
 print("[BOOT] reviewer attack sandbox: POST /attack/custom, POST /attack/gauntlet")
 app.include_router(acp_router)
 app.include_router(ap2_router)

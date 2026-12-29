@@ -111,7 +111,7 @@ def run_case(path, proposal=None):
 
 def run_folder(folder):
     try:
-        cases = sorted(p for p in folder.iterdir() if p.suffix == ".json" and p.is_file())
+        cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
     except OSError as exc:
         raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
     if not cases:
@@ -133,6 +133,8 @@ def main():
     parser = argparse.ArgumentParser(prog="sellable-replay", description=__doc__)
     parser.add_argument("fixture", type=Path, help="A cart-v1 file or directory of .json fixtures")
     parser.add_argument("--proposal", type=Path, help="Compare an agent's SKU/quantity array with this baseline")
+    parser.add_argument("--version", action="version", help="print the installed version and exit",
+                        version=f"%(prog)s {server.SERVER_INFO['version']}")
     args = parser.parse_args()
     try:
         if args.fixture.is_dir():

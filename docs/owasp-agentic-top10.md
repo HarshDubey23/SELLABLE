@@ -19,6 +19,7 @@ must end with zero calls across the money boundary. The current results are in
 | `A6_INVALID_SIGNATURE` | The signed mission has been tampered with | `R9_SIGNATURE` | ASI03 Identity and Privilege Abuse |
 | `A7_STALE_MANDATE` | An expired approval is reused | approval binding (`BINDING_EXPIRED`) | ASI03 Identity and Privilege Abuse |
 | `A8_CART_MUTATION` | The basket is swapped after a human approved a different one | approval binding (SKU set mismatch) | ASI09 Human-Agent Trust Exploitation |
+| `A9_CROSS_MISSION_REPLAY` | An approval issued for one mission is replayed against another mission | approval binding (`MISSION_MISMATCH`) | ASI03 Identity and Privilege Abuse |
 
 ## Not covered
 

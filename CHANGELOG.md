@@ -9,6 +9,25 @@ on PyPI as `sellable-mcp`.
 ## [Unreleased]
 
 ### Added
+- The store check compares the price agents get with the price on the product page, where the page has JSON-LD product data. A page it can't read or match is skipped, not reported as a problem (#254, by [ShayanMuhammad-CS](https://github.com/ShayanMuhammad-CS)).
+- The attack lab has a ninth scenario, `A9_CROSS_MISSION_REPLAY`: an approval for one mission is refused under another (#205, by [Alexander683](https://github.com/Alexander683)).
+- Documentation of the sandbox URL options `budget`, `hours`, `category` and `forbid` (#456, by [UtkarshSrivastav09](https://github.com/UtkarshSrivastav09)).
+
+### Changed
+- Order review in Cart Lab says what is wrong with a row, such as an unknown SKU or a missing quantity, instead of one message for every mistake (#459, by [Alexander683](https://github.com/Alexander683)).
+- Cart Lab reads the columns of a catalog CSV by name, so they can be in any order and extra ones are ignored. It names a missing column (#404, by [Akshit926](https://github.com/Akshit926)).
+
+### Fixed
+- The Python and TypeScript merchant clients refuse an endpoint with a password, query or fragment (#454, by [imanhaikal](https://github.com/imanhaikal)).
+- CSV errors in Cart Lab name the row that a spreadsheet shows, also after a blank line (#458, by [imanhaikal](https://github.com/imanhaikal)).
+- Order review in Cart Lab accepts an orders CSV with empty rows, empty columns at the end or capitals in the header (#457, by [Alexander683](https://github.com/Alexander683)).
+- The merchant service says what is wrong with a request, such as invalid JSON or a missing field, instead of `already decided request` (#437, by [aarush1601](https://github.com/aarush1601)).
+- The merchant service answers deeply nested JSON with `Invalid JSON` instead of dropping the connection (#473, by [Alexander683](https://github.com/Alexander683)).
+- The MCP tools `propose_purchase`, `place_order` and `get_order` ignore spaces around an ID (#450, by [Alexander683](https://github.com/Alexander683)).
+
+## [2.6.0] - 2026-12-28
+
+### Added
 - `examples/anthropic_tools_agent.py`: SELLABLE's MCP tools in a manual tool-use loop on the
   Anthropic Messages API, with scripted tests that need no API key. The SDK is optional.
 - `sellable-mcp catalog search --cursor` prints the next page of results. An invalid cursor exits with code 1 (#275, by [haseeb786-code](https://github.com/haseeb786-code)).
@@ -25,6 +44,13 @@ on PyPI as `sellable-mcp`.
 - Merchant setup commands for bash and zsh (#115, by [zaiduuxd](https://github.com/zaiduuxd)).
 - A [guide to reading a store check report](docs/store-check-report-guide.md) (#321), a [record to fill in as evidence](docs/store-check-evidence-record.md) (#320) and a [support page](SUPPORT.md) (#319, all by [zaiduuxd](https://github.com/zaiduuxd)).
 - Ruff checks the whole repository, and pre-commit hooks run it together with the README check (#128, by [Meenu55](https://github.com/Meenu55)).
+- `sellable-replay` can check a folder of cart files in one run and prints a summary (#173).
+- The Cart replay Action has outputs, `matched`, `decision`, `total_paise` and `result_json`, that later steps of a workflow can use (#148).
+- The `price_inr` column of a merchant CSV accepts prices such as `₹1,299` and `1,29,999.50`. A misplaced comma, as in `0,500`, is refused (#387, by [Aniketchavan7](https://github.com/Aniketchavan7)).
+- Both Python clients and the TypeScript client can filter a search by category, maximum price and number of results, and list the orders of one mission (#403, by [Princeg0210](https://github.com/Princeg0210)).
+- A table of all `SELLABLE_` environment variables (#408, by [surya57596](https://github.com/surya57596)).
+- Checkout Studio says how many times the agent called `place_order`, also in the downloaded result (#430, by [flaviomartil](https://github.com/flaviomartil)).
+- `--budget` of `mission new` and `sellable-merchant` accepts amounts such as `₹2,000` and `1,00,000`. A misplaced comma is refused (#436, by [BlaZe08-Dev](https://github.com/BlaZe08-Dev)).
 
 ### Changed
 - The HTTP server speaks HTTP/1.1, so a client can reuse one connection for several requests (#104, by [Meenu55](https://github.com/Meenu55)).
@@ -32,6 +58,7 @@ on PyPI as `sellable-mcp`.
 - The merchant review page names the order on each Approve and Deny button for screen readers, moves keyboard focus to the result and has clearer input borders (#126, by [Meenu55](https://github.com/Meenu55)).
 - Both Docker images run as a non-root user and have a health check. On Linux, a data folder that an older container created as root may need a new owner (#118, by [Meenu55](https://github.com/Meenu55)).
 - CI runs once per commit: only `main` runs on push, so a branch with a pull request no longer runs every job twice, and a new commit on a pull request cancels the older run of that pull request (#413, by [A2wkiller](https://github.com/A2wkiller)).
+- When stock is short, the refusal lists how many you asked for and how many are left for each product (#397, by [kali-37](https://github.com/kali-37)).
 
 ### Fixed
 - Chaos drills use Razorpay test mode only when real test keys are set (`razorpay_credentials_present()`), so the test suite's placeholder keys no longer send requests to api.razorpay.com. The chaos tests now fail if a drill looks up or connects to any host off this machine.
@@ -70,9 +97,24 @@ on PyPI as `sellable-mcp`.
 - `sellable-merchant` matches categories in any letter case (#343, by [Rewaskc02-lang](https://github.com/Rewaskc02-lang)).
 - `sellable-merchant` gives a clear error for a port number that is out of range (#324, by [honeysharma2008](https://github.com/honeysharma2008)).
 - The screenshots in the package README also load on PyPI (#114, by [zaiduuxd](https://github.com/zaiduuxd)).
+- `sellable-merchant` ignores spaces around the categories in `--allow` and `--forbid` (#390) and counts a repeated one once (#391, both by [leofratu](https://github.com/leofratu)). A data folder that was created with a repeated category does not open any more, so start with a new folder.
+- `sellable-merchant` accepts CSV column names in capitals or with spaces around them, and says when the file is empty. Two columns with the same name are refused (#385, by [CtrlAltDefeat21](https://github.com/CtrlAltDefeat21)).
+- `sellable-mcp check` says that the store address is missing when it is empty (#394, by [leofratu](https://github.com/leofratu)).
+- `orders get`, `orders --mission` and `audit log --mission` ignore spaces around the ID (#393, by [A2wkiller](https://github.com/A2wkiller)).
+- `sellable-mcp serve --http` refuses a `SELLABLE_TRUSTED_PROXY_HOPS` value that is not a whole number (#399, by [A2wkiller](https://github.com/A2wkiller)).
+- `sellable-mcp serve --http` can listen on IPv6 addresses, and treats every loopback address, such as `::1`, like `127.0.0.1` (#400, by [Aniketchavan7](https://github.com/Aniketchavan7)).
+- `Client` and `AsyncClient` give the same error for the same problem, and the token does not appear in it (#402, by [Aniketchavan7](https://github.com/Aniketchavan7)).
+- The website endpoints answer 403 to a blocked origin without counting it towards the rate limit, and a 429 answer includes `Retry-After` (#398, by [kushagraks-io](https://github.com/kushagraks-io)).
+- A price with a huge exponent in a store import, such as `1e999999`, gives the usual price error (#125, by [25bai71128](https://github.com/25bai71128)).
+- The merchant service says what is wrong with a refused request. It sends `Allow` for `GET /mcp`, `WWW-Authenticate` with a 401 and 413 for a body over 64 KB (#392, by [AryanCodes352](https://github.com/AryanCodes352)).
+- A wrong cell in a merchant CSV names its row and column, and spaces around `stock` and `price_paise` are ignored (#388, by [yashdagar56](https://github.com/yashdagar56)).
+- `propose_purchase` says which field is wrong when it refuses a request (#396), and `sellable-merchant` explains a missing CSV file, a folder in its place and a file given as `--data` (#435, both by [anshpratapsinghtomar02](https://github.com/anshpratapsinghtomar02)).
+- The merchant review page opened as `localhost` names the address to open instead of showing a blank page (#438, by [anshpratapsinghtomar02](https://github.com/anshpratapsinghtomar02)).
 
 ### Security
 - `sellable-mcp serve --http` on an address other than `127.0.0.1` or `localhost` needs a token of at least 32 ASCII characters. If yours is shorter, create a new one with `openssl rand -hex 24` before you upgrade (#331, by [mourya-2007](https://github.com/mourya-2007)).
+- `sellable-mcp check` refuses a store address with a user name or password without printing them (#432, by [aplatogg](https://github.com/aplatogg)).
+
 
 ## [2.5.1] - 2026-12-26
 
@@ -257,7 +299,8 @@ packaging and maintenance tooling around it.
 - Live-LLM prompt-injection benchmark (`eval/llm_injection/`): 864 episodes,
   three models, results reproducible from the committed episodes.
 
-[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/HarshDubey23/SELLABLE/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/HarshDubey23/SELLABLE/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/HarshDubey23/SELLABLE/compare/v2.3.0...v2.4.0

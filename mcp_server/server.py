@@ -35,6 +35,7 @@ from apps.api.gateway import engine  # noqa: E402
 from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E402
 from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
+from mcp_server.observability import observe_tool_call  # noqa: E402
 
 
 def _package_version() -> str:
@@ -280,11 +281,20 @@ def _search_cursor(offset: int) -> str:
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_HYPHEN_SPAN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _SEARCH_FILLER_WORDS = frozenset({"a", "an", "the", "about", "for", "of", "on", "with"})
 
 
-def _tokens(text: str) -> frozenset[str]:
+def _word_tokens(text: str) -> frozenset[str]:
     return frozenset(_singular(w) for w in _WORD_RE.findall(text.lower()))
+
+
+def _tokens(text: str) -> frozenset[str]:
+    """Tokenize words plus joined hyphenated compounds (e.g. "t-shirt" -> "tshirt")."""
+    lowered = text.lower()
+    base = _word_tokens(lowered)
+    joined = {_singular(s.replace("-", "")) for s in _HYPHEN_SPAN_RE.findall(lowered)}
+    return frozenset(base | joined)
 
 
 def _index_entry(
@@ -360,7 +370,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 + (1 if w in desc_t else 0)
                 for w in words
             )
-            if fam_t and fam_t == word_set:
+            fam = str((p.get("attributes") or {}).get("family", ""))
+            if fam and (word_set == _word_tokens(fam) or word_set == _word_tokens(fam.replace("-", ""))):
                 score += 12
         hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
     hits.sort(key=lambda h: h[:4])
@@ -408,6 +419,7 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     store.audit_entries()  # Refuse before changing local state.
     if not isinstance(mission_id, str):
         return _reject_basket(mission_id, "mission_id must be text.")
+    mission_id = mission_id.strip()
     if not isinstance(justification, str) or len(justification) > 500:
         return _reject_basket(
             mission_id, "justification must be text of at most 500 characters."
@@ -509,6 +521,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
     store.audit_entries()  # Refuse before changing local state.
+    if isinstance(approval_id, str):
+        approval_id = approval_id.strip()
     approvals = store.approvals()
     a = approvals.get(approval_id)
     now = int(time.time())
@@ -556,6 +570,8 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
 
 
 def tool_get_order(order_id: str) -> dict[str, Any]:
+    if isinstance(order_id, str):
+        order_id = order_id.strip()
     return store.orders().get(order_id) or {"error": f"unknown order {order_id}"}
 
 
@@ -626,25 +642,33 @@ def handle_message(msg: dict[str, Any]) -> str | None:
     if method == "tools/call":
         params = params or {}
         name = params.get("name", "")
-        if not isinstance(name, str):
-            return _error(req_id, -32602, "invalid params: tool name must be a string")
-        fn = TOOL_FUNCS.get(name)
-        if fn is None:
-            return _error(req_id, -32602, f"unknown tool: {name}")
-        try:
-            with store.locked():
-                out = fn(**(params.get("arguments") or {}))
-            refused = isinstance(out, dict) and (out.get("decision") == "REJECT"
-                                                 or out.get("status") == "REFUSED"
-                                                 or "error" in out)
-            return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
-                out, indent=2, ensure_ascii=False, default=str)}],
-                "structuredContent": out, "isError": bool(refused and "error" in out)})
-        except TypeError as exc:
-            return _error(req_id, -32602, f"invalid arguments: {exc}")
-        except Exception as exc:  # report tool failures to the model instead of crashing
-            return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
-                                    "isError": True})
+        tool = name if isinstance(name, str) and name in TOOL_FUNCS else "<unknown>"
+        with observe_tool_call(tool) as obs:
+            if not isinstance(name, str):
+                return _error(req_id, -32602, "invalid params: tool name must be a string")
+            fn = TOOL_FUNCS.get(name)
+            if fn is None:
+                return _error(req_id, -32602, f"unknown tool: {name}")
+            try:
+                with store.locked():
+                    out = fn(**(params.get("arguments") or {}))
+                if isinstance(out, dict):
+                    obs["decision"] = (out.get("decision") or out.get("status")
+                                       or ("ERROR" if "error" in out else "OK"))
+                    obs["rule_id"] = out.get("rule_id")
+                else:
+                    obs["decision"] = "OK"
+                refused = isinstance(out, dict) and (out.get("decision") == "REJECT"
+                                                     or out.get("status") == "REFUSED"
+                                                     or "error" in out)
+                return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
+                    out, indent=2, ensure_ascii=False, default=str)}],
+                    "structuredContent": out, "isError": bool(refused and "error" in out)})
+            except TypeError as exc:
+                return _error(req_id, -32602, f"invalid arguments: {exc}")
+            except Exception as exc:  # report tool failures to the model instead of crashing
+                return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
+                                        "isError": True})
     return _error(req_id, -32601, f"method not found: {method}")
 
 

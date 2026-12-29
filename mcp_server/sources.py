@@ -80,6 +80,11 @@ def _parse_csv_price_inr(raw_price: str, label: str) -> str:
 
 
 def local(path):
+    target = Path(path)
+    if not target.exists():
+        raise ValueError(f"CSV file not found: {path}")
+    if target.is_dir():
+        raise ValueError(f"CSV path must be a file, but {path} is a folder")
     products = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, strict=True)

@@ -1,7 +1,7 @@
 """
 tests/gateway/test_attack_lab.py
 
-Proves all 8 adversarial scenarios are blocked with 0 Razorpay calls.
+Proves all 9 adversarial scenarios are blocked with 0 Razorpay calls.
 This is the central security invariant test for SELLABLE.
 """
 import pytest
@@ -23,6 +23,7 @@ SCENARIO_IDS = [
     "A6_INVALID_SIGNATURE",
     "A7_STALE_MANDATE",
     "A8_CART_MUTATION",
+    "A9_CROSS_MISSION_REPLAY",
 ]
 
 
@@ -48,7 +49,7 @@ def test_attack_is_blocked(scenario_id):
 
 
 def test_all_8_attacks_blocked():
-    """run_all must show 8/8 scenarios blocked."""
+    """run_all must show 9/9 scenarios blocked."""
     from apps.api.attack import attack_run_all
     result = attack_run_all()
     assert result["scenarios_blocked"] == result["scenarios_total"], (
@@ -81,6 +82,7 @@ def test_each_scenario_is_blocked_by_the_layer_it_claims_to_test():
         "A6_INVALID_SIGNATURE": "gateway/R9_SIGNATURE",
         "A7_STALE_MANDATE": "approval_binding/BINDING_EXPIRED",
         "A8_CART_MUTATION": "approval_binding/SKU_SET_MISMATCH",
+        "A9_CROSS_MISSION_REPLAY": "approval_binding/MISSION_MISMATCH",
     }
     actual = {r["id"]: r["blocked_by"] for r in attack_run_all()["results"]}
     assert actual == expected
@@ -96,6 +98,19 @@ def test_cart_mutation_passes_the_gateway_before_the_binding_refuses_it():
         "scenario is testing a policy rule rather than the approval binding")
     assert result["binding_check"]["blocked"] is True
     assert result["binding_check"]["reason"] == "SKU_SET_MISMATCH"
+    assert result["money_calls"]["boundary_calls"] == 0
+
+
+def test_cross_mission_replay_passes_the_gateway_before_the_binding_refuses_it():
+    from apps.api.attack import attack_run, attack_scenarios
+
+    ids = [s["id"] for s in attack_scenarios()["scenarios"]]
+    assert "A9_CROSS_MISSION_REPLAY" in ids
+
+    result = attack_run("A9_CROSS_MISSION_REPLAY")
+    assert result["gateway"]["decision"] == "APPROVE"
+    assert result["binding_check"]["blocked"] is True
+    assert result["binding_check"]["reason"] == "MISSION_MISMATCH"
     assert result["money_calls"]["boundary_calls"] == 0
 
 
