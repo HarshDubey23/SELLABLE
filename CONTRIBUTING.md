@@ -134,3 +134,7 @@ Everyone taking part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 By contributing you agree that your contributions are licensed under the
 [MIT License](LICENSE).
+
+## Browser tests (`PLAYWRIGHT_CHANNEL`)
+
+If Playwright's Chromium download is unavailable, set `PLAYWRIGHT_CHANNEL=msedge` or `PLAYWRIGHT_CHANNEL=chrome` to reuse an installed browser (in PowerShell: `$env:PLAYWRIGHT_CHANNEL = "msedge"`). On GitHub Actions, missing browsers still fail instead of skipping.
