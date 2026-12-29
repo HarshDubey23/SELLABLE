@@ -25,7 +25,8 @@ def main():
     files = ["server.json", "apps/__init__.py", "apps/api/__init__.py", "apps/api/products.py",
              "apps/api/catalog_extended.py", "apps/api/negotiation/__init__.py",
              "apps/api/negotiation/catalog_pricing.py", "mcp_server/__init__.py",
-             "mcp_server/http_server.py", "mcp_server/server.py", "mcp_server/store.py",
+             "mcp_server/http_server.py", "mcp_server/_http.py", "mcp_server/server.py",
+             "mcp_server/observability.py", "mcp_server/store.py",
              "mcp_server/proof.py", "mcp_server/storefront.py", "mcp_server/check.py"]
     files.extend(p.relative_to(ROOT) for p in (ROOT / "apps/api/gateway").glob("*.py"))
     for rel in files:

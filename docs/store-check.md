@@ -20,13 +20,13 @@ The [website](https://sellable-mcp.vercel.app/) runs the same check with nothing
 4. Opens the product page of each product the cart accepted and compares its price with search. The page needs JSON-LD product data. The check skips a page that is on another host, can't be opened, shows another currency or doesn't make clear which variant a price belongs to.
 5. Tries one sold-out variant. The cart must refuse it.
 
-Each cart is cancelled right away. The check never creates a checkout, never places an order and sends no buyer details beyond a country.
+The check cancels each cart after inspecting it. The check never creates a checkout, never places an order and sends no buyer details beyond a country.
 
 ## Read the result
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No problems found up to the cart |
+| 0 | No problems found in the completed checks |
 | 1 | An agent would hit a problem. Each `FAIL` line says which product and what the store answered |
 | 2 | The check could not run, so it says nothing about the store |
 
@@ -48,7 +48,12 @@ sellable-mcp check www.your-store.com --country GB     # where the buyer is, def
 sellable-mcp check www.your-store.com --query "mug"    # check specific products
 sellable-mcp check www.your-store.com --json           # for scripts
 sellable-mcp check www.your-store.com --markdown       # a table, for GitHub Actions
+sellable-mcp check www.your-store.com --browser        # also inspect the cart's checkout page
 ```
+
+`--browser` inspects the first accepted in-stock cart’s `continue_url` before cancellation. Install Playwright separately with `python -m pip install playwright` and `python -m playwright install chromium`. The normal check needs neither.
+
+The browser check reads the cart without filling forms or clicking buttons. It permits only GET requests to public HTTPS destinations and checks each redirect before connecting. A missing link, blocked destination, browser error, bot challenge or unreadable cart produces a skip. A readable cart missing the expected product fails the check. The remaining products still get the usual price and availability checks.
 
 Check every country you sell to. A store can pass for one and fail for another.
 

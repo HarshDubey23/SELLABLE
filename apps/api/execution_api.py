@@ -158,7 +158,7 @@ def reconcile(execution_id: str):
     # did exactly that against the real test API before this guard existed.
     age = int(time.time()) - int(row["updated_at"] or 0)
     never_dispatched = row.get("remote_error_code") == ex.NEVER_DISPATCHED
-    if (provider.name == provider_mod.LIVE_TEST
+    if (provider.name in (provider_mod.LIVE_TEST, provider_mod.STRIPE_TEST)
             and not never_dispatched
             and age < provider_mod.ABSENCE_QUIET_PERIOD_SECONDS):
         wait = provider_mod.ABSENCE_QUIET_PERIOD_SECONDS - age

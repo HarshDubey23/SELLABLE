@@ -82,6 +82,7 @@ def test_pyproject_declares_framework_extras_with_empty_base_deps():
         "crewai": "crewai",
         "openai-agents": "openai-agents",
         "mcp-client": "mcp",
+        "otel": "opentelemetry-api",
     }
     assert set(extras) == set(expected)
     for extra, pkg in expected.items():

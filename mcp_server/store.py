@@ -23,13 +23,25 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from apps.api.gateway.types import Mission, canonical_json
+from apps.api.gateway.types import Mission, canonical_json, signed_fields
 
 GENESIS = "0" * 64
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
+
+
+def validate_mission_bounds(budget: int | Decimal, hours: int | float) -> None:
+    """Keep both user-side mission creation paths within the same bounds.
+
+    Budget is in rupees; callers retain their own whole-paise/second checks.
+    """
+    if not 0 < budget <= 10**9:
+        raise ValueError(f"budget must be between 1 and {10**9} INR (got {budget})")
+    if not 0 < hours <= 720:
+        raise ValueError(f"hours must be between 1 and 720 (got {hours})")
 
 
 class StoreError(ValueError):
@@ -122,7 +134,9 @@ def sign(blob: str, k: bytes) -> str:
 
 def verify_fn(k: bytes | None):
     def verify(blob: str, sig: str) -> bool:
-        return bool(k) and bool(sig) and hmac.compare_digest(sign(blob, k), sig)
+        if not k or not sig:
+            return False
+        return hmac.compare_digest(sign(blob, k), sig)
     return verify
 
 
@@ -137,7 +151,9 @@ def save_missions(m: dict[str, dict[str, Any]]) -> None:
 
 
 def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden: list[str],
-                hours: float, by: str = "user-cli") -> dict[str, Any]:
+                hours: float, by: str = "user-cli",
+                max_item_price_paise: int | None = None,
+                confirm_over_paise: int | None = None) -> dict[str, Any]:
     audit_entries()  # Check before creating a key or saving a mission.
     k = key(create=True)
     assert k is not None
@@ -145,16 +161,19 @@ def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden
     unsigned = Mission(mission_id=mid, intent=intent, budget_paise=int(budget_paise),
                        allowed_categories=tuple(sorted(allowed)),
                        forbidden_categories=tuple(sorted(forbidden)),
-                       upsell_cap=1.0, expires_at=int(time.time() + hours * 3600))
-    blob = {k_: v for k_, v in vars(unsigned).items() if k_ != "signature"}
+                       upsell_cap=1.0, expires_at=int(time.time() + hours * 3600),
+                       max_item_price_paise=max_item_price_paise,
+                       confirm_over_paise=confirm_over_paise)
+    blob = signed_fields(unsigned)
     record = {**{k_: (list(v) if isinstance(v, tuple) else v) for k_, v in blob.items()},
               "signature": sign(canonical_json(blob), k), "revoked": False,
               "created_at": int(time.time())}
     m = missions()
     m[mid] = record
     save_missions(m)
+    optional: dict[str, Any] = {k_: blob[k_] for k_ in ("max_item_price_paise", "confirm_over_paise") if k_ in blob}
     append_audit({"type": "MISSION_SIGNED", "mission_id": mid, "budget_paise": int(budget_paise),
-                  "allowed": sorted(allowed), "by": by})
+                  "allowed": sorted(allowed), "by": by, **optional})
     return record
 
 
@@ -164,7 +183,10 @@ def mission_obj(rec: dict[str, Any]) -> Mission:
                    allowed_categories=tuple(rec["allowed_categories"]),
                    forbidden_categories=tuple(rec["forbidden_categories"]),
                    upsell_cap=float(rec["upsell_cap"]), expires_at=int(rec["expires_at"]),
-                   signature=rec["signature"])
+                   signature=rec["signature"],
+                   # Not converted: an edited value must fail R9, not raise here.
+                   max_item_price_paise=rec.get("max_item_price_paise"),
+                   confirm_over_paise=rec.get("confirm_over_paise"))
 
 
 def spent_paise(mission_id: str) -> int:
@@ -218,7 +240,7 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             lines = path.read_bytes().splitlines() if path.exists() else []
         except OSError as exc:
             raise StoreError(f"{path}: {exc}") from exc
-    entries = []
+    entries: list[dict[str, Any]] = []
     prev = GENESIS
     count = sum(bool(line.strip()) for line in lines)
     for number, line in enumerate(lines, 1):

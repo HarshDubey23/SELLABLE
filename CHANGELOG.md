@@ -12,10 +12,26 @@ on PyPI as `sellable-mcp`.
 - The store check compares the price agents get with the price on the product page, where the page has JSON-LD product data. A page it can't read or match is skipped, not reported as a problem (#254, by [ShayanMuhammad-CS](https://github.com/ShayanMuhammad-CS)).
 - The attack lab has a ninth scenario, `A9_CROSS_MISSION_REPLAY`: an approval for one mission is refused under another (#205, by [Alexander683](https://github.com/Alexander683)).
 - Documentation of the sandbox URL options `budget`, `hours`, `category` and `forbid` (#456, by [UtkarshSrivastav09](https://github.com/UtkarshSrivastav09)).
+- `mission new --confirm-over 1000` makes `place_order` ask you in your MCP client before a basket of ₹1,000 or more is placed. The client must support form elicitation over stdio. Any other client, and HTTP, gets a refusal (#133, by [VeerbhadraMahant](https://github.com/VeerbhadraMahant)).
+- `mission new --max-item-price 800` refuses any item that costs more than ₹800 for one unit, as the new gateway rule `R13_ITEM_PRICE`. When you upgrade the web API, propose open approvals again. Its health check `twelve_policy_rules_registered` is now called `policy_rules_registered` (#144, by [BlaZe08-Dev](https://github.com/BlaZe08-Dev)).
+- The web API can use Stripe in test mode with `PAYMENT_PROVIDER=stripe`. It refuses a live key at startup, and Razorpay stays the default. Stripe webhooks are not supported yet, and purchases are refused when the account has more than 500 other PaymentIntents (#141, by [Aniketchavan7](https://github.com/Aniketchavan7)).
+- `sellable-mcp check --browser` opens the checkout page of the first accepted cart and checks that the product is in it. It needs Playwright and never fills in a form or clicks a button (#255, by [Akshit926](https://github.com/Akshit926)).
+- Optional JSON logs (`SELLABLE_LOG_FORMAT=json`) and OpenTelemetry spans (`SELLABLE_OTEL=1`, with the `otel` extra) for each MCP tool call. They never contain the arguments (#121, by [ShashankS1011](https://github.com/ShashankS1011)).
+- `sellable-merchant --version` and `sellable-replay --version` (#501, by [yashdagar56](https://github.com/yashdagar56)).
 
 ### Changed
 - Order review in Cart Lab says what is wrong with a row, such as an unknown SKU or a missing quantity, instead of one message for every mistake (#459, by [Alexander683](https://github.com/Alexander683)).
 - Cart Lab reads the columns of a catalog CSV by name, so they can be in any order and extra ones are ignored. It names a missing column (#404, by [Akshit926](https://github.com/Akshit926)).
+- `mission new` refuses a budget over ₹1,00,00,00,000 or a lifetime over 720 hours, the limits that `sellable-merchant` already had (#159, by [kushagraks-io](https://github.com/kushagraks-io)).
+- `mission new` refuses a budget with more than two decimals instead of rounding it (#453, by [Akash-C17](https://github.com/Akash-C17)).
+- `mission new` refuses an `--intent` of more than 500 characters (#489, by [Akash-C17](https://github.com/Akash-C17)).
+- `check --country` refuses a code that is not a country, such as `UK`. Use `GB` for the United Kingdom (#395, by [zhuzihao0912-ui](https://github.com/zhuzihao0912-ui)).
+- `catalog search --max-price` accepts amounts such as `₹1,299` and refuses a negative one (#488, by [yashdagar56](https://github.com/yashdagar56)).
+- A catalog CSV in Cart Lab accepts prices such as `₹1,299` and `₹1,29,999.50` in `price_inr` (#476, by [ayushdwivedi-stack](https://github.com/ayushdwivedi-stack)).
+- Cart Lab says which value is wrong in a catalog row (#478, by [Aman-Dev101](https://github.com/Aman-Dev101)).
+- Cart Lab says what is wrong with an agent's cart proposal, such as an unknown SKU or a quantity out of range (#491, by [vaibhav-162006](https://github.com/vaibhav-162006)).
+- `sellable-replay` says which field or item of a cart file is wrong (#497, by [yashdagar56](https://github.com/yashdagar56)).
+- The merchant review page says why a decision was refused, such as an expired or already ordered purchase (#498, by [Ayush-0247](https://github.com/Ayush-0247)).
 
 ### Fixed
 - The Python and TypeScript merchant clients refuse an endpoint with a password, query or fragment (#454, by [imanhaikal](https://github.com/imanhaikal)).
@@ -24,6 +40,14 @@ on PyPI as `sellable-mcp`.
 - The merchant service says what is wrong with a request, such as invalid JSON or a missing field, instead of `already decided request` (#437, by [aarush1601](https://github.com/aarush1601)).
 - The merchant service answers deeply nested JSON with `Invalid JSON` instead of dropping the connection (#473, by [Alexander683](https://github.com/Alexander683)).
 - The MCP tools `propose_purchase`, `place_order` and `get_order` ignore spaces around an ID (#450, by [Alexander683](https://github.com/Alexander683)).
+- Catalog search finds hyphenated names without the hyphen: `tshirt` finds a `T-Shirt` (#480, by [ayushdwivedi-stack](https://github.com/ayushdwivedi-stack)).
+- A folder check with `sellable-replay` includes files that end in `.JSON` (#479, by [Alexander683](https://github.com/Alexander683)).
+- Cart Lab skips empty rows in a catalog CSV (#477, by [Aman-Dev101](https://github.com/Aman-Dev101)).
+- `mission new` names the option when `--category` or `--forbid` is empty (#499, by [faizmd26](https://github.com/faizmd26)).
+- The Python clients say that `sellable-merchant` is not running instead of showing a system error (#500, by [Ayush-0247](https://github.com/Ayush-0247)).
+- The store check page tells a connection problem from a timeout and from an error on SELLABLE's side (#502, by [vaibhav-162006](https://github.com/vaibhav-162006)).
+- The MCP and merchant HTTP servers start without a reverse DNS lookup, which could take many seconds (#407, by [Meenu55](https://github.com/Meenu55)).
+- The MCP and merchant HTTP servers answer an unsupported method with JSON and, for a known path, status 405 and an `Allow` header (#452, by [kushagraks-io](https://github.com/kushagraks-io)).
 
 ## [2.6.0] - 2026-12-28
 

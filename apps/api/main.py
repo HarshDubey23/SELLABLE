@@ -88,7 +88,7 @@ app.include_router(audit_demo_router)      # block preimage + tamper cascade
 app.include_router(receipt_router)
 app.include_router(kill_router)
 app.include_router(market_router)      # /market/* the negotiation
-print("[BOOT] attack lab: enabled (9 scenarios, real gateway, money-call invariant)")
+print("[BOOT] attack lab: enabled (real gateway, money-call invariant)")
 print("[BOOT] reviewer attack sandbox: POST /attack/custom, POST /attack/gauntlet")
 app.include_router(acp_router)
 app.include_router(ap2_router)
@@ -288,8 +288,8 @@ def security_score():
             "ok": chain_ok,
             "detail": chain_reason,
         },
-        "twelve_policy_rules_registered": {
-            "ok": len(RULE_REGISTRY) == 12,
+        "policy_rules_registered": {
+            "ok": len(RULE_REGISTRY) == 14,
             "detail": f"{len(RULE_REGISTRY)} rules in the canonical registry",
         },
         "mission_signing_key_configured": {

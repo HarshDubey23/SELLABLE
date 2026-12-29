@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SELLABLE reviewed mission input (v1)",
+  "description": "Input for the user-side mission new --from command; not an MCP tool input. The CLI additionally validates catalog categories, disjoint sets, plain rupee amount syntax and lifetime using the same checks as flags.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["budget_inr", "categories"],
+  "properties": {
+    "budget_inr": {
+      "type": "number",
+      "description": "Positive plain decimal rupee amount with up to two decimal places.",
+      "minimum": 0.01,
+      "maximum": 1000000000
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "forbid": {
+      "type": "array",
+      "default": [],
+      "items": {"type": "string", "minLength": 1}
+    },
+    "hours": {
+      "type": "number",
+      "description": "Mission lifetime in hours, at least one second.",
+      "minimum": 0.0002777777777777778,
+      "maximum": 720,
+      "default": 24
+    },
+    "max_item_price_inr": {
+      "type": "number",
+      "description": "Optional maximum price of one unit in rupees, with up to two decimal places; omitted means no cap.",
+      "minimum": 0.01
+    },
+    "confirm_over_inr": {
+      "type": "number",
+      "description": "Optional basket value in rupees, with up to two decimal places, at or above which the user must confirm; omitted means never ask.",
+      "minimum": 0.01
+    },
+    "intent": {
+      "type": "string",
+      "maxLength": 500,
+      "default": ""
+    }
+  }
+}

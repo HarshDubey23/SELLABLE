@@ -143,6 +143,7 @@ jobs:
         run: |
           ruff check .
           mypy --strict apps/api/gateway/
+          mypy --config-file= --ignore-missing-imports mcp_server/
 
       - name: Verify the README against the generated evidence
         run: python scripts/verify_readme.py
@@ -151,7 +152,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python scripts/final_verify.py --strict > verify-out.txt 2>&1
+          python scripts/final_verify.py --strict --pytest-already-passed > verify-out.txt 2>&1
           status=$?
           cat verify-out.txt
           if [ $status -ne 0 ]; then

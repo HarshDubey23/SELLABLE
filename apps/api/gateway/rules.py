@@ -1,4 +1,4 @@
-"""R1-R12 pure rule functions. Violation | None. stdlib only."""
+"""R1-R13 pure rule functions. Violation | None. stdlib only."""
 
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -13,9 +13,8 @@ def rule_r9_signature(mission: Mission | None,
                       verify_fn: VerifyFn) -> Violation | None:
     if mission is None or not getattr(mission, "signature", ""):
         return Violation("R9_SIGNATURE", "mission signature missing (fail-closed)")
-    blob = {k: v for k, v in vars(mission).items() if k != "signature"}
-    from .types import canonical_json
-    if not verify_fn(canonical_json(blob), mission.signature):
+    from .types import canonical_json, signed_fields
+    if not verify_fn(canonical_json(signed_fields(mission)), mission.signature):
         return Violation("R9_SIGNATURE", "mission HMAC does not verify")
     return None
 
@@ -45,6 +44,42 @@ def _total(catalog: Catalog, items: Iterable[ProposalItem]) -> int:
         if prod:
             total += prod["price_paise"] * i.qty
     return total
+
+
+def rule_r14_currency(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
+    """R14: mission and every item in the basket must share one valid uppercase ISO 4217 currency.
+
+    An absent currency on a mission or catalog item defaults to INR.
+    Unknown or non-uppercase currency codes fail closed.
+    """
+    from .currency import is_valid_currency
+
+    mission_ccy = "INR" if mission.currency is None else mission.currency
+    if not is_valid_currency(mission_ccy):
+        return Violation(
+            "R14_CURRENCY",
+            f"mission currency {mission_ccy!r} is not a valid uppercase ISO 4217 code",
+            hint="use an uppercase ISO 4217 currency code such as INR, USD, EUR, or JPY",
+        )
+    for item in proposal.items:
+        prod = catalog.get(item.sku)
+        if not prod:
+            continue
+        raw_item_ccy = prod.get("currency")
+        item_ccy = "INR" if raw_item_ccy is None else raw_item_ccy
+        if not is_valid_currency(item_ccy):
+            return Violation(
+                "R14_CURRENCY",
+                f"{item.sku} has invalid or unknown currency {item_ccy!r}",
+                hint="catalog items must use a valid uppercase ISO 4217 currency code",
+            )
+        if item_ccy != mission_ccy:
+            return Violation(
+                "R14_CURRENCY",
+                f"{item.sku} is priced in {item_ccy}, but mission currency is {mission_ccy}",
+                hint=f"include only items priced in {mission_ccy}",
+            )
+    return None
 
 
 def rule_r1_budget(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
@@ -109,6 +144,26 @@ def rule_r5_scope(proposal: Proposal, catalog: Catalog, mission: Mission) -> Vio
                 "R5_SCOPE",
                 f"{i.sku} is category '{cat}' outside mission scope",
                 hint="stay within allowed_categories",
+            )
+    return None
+
+
+def rule_r13_item_price(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
+    """R13: no unit may cost more than the mission's optional cap, at catalog price."""
+    cap = mission.max_item_price_paise
+    if cap is None:
+        return None
+    for i in proposal.items:
+        prod = catalog.get(i.sku)
+        if not prod:
+            return Violation("R13_ITEM_PRICE", f"{i.sku} unknown (fail-closed)")
+        price = prod["price_paise"]
+        if price > cap:
+            return Violation(
+                "R13_ITEM_PRICE",
+                f"{i.sku} costs {price} paise, over the per-item cap of {cap} paise",
+                attempted_value=price, limit_value=cap,
+                hint="choose an item at or below the per-item price cap",
             )
     return None
 

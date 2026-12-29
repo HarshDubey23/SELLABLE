@@ -25,7 +25,7 @@ import socket
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse, urlsplit
@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 from apps.api.products import CATALOG
 from mcp_server import server as core
 from mcp_server import store
+from mcp_server._http import ThreadingHTTPServer, discard_body
 
 SESSION_TTL_S = 2 * 3600
 MAX_SESSIONS = 400
@@ -58,8 +59,37 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)
-    allowed = [c for c in q.get("category", ["books", "stationery"]) if c in CATEGORIES] or ["books"]
-    forbid = [c for c in q.get("forbid", ["electronics"]) if c in CATEGORIES and c not in allowed]
+    by_casefold = {name.casefold(): name for name in CATEGORIES}
+    # Normalize allowed categories: trim, case-fold, keep catalog spelling,
+    # drop unknown values, preserving URL order (repeated values retained).
+    allowed: list[str] = []
+    for raw in q.get("category", ["books", "stationery"]):
+        canonical = by_casefold.get(raw.strip().casefold())
+        if canonical is not None:
+            allowed.append(canonical)
+    if not allowed:
+        allowed = ["books"]
+    # Normalize forbidden categories the same way. Distinguish an absent
+    # forbid= parameter from a supplied one: an absent parameter keeps the
+    # historical default list (electronics) with overlap filtering, while a
+    # supplied value that yields no recognized category restores the default
+    # electronics restriction WITHOUT overlap filtering, so an unrecognized
+    # forbid can never relax the mission below the default.
+    supplied_forbid = q.get("forbid")
+    if supplied_forbid is None:
+        recognized_forbid = ["electronics"]
+        forbid = [c for c in recognized_forbid if c not in allowed]
+    else:
+        recognized_forbid = []
+        for raw in supplied_forbid:
+            canonical = by_casefold.get(raw.strip().casefold())
+            if canonical is not None:
+                recognized_forbid.append(canonical)
+        if recognized_forbid:
+            forbid = [c for c in recognized_forbid if c not in allowed]
+        else:
+            # No supplied forbid value was recognized: restore the default restriction.
+            forbid = ["electronics"]
     os.environ["SELLABLE_HOME"] = str(home)
     intent = f"Sandbox: buy {', '.join(allowed)} items within ₹{budget_inr:,}"
     return store.new_mission(intent=intent, budget_paise=budget_inr * 100, allowed=allowed,
@@ -148,7 +178,45 @@ class Handler(BaseHTTPRequestHandler):
         if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1:
             self.send_error(400, "Unsupported request framing")
             return False
-        return True
+        # Deployment adapters may rewrite a request to its actual route.
+        self.path = self._request_path()
+        # OPTIONS is an existing CORS preflight, including on unknown paths.
+        # Keep supported methods on their original dispatch path.
+        if self.command == "OPTIONS":
+            return True
+        path = urlparse(self.path).path
+        allowed = self._methods_for(path)
+        if self.command in allowed:
+            return True
+        if not allowed and self.command in ("GET", "HEAD", "POST", "DELETE"):
+            return True  # Existing route handlers return their normal 404.
+        self._reject_method(path, allowed)
+        return False
+
+    def _request_path(self) -> str:
+        return self.path
+
+    def _methods_for(self, path: str) -> tuple[str, ...]:
+        if path in ("/", "/index.html", "/health", "/stats"):
+            return ("GET", "HEAD", "OPTIONS")
+        if path == "/mcp":
+            return ("POST", "DELETE", "OPTIONS")
+        if self.sandbox and path in ("/proof", "/check", "/storefront"):
+            return ("POST", "OPTIONS")
+        return ()
+
+    def _reject_method(self, path: str, allowed: tuple[str, ...]) -> None:
+        # Do not reveal which methods or paths exist to a blocked website.
+        if self._allowed_origin() is None:
+            return self._send(403, json.dumps({"error": "origin not allowed"}))
+        if not self._authorized():
+            return self._send(401, json.dumps({"error": "missing or wrong bearer token"}),
+                              headers={"WWW-Authenticate": "Bearer"})
+        if not allowed:
+            return self._send(404, json.dumps({"error": "not found"}))
+        message = ("this server does not open an SSE stream; POST JSON-RPC to /mcp"
+                   if path == "/mcp" and self.command in ("GET", "HEAD") else "method not allowed")
+        self._send(405, json.dumps({"error": message}), headers={"Allow": ", ".join(allowed)})
 
     def _read_body(self, length: int) -> bytes:
         data = self.rfile.read(length)
@@ -162,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes | str = b"", ctype: str = "application/json",
               headers: dict[str, str] | None = None) -> None:
         data = body.encode("utf-8") if isinstance(body, str) else body
+        if self._body_pending:
+            discard_body(self)
         self.send_response(code)
         if self._body_pending:
             self.send_header("Connection", "close")
@@ -213,9 +283,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True, "sandbox": self.sandbox}))
         if path == "/stats":
             return self._send(200, json.dumps({**_stats, "active_sessions": len(_sessions)}))
-        if path == "/mcp":
-            return self._send(405, json.dumps({"error": "this server does not open an SSE stream; POST JSON-RPC to /mcp"}),
-                              headers={"Allow": "POST, DELETE, OPTIONS"})
         if path in ("/", "/index.html"):
             return self._send(200, landing(self.headers.get("Host", "localhost"), self.sandbox),
                               "text/html; charset=utf-8")
@@ -282,13 +349,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(429, json.dumps({"error": "slow down: too many requests"}),
                               headers={"Retry-After": "30"})
         try:
-            length = int(self.headers.get("Content-Length") or 0)
+            body_length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self._send(400, json.dumps({"error": "bad body size"}))
-        if length <= 0 or length > MAX_BODY:
-            return self._send(413 if length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
+        if body_length <= 0 or body_length > MAX_BODY:
+            return self._send(413 if body_length > MAX_BODY else 400, json.dumps({"error": "bad body size"}))
         try:
-            payload = json.loads(self._read_body(length))
+            payload = json.loads(self._read_body(body_length))
         except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or a number with too many digits
             return self._send(400, core._error(None, -32700, "parse error"))
 

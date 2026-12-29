@@ -45,8 +45,9 @@ ci:
 	pytest -q
 	ruff check .
 	mypy --strict apps/api/gateway/
+	mypy --config-file= --ignore-missing-imports mcp_server/
 	python scripts/verify_readme.py
-	python scripts/final_verify.py --strict
+	python scripts/final_verify.py --strict --pytest-already-passed
 
 smoke:
 	@echo "== 8 curl verifications ==" && bash scripts/smoke.sh
@@ -84,7 +85,7 @@ demo-ready:
 demo-check:
 	@echo "== demo-check: critical scenarios runnable =="
 	curl -sf http://localhost:$${PORT:-8000}/gateway/proof | grep -q '"llm_imports_detected": 0'
-	curl -sf http://localhost:$${PORT:-8000}/policy | grep -q '"rules_count": 12'
+	curl -sf http://localhost:$${PORT:-8000}/policy | grep -q '"rules_count": 13'
 	python scripts/redteam.py --base http://localhost:$${PORT:-8000} | grep -q "PASS"
 	@echo "== demo-check: ok =="
 

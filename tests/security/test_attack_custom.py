@@ -223,7 +223,7 @@ def test_gauntlet_matches_the_suite_and_measures_its_own_latency(client):
     r = client.post("/attack/gauntlet")
     assert r.status_code == 200
     body = r.json()
-    assert body["totals"]["blocked"] == body["totals"]["total"] == 9
+    assert body["totals"]["blocked"] == body["totals"]["total"] == 11
     assert body["totals"]["money_boundary_calls"] == 0
     assert body["measured_on"] == "this machine, this run"
     for row in body["results"]:
@@ -303,6 +303,7 @@ def test_every_unauthenticated_mutating_route_is_accounted_for():
         "/agent/run_full_mission": "cockpit mission scene; rate-limited",
         "/demo/kill-switch": "double-gated on CHAOS_ENABLED and test credentials",
         "/webhook": "HMAC-verified, fail-closed when the secret is unset",
+        "/webhook/stripe": "Stripe-Signature HMAC-verified on raw body, fail-closed when secret is unset; refuses livemode!=false and unknown orders",
         "/api/chaos/faults": "gated on CHAOS_ENABLED",
         "/api/chaos/faults/{fault_id}": "gated on CHAOS_ENABLED",
         "/api/chaos/reset": "gated on CHAOS_ENABLED",

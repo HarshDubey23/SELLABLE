@@ -362,3 +362,443 @@ def webhook_pending():
 @router.get("/ledger")
 def get_ledger():
     return payment_ledger
+
+
+STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300
+
+
+def _verify_stripe_signature(
+    body: bytes,
+    sig_header: str,
+    secret: str,
+    *,
+    now: float | None = None,
+    tolerance_seconds: int = STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+) -> bool:
+    """Verify Stripe's `Stripe-Signature: t=...,v1=...` header on the raw body."""
+    if not sig_header or not secret:
+        return False
+    t_str: str | None = None
+    v1_sigs: list[str] = []
+    for part in sig_header.split(","):
+        item = part.strip()
+        if "=" not in item:
+            continue
+        k, v = item.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if k == "t" and t_str is None:
+            t_str = v
+        elif k == "v1" and v:
+            v1_sigs.append(v)
+    if not t_str or not v1_sigs:
+        return False
+    try:
+        ts = int(t_str)
+    except ValueError:
+        return False
+    current = time.time() if now is None else now
+    if abs(current - ts) > tolerance_seconds:
+        return False
+    signed_payload = f"{t_str}.".encode() + body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest().encode("ascii")
+    return any(hmac.compare_digest(expected, sig.encode("utf-8")) for sig in v1_sigs)
+
+
+def _persist_webhook_event(
+    event_id: str,
+    event_name: str,
+    order_id: str,
+    payment_id: str,
+    amount: int,
+    status: str,
+) -> None:
+    try:
+        store.execute(
+            "INSERT OR IGNORE INTO webhook_events "
+            "(event_id, event_type, order_id, payment_id, amount_paise, status, "
+            " received_at, processing_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (event_id, event_name, order_id, payment_id, amount, status,
+             int(time.time()), RECEIVED),
+        )
+    except Exception as e:
+        log_line(f"[PERSIST-FAIL] event {event_id} not persisted: {e} — will allow retry")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "PERSISTENCE_FAILED",
+                    "message": f"failed to persist webhook event: {e}",
+                    "retryable": True,
+                },
+            },
+        )
+
+
+def _mark_event_applied(event_id: str) -> None:
+    store.execute(
+        "UPDATE webhook_events SET processing_state = ?, applied_at = ? "
+        "WHERE event_id = ?",
+        (APPLIED, int(time.time()), event_id),
+    )
+    processed_event_ids.add(event_id)
+
+
+@router.post("/webhook/stripe")
+async def stripe_webhook(
+    request: Request,
+    stripe_signature: str = Header(default="", alias="Stripe-Signature"),
+):
+    """Stripe test-mode webhook receiver.
+
+    Security & correctness invariants:
+    - Fails closed (503) when STRIPE_WEBHOOK_SECRET is unset or a placeholder.
+    - Verifies Stripe-Signature HMAC-SHA256 + timestamp tolerance on raw body
+      before json.loads().
+    - Refuses `"livemode": true` payloads (400).
+    - Handles `payment_intent.created`, `payment_intent.amount_capturable_updated`,
+      `payment_intent.succeeded`, and `charge.refunded` only (ignores
+      `charge.refund.updated` / `refund.updated` and other event types).
+    - Never creates unknown orders; parks partial refunds and capture/refund
+      amount mismatches in `NEEDS_RECONCILIATION`.
+    """
+    from ..config import is_placeholder
+
+    webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+    if not webhook_secret or is_placeholder(webhook_secret):
+        log_line("[SECURITY] STRIPE_WEBHOOK_SECRET missing — failing closed (503)")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "WEBHOOK_SECRET_MISSING",
+                    "message": "stripe webhook secret not configured — failing closed",
+                    "retryable": False,
+                },
+            },
+        )
+
+    body = await request.body()
+    if not _verify_stripe_signature(body, stripe_signature, webhook_secret):
+        log_line(f"[SECURITY] BAD STRIPE SIGNATURE rejected. len={len(body)}")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "WEBHOOK_BAD_SIGNATURE",
+                    "rule_id": None,
+                    "message": "invalid stripe webhook signature",
+                    "retryable": False,
+                },
+            },
+        )
+
+    try:
+        event = json.loads(body)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "WEBHOOK_MALFORMED_JSON",
+                    "rule_id": None,
+                    "message": f"malformed json: {str(e)}",
+                    "retryable": False,
+                },
+            },
+        )
+
+    if not isinstance(event, dict):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "WEBHOOK_MALFORMED_JSON",
+                    "rule_id": None,
+                    "message": "stripe webhook payload must be a JSON object",
+                    "retryable": False,
+                },
+            },
+        )
+
+    if event.get("livemode") is not False:
+        log_line("[SECURITY] Stripe webhook refused: livemode must be boolean false")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "WEBHOOK_LIVEMODE_REFUSED",
+                    "rule_id": None,
+                    "message": "stripe webhooks require livemode=false; live or unspecified events are refused",
+                    "retryable": False,
+                },
+            },
+        )
+
+    event_id = str(event.get("id") or "").strip()
+    if not event_id:
+        event_id = "stripe-no-id-" + hashlib.sha256(body).hexdigest()[:16]
+
+    if event_id in processed_event_ids:
+        log_line(f"[DUPLICATE] {event_id} already processed -> ack 200, no-op")
+        return {"status": "ok", "duplicate": True, "event_id": event_id}
+
+    event_name = str(event.get("type") or "unknown")
+    obj = (event.get("data") or {}).get("object") or {}
+    if not isinstance(obj, dict):
+        obj = {}
+
+    supported_map = {
+        "payment_intent.created": "created",
+        "payment_intent.amount_capturable_updated": "authorized",
+        "payment_intent.succeeded": "captured",
+        "charge.refunded": "refunded",
+    }
+    if event_name not in supported_map:
+        _persist_webhook_event(event_id, event_name, "no-order", "", 0, "ignored")
+        _mark_event_applied(event_id)
+        return {
+            "status": "ok",
+            "ignored": True,
+            "event_id": event_id,
+            "event": event_name,
+            "processing_state": APPLIED,
+        }
+
+    target_status = supported_map[event_name]
+    if event_name == "charge.refunded":
+        order_id = str(obj.get("payment_intent") or "").strip()
+        payment_id = str(obj.get("id") or "").strip()
+        charge_amount = int(obj["amount"]) if obj.get("amount") is not None else 0
+        amount = int(obj["amount_refunded"]) if obj.get("amount_refunded") is not None else 0
+    else:
+        order_id = str(obj.get("id") or "").strip()
+        payment_id = order_id
+        if event_name == "payment_intent.succeeded":
+            raw_amt = obj.get("amount_received") if obj.get("amount_received") is not None else obj.get("amount")
+            amount = int(raw_amt) if raw_amt is not None else 0
+        elif event_name == "payment_intent.amount_capturable_updated":
+            raw_amt = obj.get("amount_capturable") if obj.get("amount_capturable") is not None else obj.get("amount")
+            amount = int(raw_amt) if raw_amt is not None else 0
+        else:
+            amount = int(obj["amount"]) if obj.get("amount") is not None else 0
+        charge_amount = amount
+
+    # Never create unknown orders from inbound webhooks.
+    order = (
+        store.query_one(
+            "SELECT order_id, amount_paise, status FROM orders WHERE order_id = ?",
+            (order_id,),
+        )
+        if order_id
+        else None
+    )
+    if order is None:
+        log_line(f"[STRIPE-UNKNOWN-ORDER] ignoring {event_name} for unknown order {order_id!r}")
+        _persist_webhook_event(event_id, event_name, "no-order", payment_id, amount, "ignored")
+        _mark_event_applied(event_id)
+        return {
+            "status": "ok",
+            "ignored": True,
+            "reason": "unknown_order",
+            "event_id": event_id,
+            "event": event_name,
+            "order_id": order_id,
+            "processing_state": APPLIED,
+        }
+
+    expected_amount = int(order["amount_paise"])
+    current_order_status = str(order["status"] or "created")
+
+    is_partial_or_mismatch_refund = (
+        event_name == "charge.refunded"
+        and (amount <= 0 or amount != charge_amount or amount != expected_amount)
+    )
+    is_full_valid_refund = (
+        event_name == "charge.refunded" and not is_partial_or_mismatch_refund
+    )
+    is_capture_mismatch = (
+        event_name == "payment_intent.succeeded"
+        and amount != expected_amount
+    )
+
+    # Durable state transition rules grounded in the `orders` table (survives restarts):
+    # - `refunded` is final: no late event (capture, authorization, or partial refund)
+    #   may overwrite it or raise a false reconciliation alert.
+    # - `NEEDS_RECONCILIATION` transitions ONLY to `refunded` on a full valid refund;
+    #   any other late event keeps the order parked in `NEEDS_RECONCILIATION`.
+    if current_order_status == "refunded":
+        _persist_webhook_event(event_id, event_name, order_id, payment_id, amount, "ignored")
+        _mark_event_applied(event_id)
+        return {
+            "status": "ok",
+            "event_id": event_id,
+            "event": event_name,
+            "order_id": order_id,
+            "order_status": "refunded",
+            "processing_state": APPLIED,
+        }
+
+    if current_order_status == "NEEDS_RECONCILIATION" and not is_full_valid_refund:
+        _persist_webhook_event(event_id, event_name, order_id, payment_id, amount, "NEEDS_RECONCILIATION")
+        _mark_event_applied(event_id)
+        return {
+            "status": "ok",
+            "event_id": event_id,
+            "event": event_name,
+            "order_id": order_id,
+            "order_status": "NEEDS_RECONCILIATION",
+            "processing_state": APPLIED,
+        }
+
+    persisted_status = (
+        "NEEDS_RECONCILIATION"
+        if (is_partial_or_mismatch_refund or is_capture_mismatch)
+        else target_status
+    )
+    _persist_webhook_event(event_id, event_name, order_id, payment_id, amount, persisted_status)
+
+    if is_partial_or_mismatch_refund or is_capture_mismatch:
+        audit_event = (
+            "payment_refund_mismatch" if is_partial_or_mismatch_refund else "payment_amount_mismatch"
+        )
+        log_line(
+            f"[STRIPE-RECONCILE] {order_id} {event_name} amount={amount} "
+            f"expected={expected_amount} charge={charge_amount} -> NEEDS_RECONCILIATION"
+        )
+        try:
+            audit_chain.append(
+                "webhook",
+                audit_event,
+                {
+                    "provider": "stripe_test",
+                    "order_id": order_id,
+                    "payment_id": payment_id,
+                    "amount_paise": amount,
+                    "expected_amount_paise": expected_amount,
+                    "charge_amount_paise": charge_amount,
+                    "event_id": event_id,
+                },
+            )
+        except Exception as e:
+            log_line(f"[AUDIT-FAIL] failed to append {audit_event} to chain: {e} — failing closed")
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "ok": False,
+                    "error": {
+                        "error_code": "AUDIT_APPEND_FAILED",
+                        "message": f"webhook mismatch not durably audited: {e}",
+                        "retryable": True,
+                    },
+                },
+            )
+        try:
+            store.execute(
+                "UPDATE orders SET status = ? WHERE order_id = ?",
+                ("NEEDS_RECONCILIATION", order_id),
+            )
+        except Exception as e:
+            log_line(f"[DB-WARN] failed to update order status: {e}")
+        _mark_event_applied(event_id)
+        return {
+            "status": "ok",
+            "event_id": event_id,
+            "event": event_name,
+            "order_id": order_id,
+            "order_status": "NEEDS_RECONCILIATION",
+            "processing_state": APPLIED,
+        }
+
+    # Append to the audit chain BEFORE mutating payment_ledger or orders so a
+    # 503 audit failure leaves state untouched and a retry completes cleanly.
+    if target_status in ("captured", "refunded"):
+        audit_event = "payment_captured" if target_status == "captured" else "payment_refunded"
+        try:
+            audit_chain.append(
+                "webhook",
+                audit_event,
+                {
+                    "provider": "stripe_test",
+                    "order_id": order_id,
+                    "payment_id": payment_id,
+                    "amount_paise": amount,
+                    "expected_amount_paise": expected_amount,
+                    "event_id": event_id,
+                },
+            )
+        except Exception as e:
+            log_line(f"[AUDIT-FAIL] failed to append {audit_event} to chain: {e} — failing closed")
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "ok": False,
+                    "error": {
+                        "error_code": "AUDIT_APPEND_FAILED",
+                        "message": f"stripe {audit_event} not durably audited: {e}",
+                        "retryable": True,
+                    },
+                },
+            )
+
+    # Advance in-memory payment ledger and durable order status monotonically
+    # using the DB status as authority (so restarts cannot regress state).
+    first_event = order_id not in payment_ledger
+    if first_event:
+        payment_ledger[order_id] = {
+            "order_id": order_id,
+            "payment_id": payment_id,
+            "status": current_order_status if current_order_status in STATUS_RANK else target_status,
+            "amount_paise": amount,
+            "events": [],
+            "last_event_id": event_id,
+        }
+    entry = payment_ledger[order_id]
+    if payment_id and not entry.get("payment_id"):
+        entry["payment_id"] = payment_id
+    entry["events"].append({
+        "event": event_name,
+        "event_id": event_id,
+        "payment_id": payment_id,
+        "status": target_status,
+        "ts": datetime.datetime.now().isoformat(),
+    })
+    new_rank = STATUS_RANK.get(target_status, -1)
+    db_rank = STATUS_RANK.get(current_order_status, -1)
+    ledger_rank = STATUS_RANK.get(entry["status"], -1)
+    effective_rank = max(db_rank, ledger_rank)
+    advanced = (current_order_status == "NEEDS_RECONCILIATION" and is_full_valid_refund) or (
+        new_rank > effective_rank
+    )
+    if advanced:
+        entry["status"] = target_status
+        entry["amount_paise"] = amount
+        entry["last_event_id"] = event_id
+        log_line(
+            f"[STRIPE-LEDGER] {order_id} -> {target_status} (Rs {amount/100:,.2f}) "
+            f"event={event_name} id={event_id}"
+        )
+
+    if advanced and target_status in ("authorized", "captured", "refunded"):
+        try:
+            store.execute(
+                "UPDATE orders SET status = ? WHERE order_id = ?",
+                (target_status, order_id),
+            )
+        except Exception as e:
+            log_line(f"[DB-WARN] failed to update order status: {e}")
+
+    _mark_event_applied(event_id)
+    return {
+        "status": "ok",
+        "event_id": event_id,
+        "event": event_name,
+        "order_id": order_id,
+        "processing_state": APPLIED,
+    }

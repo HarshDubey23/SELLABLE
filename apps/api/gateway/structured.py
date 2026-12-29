@@ -1,4 +1,4 @@
-"""Structured gateway evaluation: returns the FULL R1-R12 rule matrix.
+"""Structured gateway evaluation: returns the FULL R1-R13 rule matrix.
 
 The original `evaluate()` in engine.py returns the first Violation only
 (first-violation-wins for fail-fast semantics). That's correct for the
@@ -12,7 +12,7 @@ violations, and returns a UI-friendly structured report.
 INVARIANTS:
   - Pure stdlib (no FastAPI, no I/O).
   - Fail-closed: malformed inputs become REJECTs, never crash.
-  - Same rule order as RULE_REGISTRY (canonical 12 rules).
+  - Same rule order as RULE_REGISTRY (canonical 13 rules).
   - Same verdict hash as engine.evaluate() on APPROVE.
 """
 from __future__ import annotations
@@ -36,9 +36,11 @@ RULE_INFO: list[dict[str, Any]] = [
     {"rule_id": "R9_SIGNATURE",            "label": "Signature",       "phase": 0},
     {"rule_id": "R10_EXPIRY",              "label": "Expiry",          "phase": 0},
     {"rule_id": "R8_ABORT",                "label": "Abort",           "phase": 1},
+    {"rule_id": "R14_CURRENCY",            "label": "Currency",        "phase": 2},
     {"rule_id": "R1_BUDGET",               "label": "Budget",          "phase": 2},
     {"rule_id": "R2_FORBIDDEN",            "label": "Forbidden",       "phase": 2},
     {"rule_id": "R5_SCOPE",                "label": "Scope",           "phase": 2},
+    {"rule_id": "R13_ITEM_PRICE",          "label": "Item Price",      "phase": 2},
     {"rule_id": "R4_UPSELL_CAP",           "label": "Upsell Cap",      "phase": 2},
     {"rule_id": "R3_PRICE_DRIFT",          "label": "Price Drift",     "phase": 3},
     {"rule_id": "R11_NEGOTIATION_BOUND",   "label": "Negotiation",     "phase": 3},
@@ -81,7 +83,7 @@ def evaluate_full(*, mission: Mission | None,
                   allowlist: frozenset[str] = frozenset({"SELLABLE-DEMO"}),
                   chain_ok: bool = True,
                   protocol_scope: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Run every R1-R12 rule and return the full structured matrix.
+    """Run every R1-R13 rule and return the full structured matrix.
 
     Returns a dict with:
       - decision: APPROVE | REJECT | INPUT_MISSING | CHAIN_TAMPER
@@ -129,9 +131,11 @@ def evaluate_full(*, mission: Mission | None,
     def r9() -> Any: return R.rule_r9_signature(mission, verify_fn)
     def r10() -> Any: return R.rule_r10_expiry(mission, now_ts)
     def r8() -> Any: return R.rule_r8_abort(mission.mission_id, aborted)
+    def r14() -> Any: return R.rule_r14_currency(proposal, catalog, mission)
     def r1() -> Any: return R.rule_r1_budget(proposal, catalog, mission)
     def r2() -> Any: return R.rule_r2_forbidden(proposal, catalog, mission)
     def r5() -> Any: return R.rule_r5_scope(proposal, catalog, mission)
+    def r13() -> Any: return R.rule_r13_item_price(proposal, catalog, mission)
     def r4() -> Any: return R.rule_r4_upsell_cap(proposal, catalog, mission, baseline)
     def r3() -> Any: return R.rule_r3_price_drift(proposal, catalog)
     def r11() -> Any: return rule_r11_negotiation_bound(proposal, catalog, mission)
@@ -145,9 +149,11 @@ def evaluate_full(*, mission: Mission | None,
         ("R9_SIGNATURE",          "Signature",      r9),
         ("R10_EXPIRY",            "Expiry",         r10),
         ("R8_ABORT",              "Abort",          r8),
+        ("R14_CURRENCY",          "Currency",       r14),
         ("R1_BUDGET",             "Budget",         r1),
         ("R2_FORBIDDEN",          "Forbidden",      r2),
         ("R5_SCOPE",              "Scope",          r5),
+        ("R13_ITEM_PRICE",        "Item Price",     r13),
         ("R4_UPSELL_CAP",         "Upsell Cap",     r4),
         ("R3_PRICE_DRIFT",        "Price Drift",    r3),
         ("R11_NEGOTIATION_BOUND", "Negotiation",    r11),

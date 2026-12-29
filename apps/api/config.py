@@ -84,6 +84,9 @@ PLACEHOLDER_VALUES = frozenset({
     "rzp_test_dummy",
     "dummy_secret",
     "test_webhook_secret",
+    "sk_test_xxxxxxxx",
+    "sk_test_dummy",
+    "whsec_xxxxxxxx",
 })
 
 
@@ -114,6 +117,20 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+VALID_PAYMENT_PROVIDERS = frozenset({"razorpay", "stripe"})
+
+
+def configured_payment_provider() -> str:
+    """Return configured PAYMENT_PROVIDER ('razorpay' default, or 'stripe')."""
+    raw = (os.environ.get("PAYMENT_PROVIDER") or "razorpay").strip().lower()
+    if raw not in VALID_PAYMENT_PROVIDERS:
+        raise ValueError(
+            f"Unsupported PAYMENT_PROVIDER {raw!r}; expected one of: "
+            f"{', '.join(sorted(VALID_PAYMENT_PROVIDERS))}"
+        )
+    return raw
+
+
 @dataclass(frozen=True)
 class Config:
     """Resolved runtime configuration. Read-only."""
@@ -122,9 +139,12 @@ class Config:
     mission_hmac_key: str = ""
     user_mandate_key: str = ""
 
+    payment_provider: str = "razorpay"
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
 
     gemini_api_key: str = ""
     gemini_model: str = _CANONICAL_GEMINI_MODEL
@@ -168,11 +188,21 @@ def _resolve() -> Config:
     base_url = _env("SELLABLE_BASE_URL") or f"http://localhost:{port}"
     db_path = _env("SELLABLE_DB_PATH") or "data/sellable.db"
 
+    provider = configured_payment_provider()
+    stripe_key = _env("STRIPE_SECRET_KEY")
+    if provider == "stripe" and stripe_key:
+        from .stripe_client import validate_stripe_test_key
+
+        validate_stripe_test_key(stripe_key)
     boot_missing = tuple(
         n for n in REQUIRED_TO_BOOT if not _env(n)
     )
+    if provider == "stripe":
+        required_payment = ("STRIPE_SECRET_KEY", "USER_MANDATE_KEY")
+    else:
+        required_payment = REQUIRED_FOR_PAYMENT
     payment_missing = tuple(
-        n for n in REQUIRED_FOR_PAYMENT if not _env(n)
+        n for n in required_payment if not _env(n)
     )
     payment_ok = not payment_missing
     llm_ok = bool(gemini_key)
@@ -181,9 +211,12 @@ def _resolve() -> Config:
         app_api_key=api_key,
         mission_hmac_key=_env("MISSION_HMAC_KEY"),
         user_mandate_key=_env("USER_MANDATE_KEY"),
+        payment_provider=provider,
         razorpay_key_id=_env("RAZORPAY_KEY_ID"),
         razorpay_key_secret=_env("RAZORPAY_KEY_SECRET"),
         razorpay_webhook_secret=_env("RAZORPAY_WEBHOOK_SECRET"),
+        stripe_secret_key=_env("STRIPE_SECRET_KEY"),
+        stripe_webhook_secret=_env("STRIPE_WEBHOOK_SECRET"),
         gemini_api_key=gemini_key,
         gemini_model=gemini_model,
         gemini_fallback_models=fallbacks,

@@ -296,21 +296,260 @@ class SimulatedProvider:
         return None
 
 
+STRIPE_TEST = "stripe_test"
+
+# Map Stripe PaymentIntent statuses to SELLABLE's order/webhook vocabulary
+# (created, authorized, captured, refunded, failed). A newly created
+# PaymentIntent starts in `requires_payment_method`, which corresponds to
+# `created` in SELLABLE's orders table.
+_STRIPE_STATUS_MAP: dict[str, str] = {
+    "requires_payment_method": "created",
+    "requires_confirmation": "created",
+    "requires_action": "created",
+    "processing": "created",
+    "requires_capture": "authorized",
+    "succeeded": "captured",
+    "canceled": "failed",
+}
+
+
+def stripe_credentials_present() -> bool:
+    """True when STRIPE_SECRET_KEY is configured and passes test-mode validation.
+
+    Raises StripeConfigurationError immediately if a non-placeholder live or
+    unrecognized Stripe key is configured so live keys are never silently
+    downgraded or accepted.
+    """
+    from .stripe_client import validate_stripe_test_key
+
+    raw = os.environ.get("STRIPE_SECRET_KEY", "")
+    if not _is_real(raw):
+        return False
+    validate_stripe_test_key(raw)
+    return True
+
+
+class StripeTestProvider:
+    """Stripe test-mode provider behind the `MoneyProvider` protocol.
+
+    Creates PaymentIntents on api.stripe.com in test mode (`sk_test_` only)
+    with correlation metadata (`proposal_hash`, `execution_id`, `quote_id`,
+    `receipt`). `find_order_by_correlation` fails closed with
+    `AmbiguousRemoteOutcome` if pagination is truncated or lookup fails so
+    neither `reconcile()` nor pre-create correlation checks ever treat an
+    incomplete read as proof of absence.
+    """
+
+    name = STRIPE_TEST
+
+    def __init__(self, *, api_key: str | None = None,
+                 http_client: Any = None) -> None:
+        from .stripe_client import validate_stripe_test_key
+
+        self._api_key = validate_stripe_test_key(api_key) if api_key is not None else None
+        self._http_client = http_client
+
+    @staticmethod
+    def _normalize_pi(pi: dict[str, Any]) -> dict[str, Any]:
+        meta = dict(pi.get("metadata") or {})
+        raw_status = str(pi.get("status") or "").strip().lower()
+        status = _STRIPE_STATUS_MAP.get(raw_status, "created")
+        return {
+            "id": pi["id"],
+            "entity": "payment_intent",
+            "amount": int(pi["amount"]),
+            "currency": str(pi.get("currency") or "inr").upper(),
+            "receipt": str(meta.get("receipt", "")),
+            "status": status,
+            "notes": meta,
+            "created_at": int(pi.get("created") or time.time()),
+            "provider": STRIPE_TEST,
+        }
+
+    def create_order(self, *, amount_paise: int, receipt: str,
+                     notes: dict[str, Any],
+                     idempotency_key: str) -> dict[str, Any]:
+        from . import stripe_client as sc
+
+        # Validate credentials upfront before any fault simulation or HTTP call.
+        sc.validate_stripe_test_key(
+            self._api_key if self._api_key is not None
+            else os.environ.get("STRIPE_SECRET_KEY", "")
+        )
+
+        fault = str(notes.get("_fault") or "").strip()
+        clean_notes = {k: v for k, v in notes.items() if not k.startswith("_")}
+
+        if fault == "remote_lost":
+            raise AmbiguousRemoteOutcome(
+                "simulated connection reset before the request was dispatched "
+                "to api.stripe.com", dispatched=False)
+        if fault == "remote_reject":
+            raise DefiniteRemoteFailure(
+                "invalid_request_error",
+                "simulated definitive provider rejection (no request sent)")
+
+        try:
+            created = sc.create_payment_intent(
+                amount_paise=amount_paise,
+                receipt=receipt,
+                metadata=clean_notes,
+                idempotency_key=idempotency_key,
+                api_key=self._api_key,
+                http_client=self._http_client,
+            )
+            if fault == "remote_timeout":
+                raise AmbiguousRemoteOutcome(
+                    "simulated loss of Stripe's response after the "
+                    "PaymentIntent request was dispatched; the payment may "
+                    "exist at Stripe"
+                )
+            return self._normalize_pi(created)
+        except sc.StripeAPIError as exc:
+            if 400 <= exc.status_code < 500 and exc.status_code not in (409, 429):
+                raise DefiniteRemoteFailure(
+                    exc.code or f"HTTP_{exc.status_code}", str(exc)) from exc
+            raise AmbiguousRemoteOutcome(
+                f"stripe returned HTTP {exc.status_code}; "
+                "payment intent may or may not exist"
+            ) from exc
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            raise AmbiguousRemoteOutcome(
+                f"{type(exc).__name__}: request may have reached Stripe"
+            ) from exc
+        except ValueError as exc:
+            if isinstance(exc, sc.StripeConfigurationError):
+                raise
+            raise AmbiguousRemoteOutcome(
+                f"unparseable Stripe response: {exc}"
+            ) from exc
+
+    def find_order_by_correlation(self, *, proposal_hash: str,
+                                  amount_paise: int,
+                                  execution_id: str | None = None,
+                                  quote_id: str | None = None
+                                  ) -> dict[str, Any] | None:
+        """Authoritative reconciliation read over `/v1/payment_intents`.
+
+        Raises `AmbiguousRemoteOutcome` if the list is truncated at
+        `_RECONCILE_MAX_PAGES` or if Stripe returns any API/network/parse
+        error — an incomplete or failed lookup is never evidence of absence.
+        """
+        from . import stripe_client as sc
+        from .store import db as store
+
+        created_gte: int | None = None
+        if quote_id:
+            qrow = store.query_one(
+                "SELECT created_at FROM quotes WHERE quote_id = ?",
+                (quote_id,),
+            )
+            if qrow is not None and qrow.get("created_at") is not None:
+                created_gte = max(0, int(qrow["created_at"]) - 3600)
+
+        money.record("list_orders_for_reconciliation", provider=STRIPE_TEST)
+        starting_after: str | None = None
+        exhaustive = False
+        try:
+            for _ in range(_RECONCILE_MAX_PAGES):
+                data = sc.list_payment_intents(
+                    limit=_RECONCILE_PAGE_SIZE,
+                    starting_after=starting_after,
+                    created_gte=created_gte,
+                    api_key=self._api_key,
+                    http_client=self._http_client,
+                )
+                items = data.get("data")
+                if not isinstance(items, list):
+                    raise ValueError("Stripe list response missing 'data' list")
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    meta = item.get("metadata") or {}
+                    try:
+                        item_amount = int(item.get("amount", -1))
+                    except (TypeError, ValueError):
+                        continue
+                    if order_matches(
+                        meta,
+                        item_amount,
+                        proposal_hash=proposal_hash,
+                        amount_paise=amount_paise,
+                        execution_id=execution_id,
+                        quote_id=quote_id,
+                    ):
+                        return self._normalize_pi(item)
+                has_more = bool(data.get("has_more"))
+                if not has_more or not items:
+                    exhaustive = True
+                    break
+                last_id = items[-1].get("id")
+                if not last_id:
+                    break
+                starting_after = str(last_id)
+        except sc.StripeAPIError as exc:
+            raise AmbiguousRemoteOutcome(
+                f"stripe returned HTTP {exc.status_code} during lookup; "
+                "payment state is unclear"
+            ) from exc
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            raise AmbiguousRemoteOutcome(
+                f"{type(exc).__name__}: unable to confirm payment state at Stripe"
+            ) from exc
+        except ValueError as exc:
+            if isinstance(exc, sc.StripeConfigurationError):
+                raise
+            raise AmbiguousRemoteOutcome(
+                f"unparseable Stripe lookup response: {exc}"
+            ) from exc
+
+        if not exhaustive:
+            raise AmbiguousRemoteOutcome(
+                "Stripe PaymentIntent lookup was truncated after max pages; "
+                "payment state is unclear"
+            )
+        return None
+
+
 _SIMULATED_SINGLETON = SimulatedProvider()
 
 
 def get_provider() -> MoneyProvider:
-    """Pick the provider from real credentials — never from a flag."""
+    """Pick the provider from configuration and real credentials.
+
+    Razorpay remains the default when PAYMENT_PROVIDER is unset. When
+    PAYMENT_PROVIDER=stripe, a live Stripe key is refused fail-closed.
+    """
+    from .config import configured_payment_provider
+
+    selected = configured_payment_provider()
+    if selected == "stripe":
+        if stripe_credentials_present():
+            return StripeTestProvider()
+        return _SIMULATED_SINGLETON
     if razorpay_credentials_present():
         return LiveRazorpayProvider()
     return _SIMULATED_SINGLETON
 
 
 def provider_name() -> str:
+    from .config import configured_payment_provider
+
+    selected = configured_payment_provider()
+    if selected == "stripe":
+        return STRIPE_TEST if stripe_credentials_present() else SIMULATED
     return LIVE_TEST if razorpay_credentials_present() else SIMULATED
 
 
 def mode_description() -> str:
+    from .config import configured_payment_provider
+
+    selected = configured_payment_provider()
+    if selected == "stripe":
+        if stripe_credentials_present():
+            return "Stripe test mode — real PaymentIntents on api.stripe.com"
+        return ("Simulated provider — no Stripe test credentials configured; "
+                "no network calls, order ids prefixed order_sim_")
     if razorpay_credentials_present():
         return "Razorpay test mode — real orders on api.razorpay.com"
     return ("Simulated provider — no Razorpay credentials configured; "

@@ -35,6 +35,16 @@
     if(quoted)invalid();
     return rows;
   }
+  async function readCsv(file){
+    const bytes=await file.arrayBuffer();
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    try{
+      return decoder.decode(bytes);
+    }catch(err){
+      if(!(err instanceof TypeError))throw err;
+      throw Error('This CSV is not UTF-8. Save it as "CSV UTF-8" in Excel and try again.');
+    }
+  }
   function parse(text){
     const [header,...rows]=records(text).filter(row=>row.some(Boolean));
     if(!header)throw Error('CSV is empty.');
@@ -64,14 +74,26 @@
       const stock=row[columns.get('stock')];
       let amount=row[priceColumn];
       if(rupees){
-        if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount))throw Error('Invalid INR amount at row '+row.line+'.');
-        const [whole,fraction='']=amount.split('.');
+        const inrMatch=amount.match(/^(?:₹\s*)?((?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?)$/);
+        if(!inrMatch)throw Error('Invalid INR amount at row '+row.line+'.');
+        const [whole,fraction='']=inrMatch[1].replace(/,/g,'').split('.');
+        if(whole.length>10)throw Error('Invalid INR amount at row '+row.line+'.');
         amount=whole+fraction.padEnd(2,'0');
       }
-      if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku)||data.has(sku))
-        throw Error('Missing, duplicate or invalid SKU at row '+row.line+'.');
-      if(!name||!category||category.length>100||name.length>200||!/^\d{1,12}$/.test(amount)||!+amount||!/^\d{1,12}$/.test(stock))
-        throw Error('Check name, category, price and stock at row '+row.line+'.');
+      const clip=v=>v.length>40?v.slice(0,40)+'…':v;
+      if(!sku)throw Error('Missing SKU at row '+row.line+'.');
+      if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku))
+        throw Error('Invalid SKU "'+clip(row[columns.get('sku')])+'" at row '+row.line+'.');
+      if(data.has(sku))
+        throw Error('Duplicate SKU "'+clip(sku)+'" at row '+row.line+'.');
+      if(!name)throw Error('Missing name at row '+row.line+'.');
+      if(!category)throw Error('Missing category at row '+row.line+'.');
+      if(category.length>100||name.length>200)
+        throw Error('Name or category is too long at row '+row.line+'.');
+      if(!/^\d{1,12}$/.test(amount)||!+amount)
+        throw Error('Invalid price "'+clip(row[priceColumn])+'" at row '+row.line+'.');
+      if(!/^\d{1,12}$/.test(stock))
+        throw Error('Invalid stock "'+clip(stock)+'" at row '+row.line+'.');
       data.set(sku,{sku,name,category,price_paise:+amount,stock:+stock});
     });
     return data;
@@ -324,7 +346,7 @@
     const id=++batchId,version=generation;
     try{
       if(file.size>1000000)throw Error('Choose an orders CSV up to 1 MB.');
-      const body=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      const body=await readCsv(file);
       if(id===batchId&&version===generation)accept(body);
     }catch(err){if(id===batchId&&version===generation)$('#orderError').textContent=err.message+' Previous orders retained.'}
   };
@@ -411,22 +433,88 @@
   };
   $('#applyCart').onclick=()=>{
     readId++;
+    const feedback = $('#proposalFeedback');
+    const show=value=>{
+      let text = JSON.stringify(value);
+      if(text===undefined)text=String(value);
+      text=text.replace(/\s+/g,' ');
+      return text.length>40?text.slice(0,40)+'...':text;
+    };
+    let items;
     try{
-      const items=JSON.parse($('#proposed').value);
-      if(!Array.isArray(items)||!items.length||items.length>20)throw Error();
-      const next=new Map();
-      for(const item of items){
-        if(!item||typeof item.sku!=='string'||Object.keys(item).length!==2||
-            !Number.isInteger(item.qty)||item.qty<1||item.qty>50)throw Error();
-        const key=item.sku.trim().toUpperCase();
-        if(!catalog.has(key)||next.has(key))throw Error();
-        next.set(key,item.qty);
-      }
-      cart=next;stopEditing();render();
-      $('#proposalFeedback').textContent='Proposal loaded. See the receipt below.';
-      if(matchMedia('(max-width:870px)').matches)$('#receipt').scrollIntoView({block:'start'});
+      items=JSON.parse($('#proposed').value);
     }catch{
-      $('#proposalFeedback').textContent='Cart unchanged. Use 1–20 unique catalog items with only sku and qty (1–50).';
+      feedback.textContent='Cart unchanged. Proposal is not valid JSON.';
+      return;
+    }
+    if(!Array.isArray(items)){
+      feedback.textContent='Cart unchanged. Proposal must be a list.';
+      return;
+    }
+    if(!items.length){
+      feedback.textContent='Cart unchanged. Proposal must contain at least one item.';
+      return;
+    }
+
+    if(items.length>20){
+      feedback.textContent='Cart unchanged. Proposal can contain no more than 20 items.';
+      return;
+    }
+
+    const next=new Map();
+
+    for(let i=0;i<items.length;i++){
+      const item=items[i];
+      const row=i+1;
+
+      if(!item||typeof item!=='object'||Array.isArray(item)){
+        feedback.textContent=`Cart unchanged. Item ${row} must be an object.`;
+        return;
+      }
+
+      const keys=Object.keys(item);
+      const extra=keys.filter(key=>key!=='sku'&&key!=='qty');
+
+      if(extra.length){
+        feedback.textContent=`Cart unchanged. Item ${row}: field ${show(extra[0])} is not allowed.`;
+        return;
+      }
+      if(keys.length!==2){
+        feedback.textContent=`Cart unchanged. Item ${row} must contain only sku and qty.`;
+        return;
+      }
+
+      if(typeof item.sku!=='string'){
+        feedback.textContent=`Cart unchanged. Item ${row} SKU must be a string; received ${show(item.sku)}.`;
+        return;
+      }
+
+      if(!Number.isInteger(item.qty)||item.qty<1||item.qty>50){
+        feedback.textContent=`Cart unchanged. Item ${row} quantity ${show(item.qty)} must be a whole number from 1 to 50.`;
+        return;
+      }
+      const key=item.sku.trim().toUpperCase();
+
+      if(!catalog.has(key)){
+        feedback.textContent=`Cart unchanged. Item ${row}: SKU ${show(item.sku)} is not in the catalog.`;
+        return;
+      }
+
+      if(next.has(key)){
+        feedback.textContent=`Cart unchanged. Item ${row}: SKU ${show(item.sku)} is duplicated.`;
+        return;
+      }
+
+      next.set(key,item.qty);
+    }
+
+    cart=next;
+    stopEditing();
+    render();
+    feedback.textContent='Proposal loaded. See the receipt below.';
+
+    if(matchMedia('(max-width:870px)').matches){
+      $('#receipt').scrollIntoView({block:'start'});
     }
   };
   $('#lookup').oninput=search;
@@ -444,7 +532,7 @@
     const version=++generation;
     try{
       if(file.size>1000000)throw Error('Choose a CSV smaller than 1 MB.');
-      const data=parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+      const data=parse(await readCsv(file));
       if(version===generation)load(data,false);
     }catch(err){if(version===generation)$('#csvError').textContent='File not imported. '+err.message+' Previous cart retained.'}
   };

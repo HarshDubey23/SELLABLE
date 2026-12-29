@@ -101,7 +101,7 @@ the agent cannot write to. There is no message the agent can send that
 means *"pay ₹50,000"* — that sentence has no representation in the
 interface.
 
-Everything downstream of the proposal is deterministic: twelve pure
+Everything downstream of the proposal is deterministic: thirteen pure
 policy rules with no LLM call, no network call and no file I/O, followed
 by a cryptographic single-use authorization, followed by a durable
 execution state machine.
@@ -140,7 +140,7 @@ flowchart LR
 |---|---|---|
 | **Signed mission** | HMAC over budget, categories, expiry | the agent can't widen its own budget |
 | **Server-side pricing** | every price overwritten from the catalog | a scraped or hallucinated price never reaches the total |
-| **Gateway R1–R12** | 12 deterministic rules, first violation wins, fail-closed | the decision can't be argued with |
+| **Gateway R1–R13** | 13 deterministic rules, first violation wins, fail-closed | the decision can't be argued with |
 | **User mandates** | user pre-authorizes a ceiling, then co-signs *this exact cart* | approval ≠ consent |
 | **Approval binding** | SHA-256 over mission, cart, quote, amount, currency, SKU set | nothing can drift between approval and execution |
 | **Execution machine** | durable states, recoverable across crashes | authorization ≠ payment |
@@ -305,7 +305,7 @@ typed by hand. Regenerate with `make truth`.
 |---|---|
 | Tests | **847 passed**, 11 skipped (browser E2E needs Playwright and a running server; the LangChain and LlamaIndex examples need their optional extras) |
 | Adversarial scenarios | **8 of 8 blocked**, with **0 calls** to the money boundary |
-| Policy rules | 12, in one canonical registry that drives the engine, `/policy`, the UI and the tests |
+| Policy rules | 13, in one canonical registry that drives the engine, `/policy`, the UI and the tests |
 | Gateway latency | **p95 under 5 ms** over 2,000 in-process evaluations. The exact figure is machine-dependent and lives in `truth.json`; CI asserts the bound, not a number it cannot reproduce |
 | Catalog | 361 SKUs |
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import json
+import sys
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -93,6 +95,35 @@ class Store:
         return {"id": args["id"]}
 
 
+def _browser(monkeypatch, text, title="Checkout", status=200, cart_items=()):
+    api = MagicMock()
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", api)
+    chromium = api.sync_playwright.return_value.__enter__.return_value.chromium
+    browser = chromium.launch.return_value
+    page = browser.new_context.return_value.new_page.return_value
+    page.goto.return_value.status = status
+    page.title.return_value = title
+    body, items = MagicMock(), MagicMock()
+    body.inner_text.return_value = text
+    items.count.return_value = 0
+    items.all.return_value = [
+        MagicMock(**{"is_visible.return_value": True, "inner_text.return_value": item})
+        for item in cart_items
+    ]
+    page.locator.side_effect = lambda selector: body if selector == "body" else items
+    return chromium, page
+
+
+def _add_continue_url(store, monkeypatch, url="https://shop.example/checkout/cart-a"):
+    create_cart = store.create_cart
+
+    def create(args):
+        cart = create_cart(args)
+        return {**cart, "continue_url": url.format(cart_id=cart["id"])}
+
+    monkeypatch.setattr(store, "create_cart", create)
+
+
 @pytest.fixture
 def shop(monkeypatch):
     def make(products, cart, **kw):
@@ -119,6 +150,195 @@ def test_healthy_store_passes_and_checkout_is_never_touched(shop, transports):
     assert [a["id"] for t, a in store.calls if t == "cancel_cart"] == ["cart-a", "cart-b"]
     contexts = [a.get("catalog", a.get("cart"))["context"] for t, a in store.calls if t != "cancel_cart"]
     assert contexts == [{"address_country": "GB"}] * 4
+
+
+@pytest.mark.parametrize(("text", "title", "status", "cart_items", "expected"), [
+    ("Checkout\nOrder summary\nProduct 0", "Checkout", 200, ["Product 0"], "ok"),
+    ("Checkout\nYour cart is empty", "Checkout", 200, [], "fail"),
+    ("Checkout\nOrder summary\nOther product", "Checkout", 200, ["Other product"], "fail"),
+    ("Checkout\nOrder summary", "Checkout", 200, [], "skip"),
+    ("Checkout\nOrder summary\nProduct 0\nRecommended products", "Checkout", 200, [], "skip"),
+    ("Verify you are human", "Checkout", 200, [], "skip"),
+    ("Checkout\nVerifying your connection...", "Checkout", 200, ["Product 0"], "skip"),
+    ("A long informational page with no product text", "Shop", 200, [], "skip"),
+    ("Checkout\nProduct 0", "Checkout", 503, ["Product 0"], "skip"),
+])
+def test_browser_checkout_result_is_deterministic(
+    shop, monkeypatch, capsys, text, title, status, cart_items, expected
+):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _add_continue_url(store, monkeypatch)
+    chromium, page = _browser(monkeypatch, text, title=title, status=status, cart_items=cart_items)
+
+    assert cli.main(["check", "shop.example", "--browser", "--json"]) == (1 if expected == "fail" else 0)
+    result = json.loads(capsys.readouterr().out)
+    [checkout] = [row for row in result["checks"] if row["name"] == "checkout"]
+    assert checkout["status"] == expected
+    assert not checkout["detail"].startswith(("PASS:", "FAIL:", "SKIP:"))
+    assert "Checkout, shipping and tax were not tested" not in sc.report(result)
+    page.goto.assert_called_once_with("https://shop.example/checkout/cart-a", wait_until="domcontentloaded", timeout=20_000)
+    browser = chromium.launch.return_value
+    browser.new_context.assert_called_once_with(service_workers="block")
+    browser.new_context.return_value.close.assert_called_once()
+    browser.close.assert_called_once()
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_browser_only_checks_first_accepted_cart_and_keeps_sampling(shop, monkeypatch, accepted):
+    store = shop([[_variant("a")], [_variant("b")], [_variant("c")], [_variant("d", available=False)]],
+                 {"a": (2000, "USD") if accepted else "refused", "b": (2000, "USD"),
+                  "c": (3000, "USD"), "d": "sold out"})
+    _add_continue_url(store, monkeypatch, "https://shop.example/{cart_id}")
+    chromium, page = _browser(monkeypatch, "Verify you are human")
+    result = sc.check("shop.example", browser=True)
+    chromium.launch.assert_called_once()
+    assert page.goto.call_args.args == ("https://shop.example/cart-" + ("a" if accepted else "b"),)
+    [checkout] = [row for row in result["checks"] if row["name"] == "checkout"]
+    assert checkout["status"] == "skip"
+    assert sum(row["name"] == "page" for row in result["checks"]) == (3 if accepted else 2)
+    assert any("Product 2" in detail for detail in _failures(result))
+    assert result["checks"][-1]["name"] == "sold-out"
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == (
+        ["cart-a", "cart-b", "cart-c"] if accepted else ["cart-b", "cart-c"])
+
+
+def test_browser_never_opens_refused_or_sold_out_carts(shop, monkeypatch):
+    store = shop([[_variant("a")], [_variant("b", available=False)]], {"a": "refused", "b": (2000, "USD")})
+    _add_continue_url(store, monkeypatch)
+    chromium, _ = _browser(monkeypatch, "Checkout")
+    result = sc.check("shop.example", browser=True)
+    chromium.launch.assert_not_called()
+    assert not any(row["name"] == "checkout" for row in result["checks"])
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-b"]
+
+
+@pytest.mark.parametrize("url", [
+    "http://shop.example", "https://@shop.example", "https://shop.example:8443",
+    "https://shop.example@internal.example", "https://127.0.0.1", "https://[::1]",
+    "https://169.254.169.254", "file:///tmp/cart", "https://shop.example\\@internal.example",
+])
+def test_browser_rejects_unsafe_checkout_before_launch(shop, monkeypatch, url):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _add_continue_url(store, monkeypatch, url)
+    chromium, _ = _browser(monkeypatch, "")
+    result = sc.check("shop.example", browser=True)
+    chromium.launch.assert_not_called()
+    [checkout] = [row for row in result["checks"] if row["name"] == "checkout"]
+    assert checkout["status"] == "skip"
+    assert "unsafe destination" in checkout["detail"]
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+@pytest.mark.parametrize("addresses", [
+    [], ["127.0.0.1"], ["10.0.0.5"], ["169.254.169.254"], ["100.64.0.1"], ["0.0.0.0"],
+    ["240.0.0.1"], ["224.0.0.1"], ["::1"], ["fe80::1"], ["fc00::1"], ["ff02::1"],
+    ["::ffff:127.0.0.1"], ["2002:7f00:1::"], ["93.184.216.34", "192.168.1.1"],
+])
+def test_checkout_rejects_nonpublic_dns_before_connecting(monkeypatch, addresses):
+    answers = [(None, None, None, "", (ip, 443)) for ip in addresses]
+    monkeypatch.setattr(sc.socket, "getaddrinfo", lambda *a, **kw: answers)
+    chromium, page = _browser(monkeypatch, "Checkout", cart_items=["Red mug"])
+    session = chromium.launch.return_value.new_context.return_value.new_cdp_session.return_value
+
+    def navigate(url, **kwargs):
+        name, guard = session.on.call_args.args
+        assert name == "Fetch.requestPaused"
+        guard({"requestId": "unsafe", "resourceType": "Script", "frameId": "main",
+               "request": {"method": "GET", "url": url}})
+        return MagicMock(status=200)
+
+    page.goto.side_effect = navigate
+    status, detail = sc._verify_checkout("https://shop.example/cart", "Red mug")
+    assert status == "skip"
+    assert "unsafe destination" in detail
+    session.send.assert_called_with("Fetch.failRequest", {"requestId": "unsafe", "errorReason": "BlockedByClient"})
+
+
+def test_browser_rechecks_public_https_for_each_checkout_hop(monkeypatch):
+    chromium, page = _browser(monkeypatch, "Checkout", cart_items=["Red mug"])
+    session = chromium.launch.return_value.new_context.return_value.new_cdp_session.return_value
+    session.send.return_value = {"frameTree": {"frame": {"id": "main"}}}
+    checked = []
+    monkeypatch.setattr(sc, "_require_public", checked.append)
+
+    def navigate(url, **kwargs):
+        session.send.assert_called_with("Fetch.enable")
+        _, guard = session.on.call_args.args
+        guard({"requestId": "iframe", "resourceType": "Document", "frameId": "child",
+               "request": {"method": "GET", "url": url}})
+        session.send.assert_called_with("Fetch.failRequest", {"requestId": "iframe", "errorReason": "BlockedByClient"})
+        for request_id, target in [("first", url), ("second", "https://provider.example/checkout")]:
+            guard({"requestId": request_id, "resourceType": "Document", "frameId": "main",
+                   "request": {"method": "GET", "url": target}})
+            session.send.assert_called_with("Fetch.continueRequest", {"requestId": request_id})
+        return MagicMock(status=200)
+
+    page.goto.side_effect = navigate
+    assert sc._verify_checkout("https://shop.example/cart", "Red mug")[0] == "ok"
+    assert checked == ["https://shop.example", "https://provider.example"]
+
+
+def test_browser_library_unavailable_skips_checkout_and_cancels_cart(shop, monkeypatch, capsys):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _add_continue_url(store, monkeypatch)
+    # The end-to-end tests may already have imported the submodule during collection.
+    monkeypatch.setitem(sys.modules, "playwright", None)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+
+    assert cli.main(["check", "shop.example", "--browser", "--json"]) == 0
+    [checkout] = [row for row in json.loads(capsys.readouterr().out)["checks"] if row["name"] == "checkout"]
+    assert checkout["status"] == "skip"
+    assert "Playwright is not installed" in checkout["detail"]
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+def test_browser_missing_continue_url_skips_without_opening_browser(shop, monkeypatch, capsys):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--browser", "--json"]) == 0
+    [checkout] = [row for row in json.loads(capsys.readouterr().out)["checks"] if row["name"] == "checkout"]
+    assert checkout == {"name": "checkout", "status": "skip",
+                        "detail": "the cart did not include a continue_url"}
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+@pytest.mark.parametrize(("phase", "failure"), [
+    ("setup_failure", "context failed"),
+    ("failure", "navigation failed"),
+    ("inspect_failure", "page could not be read"),
+])
+def test_browser_errors_skip_checkout_and_still_cancel_cart(shop, monkeypatch, capsys, phase, failure):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _add_continue_url(store, monkeypatch)
+    chromium, page = _browser(monkeypatch, "")
+    operations = {"setup_failure": chromium.launch.return_value.new_context,
+                  "failure": page.goto, "inspect_failure": page.title}
+    operations[phase].side_effect = RuntimeError(failure)
+
+    assert cli.main(["check", "shop.example", "--browser", "--json"]) == 0
+    [checkout] = [row for row in json.loads(capsys.readouterr().out)["checks"] if row["name"] == "checkout"]
+    assert checkout["status"] == "skip"
+    assert "could not read checkout" in checkout["detail"]
+    chromium.launch.return_value.close.assert_called_once()
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+def test_cart_is_cancelled_if_browser_verification_raises(shop, monkeypatch):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    _add_continue_url(store, monkeypatch)
+    monkeypatch.setattr(sc, "_verify_checkout", lambda *args: (_ for _ in ()).throw(RuntimeError("browser failed")))
+
+    with pytest.raises(RuntimeError, match="browser failed"):
+        sc.check("shop.example", browser=True)
+    assert [args["id"] for tool, args in store.calls if tool == "cancel_cart"] == ["cart-a"]
+
+
+def test_check_without_browser_does_not_add_checkout_result(shop, capsys):
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert cli.main(["check", "shop.example", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not any(row["name"] == "checkout" for row in result["checks"])
+    assert {tool for tool, _ in store.calls} == {"search_catalog", "create_cart", "cancel_cart"}
 
 
 def test_search_detail_pluralizes_product_and_variant_counts(shop):
@@ -218,6 +438,29 @@ def test_check_country_trims_surrounding_whitespace(shop, capsys):
     shop([[_variant("a")]], {"a": (2000, "USD")})
     assert cli.main(["check", "shop.example", "--country", " US ", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["country"] == "US"
+
+
+@pytest.mark.parametrize("country, message", [("UK", "use GB"), ("XX", "not an ISO"), ("ZZ", "not an ISO")])
+def test_check_refuses_codes_that_are_not_countries(monkeypatch, country, message):
+    """UK/XX/ZZ must be refused before anything is sent to a store (#395)."""
+    monkeypatch.setattr(sc, "_walk", lambda *args: pytest.fail("walk must not start"))
+    with pytest.raises(sc.CannotCheck, match=message):
+        sc.check("shop.example", country)
+
+
+def test_check_accepts_every_assigned_iso_country_code(monkeypatch):
+    assert len(sc.COUNTRIES) == 249
+    seen = []
+    monkeypatch.setattr(sc, "_walk", lambda host, country, query, public, browser: seen.append(country) or {"country": country})
+    for code in sorted(sc.COUNTRIES):
+        assert sc.check("shop.example", code) == {"country": code}
+    assert seen == sorted(sc.COUNTRIES)
+
+
+def test_check_accepts_xk_for_kosovo(monkeypatch):
+    """XK is not ISO, but Shopify uses it for Kosovo, so it must be accepted."""
+    monkeypatch.setattr(sc, "_walk", lambda host, country, query, public, browser: {"country": country})
+    assert sc.check("shop.example", "XK") == {"country": "XK"}
 
 
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):

@@ -7,7 +7,7 @@ import json
 import time
 
 from apps.api.gateway.rules import rule_r9_signature
-from apps.api.gateway.types import Mission, Violation
+from apps.api.gateway.types import Mission, Violation, signed_fields
 
 
 def _make_mission(**overrides):
@@ -23,8 +23,7 @@ def _make_mission(**overrides):
 
 
 def _sign(mission: Mission, key: str) -> str:
-    blob = {k: v for k, v in vars(mission).items() if k != "signature"}
-    canon = json.dumps(_plain(blob), sort_keys=True, separators=(",", ":"))
+    canon = json.dumps(_plain(signed_fields(mission)), sort_keys=True, separators=(",", ":"))
     return hmac.new(key.encode(), canon.encode(), hashlib.sha256).hexdigest()
 
 

@@ -1,4 +1,4 @@
-"""Shop a live store the way an AI agent does, and stop before checkout.
+"""Check a store as an AI agent, optionally inspecting the cart's checkout link.
 
     sellable-mcp check www.allbirds.com --country US
 
@@ -14,6 +14,7 @@ import math
 import re
 import socket
 import time
+from contextlib import closing
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from html import unescape
@@ -22,6 +23,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
+
+from apps.api.gateway.currency import MINOR_DIGITS
 
 # UCP stores fetch this URL to learn what the calling agent supports. Shopify hosts it for testing.
 AGENT = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json"
@@ -33,16 +36,41 @@ _recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
 MAX_BYTES = 5_000_000
 MAX_RETRY_AFTER_S = 10
 _wait_on_429: ContextVar[bool] = ContextVar("wait_on_429", default=True)
-MINOR_DIGITS = {
-    # ISO 4217 currencies with zero minor units.
-    **dict.fromkeys(
-        ("BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"),
-        0,
-    ),
-    # ISO 4217 currencies with three minor units.
-    **dict.fromkeys(("BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"), 3),
-}
 
+
+# ISO 3166-1 alpha-2 codes assigned to a country or territory. The package has no
+# dependencies, so the list lives here. "UK" is only exceptionally reserved, not assigned.
+COUNTRIES = frozenset(
+    (
+        "AD AE AF AG AI AL AM AO AQ AR "
+        "AS AT AU AW AX AZ BA BB BD BE "
+        "BF BG BH BI BJ BL BM BN BO BQ "
+        "BR BS BT BV BW BY BZ CA CC CD "
+        "CF CG CH CI CK CL CM CN CO CR "
+        "CU CV CW CX CY CZ DE DJ DK DM "
+        "DO DZ EC EE EG EH ER ES ET FI "
+        "FJ FK FM FO FR GA GB GD GE GF "
+        "GG GH GI GL GM GN GP GQ GR GS "
+        "GT GU GW GY HK HM HN HR HT HU "
+        "ID IE IL IM IN IO IQ IR IS IT "
+        "JE JM JO JP KE KG KH KI KM KN "
+        "KP KR KW KY KZ LA LB LC LI LK "
+        "LR LS LT LU LV LY MA MC MD ME "
+        "MF MG MH MK ML MM MN MO MP MQ "
+        "MR MS MT MU MV MW MX MY MZ NA "
+        "NC NE NF NG NI NL NO NP NR NU "
+        "NZ OM PA PE PF PG PH PK PL PM "
+        "PN PR PS PT PW PY QA RE RO RS "
+        "RU RW SA SB SC SD SE SG SH SI "
+        "SJ SK SL SM SN SO SR SS ST SV "
+        "SX SY SZ TC TD TF TG TH TJ TK "
+        "TL TM TN TO TR TT TV TW TZ UA "
+        "UG UM US UY UZ VA VC VE VG VI "
+        "VN VU WF WS YE YT ZA ZM ZW "
+    ).split()
+)
+# "XK" is not an ISO code, but Shopify uses it for Kosovo, so stores accept it.
+ACCEPTED_COUNTRIES = COUNTRIES | {"XK"}
 
 HOST = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}", re.I)
 
@@ -362,18 +390,153 @@ def _call(service: dict, tool: str, **arguments) -> dict:
     return body["result"]["structuredContent"]
 
 
-def _add_to_cart(service: dict, variant_id: str, context: dict) -> tuple[dict, dict | None]:
+def _checkout_host(url: str) -> str:
+    host = urlsplit(url).hostname
+    if not host or not HOST.fullmatch(host) or not _same_host_https_url(url, host):
+        raise CannotCheck("destination is not a public HTTPS address")
+    return host
+
+
+def _verify_checkout(url: str, product: str) -> tuple[str, str]:
+    try:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return "skip", "Playwright is not installed. Install it and Chromium to verify checkout."
+
+    blocked = False
+    try:
+        _checkout_host(url)
+        with sync_playwright() as playwright, closing(playwright.chromium.launch()) as browser:
+            with closing(browser.new_context(service_workers="block")) as context:
+                page = context.new_page()
+
+                # Popups and WebSockets are outside this page's Fetch session.
+                def restrict_to_page(route):
+                    try:
+                        frame = route.request.frame
+                    except PlaywrightError:
+                        frame = None
+                    if frame == page.main_frame:
+                        route.continue_()
+                    else:
+                        route.abort()
+
+                context.route("**/*", restrict_to_page)
+                context.route_web_socket("**/*", lambda ws: ws.close())
+                session = context.new_cdp_session(page)
+                main_frame = session.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+
+                def answer(method, params):
+                    try:
+                        session.send(method, params)
+                    except PlaywrightError:
+                        pass  # The page is closing. A request without an answer is never sent.
+
+                def guard_request(event):
+                    nonlocal blocked
+                    request = event["request"]
+                    request_id = event["requestId"]
+                    kind = event["resourceType"]
+                    allowed = kind in {"Stylesheet", "Script", "XHR", "Fetch"} or (
+                        kind == "Document" and event.get("frameId") == main_frame
+                    )
+                    if allowed and request["method"] == "GET":
+                        try:
+                            host = _checkout_host(request["url"])
+                            _require_public(f"https://{host}")
+                        except (CannotCheck, ValueError):
+                            blocked = True
+                        else:
+                            # HTTPS only. Chromium verifies the certificate against the hostname.
+                            # It resolves the name itself, replacing our previous explicit IP pinning.
+                            answer("Fetch.continueRequest", {"requestId": request_id})
+                            return
+                    answer("Fetch.failRequest", {"requestId": request_id, "errorReason": "BlockedByClient"})
+
+                # Unlike Playwright routes, Fetch pauses each redirect hop before it is sent.
+                session.on("Fetch.requestPaused", guard_request)
+                session.send("Fetch.enable")
+                response = page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+                if response is None or not 200 <= response.status < 300:
+                    return "skip", "checkout did not load successfully in the browser"
+                shopify_row = 'section[aria-label="Shopping cart"] [role="row"]'
+                items = page.locator(
+                    "[data-cart-item], [data-line-item], [data-testid*='cart-item'], "
+                    "[data-testid*='line-item'], .cart-item, .cart__item, .line-item, .line_item, "
+                    f"{shopify_row}"
+                )
+                try:
+                    items.filter(visible=True).first.wait_for(state="visible", timeout=5_000)
+                except PlaywrightTimeoutError:
+                    pass  # Empty carts and bot challenges may never render a row.
+                title = page.title()
+                text = page.locator("body").inner_text(timeout=5_000)
+                shopify_cart = page.locator(shopify_row + ":visible").count() > 0
+                cart_items = [item.inner_text(timeout=2_000) for item in items.all() if item.is_visible()]
+    except CannotCheck:
+        blocked = True
+    except Exception:
+        if not blocked:
+            return "skip", "browser verification could not read checkout"
+    if blocked:
+        return "skip", "browser navigation to an unsafe destination was blocked"
+
+    content = " ".join(f"{title} {text}".casefold().split())
+    if any(signal in content for signal in (
+        "verify you are human", "checking your browser", "just a moment", "captcha",
+        "not a robot", "unusual traffic", "automated request", "access denied",
+        "security check", "security verification", "verifying your connection", "cloudflare",
+    )):
+        return "skip", "a bot or security challenge appeared on the checkout page"
+    visible = " ".join(text.casefold().split())
+    expected = " ".join(_text(product).casefold().split())
+    if not text.strip():
+        return "skip", "checkout loaded, but the page content could not be read with certainty"
+    if not shopify_cart and not any(signal in visible for signal in (
+        "checkout", "your cart", "shopping cart", "order summary", "your basket", "your bag",
+    )):
+        return "skip", "the page loaded, but it could not be identified as a checkout page"
+    readable_items = [" ".join(item.casefold().split()) for item in cart_items if item.strip()]
+    if not expected:
+        return "skip", "the expected product has no readable title to verify"
+    empty_cart = any(signal in visible for signal in (
+        "your cart is empty", "cart is empty", "your basket is empty", "basket is empty",
+        "your bag is empty", "bag is empty", "no items in your cart", "no items in cart",
+    ))
+    if empty_cart and readable_items:
+        return "skip", "checkout showed conflicting cart contents"
+    if any(expected in item for item in readable_items):
+        return "ok", f"{product} is present in the checkout cart"
+    if empty_cart:
+        return "fail", f"{product} is missing from the empty checkout cart"
+    if readable_items:
+        return "fail", f"{product} is missing from the readable checkout cart contents"
+    return "skip", "checkout loaded, but its cart contents were not readable with certainty"
+
+
+def _add_to_cart(
+    service: dict, variant_id: str, context: dict, browser: bool = False, product: str = ""
+) -> tuple[dict, dict | None, tuple[str, str] | None]:
     """The cart, and the line for this variant if the store accepted it."""
     cart = _call(service, "create_cart", cart={
         "line_items": [{"quantity": 1, "item": {"id": variant_id}}], "context": context})
     cart = cart.get("cart", cart)  # Salla wraps the cart once more than the spec does
-    if cart.get("id"):
-        try:
-            _call(service, "cancel_cart", id=cart["id"])
-        except (CannotCheck, KeyError, TypeError):
-            pass  # an empty session cart expires by itself
-    line = next((x for x in cart.get("line_items") or [] if x["item"]["id"] == variant_id), None)
-    return cart, line
+    checkout = None
+    try:
+        line = next((x for x in cart.get("line_items") or [] if x["item"]["id"] == variant_id), None)
+        if browser and line is not None:
+            url = cart.get("continue_url")
+            checkout = (_verify_checkout(url, product) if isinstance(url, str) and url else
+                        ("skip", "the cart did not include a continue_url"))
+    finally:
+        if cart.get("id"):
+            try:
+                _call(service, "cancel_cart", id=cart["id"])
+            except (CannotCheck, KeyError, TypeError):
+                pass  # an empty session cart expires by itself
+    return cart, line, checkout
 
 
 def _reason(cart: dict) -> str:
@@ -382,18 +545,18 @@ def _reason(cart: dict) -> str:
 
 
 def _require_public(url: str) -> None:
-    """Refuse hosts that are not plain public names, so the website cannot be aimed at a private network.
-
-    The name could resolve differently a moment later. That still cannot reach a private service,
-    because the request goes out only after its certificate matches the name.
-    """
+    """Reject the entire DNS answer if any address is unsuitable for public HTTPS."""
     host = urlsplit(url).netloc
     try:
-        found = {info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
-        public = bool(HOST.fullmatch(host)) and all(ipaddress.ip_address(a).is_global for a in found)
+        found = [ipaddress.ip_address(info[4][0])
+                 for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
     except (OSError, ValueError) as exc:
         raise CannotCheck(f"{_text(host)} was not found") from exc
-    if not public:
+    if not HOST.fullmatch(host) or not found or any(
+        not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local
+        or (ip.version == 6 and (ip.is_site_local or ip.sixtofour or ip.teredo))
+        for ip in found
+    ):
         raise CannotCheck(f"{_text(host)} is not a public store address")
 
 
@@ -438,21 +601,27 @@ def _host(store: str) -> str:
     return host
 
 
-def check(store: str, country: str = "US", query: str = "", public: bool = False) -> dict:
+def check(
+    store: str, country: str = "US", query: str = "", public: bool = False, browser: bool = False
+) -> dict:
     """Walk one store. Raises CannotCheck when there is nothing to judge."""
     if not re.fullmatch(r"[A-Z]{2}", country):
         raise CannotCheck("country must be a two-letter code such as US")
+    if country == "UK":
+        raise CannotCheck("UK is not an ISO country code; use GB for the United Kingdom")
+    if country not in ACCEPTED_COUNTRIES:
+        raise CannotCheck(f"{country} is not an ISO 3166-1 country code such as US")
     host = _host(store)
     token = _wait_on_429.set(not public)
     try:
-        return _walk(host, country, query, public)
+        return _walk(host, country, query, public, browser)
     except (KeyError, TypeError, AttributeError, IndexError, StopIteration, OverflowError) as exc:
         raise CannotCheck(f"{host} sent a response that does not match UCP ({type(exc).__name__}: {_text(exc)})") from exc
     finally:
         _wait_on_429.reset(token)
 
 
-def _walk(host: str, country: str, query: str, public: bool) -> dict:
+def _walk(host: str, country: str, query: str, public: bool, browser: bool = False) -> dict:
     checks: list[dict] = []
 
     def note(name, status, detail):
@@ -510,13 +679,17 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
         amount, currency = variant["price"]["amount"], variant["price"]["currency"]
         quoted = f"{_text(product['title'])}: search says in stock at {_money(amount, currency)}"
         try:
-            cart, line = _add_to_cart(service, variant["id"], context)
+            cart, line, checkout = _add_to_cart(
+                service, variant["id"], context, browser, _text(product["title"]))
         except Broken as exc:
             note("cart", "fail", f"{quoted}, the cart does not work: {exc}")
             return done()
         if line is None:
             note("cart", "fail", f"{quoted}, the cart refused it. {_reason(cart)}")
             continue
+        if checkout is not None:
+            note("checkout", checkout[0], checkout[1])
+            browser = False  # Keep sampling prices, but inspect only the first accepted cart.
         paid = {t["type"]: t["amount"] for t in line["totals"]}
         subtotal = paid["subtotal"]
         tax = sum(t["amount"] for t in cart.get("totals") or [] if t["type"] == "tax")
@@ -538,7 +711,7 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
         product, variant = sold_out
         name = f"{_text(product['title'])} ({_text(variant['title'])})"
         try:
-            _, line = _add_to_cart(service, variant["id"], context)
+            _, line, _ = _add_to_cart(service, variant["id"], context)
         except Broken as exc:
             note("sold-out", "fail", f"{name}: search says sold out, the cart does not work: {exc}")
             return done()
@@ -552,6 +725,10 @@ def _walk(host: str, country: str, query: str, public: bool) -> dict:
 
 def _summary(result: dict) -> str:
     failed = sum(c["status"] == "fail" for c in result["checks"])
+    if any(c["name"] == "checkout" for c in result["checks"]):
+        if failed:
+            return f"{failed} problem{'s' * (failed != 1)} found. No order was placed."
+        return "No problems found in completed checks. Shipping and payment were not tested."
     return (f"{failed} problem{'s' * (failed != 1)} an agent would hit before checkout." if failed
             else "No problems found up to the cart. Checkout, shipping and tax were not tested.")
 

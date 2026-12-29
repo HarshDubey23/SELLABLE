@@ -38,9 +38,9 @@ This server gives the agent no such words:
 | propose `{sku, qty}` baskets | create a mission or raise a budget |
 | place an order the gateway approved, once | reuse an approval, read the signing key |
 
-Every proposal goes through SELLABLE's deterministic gateway (rules R1–R12: budget, forbidden
-and allowed categories, price integrity, mission signature, expiry, revocation, rate limit),
-then through a cumulative-spend and stock check. On APPROVE the agent gets a single-use approval
+Every proposal goes through SELLABLE's deterministic gateway (rules R1–R13: budget, forbidden
+and allowed categories, per-item price cap, price integrity, mission signature, expiry,
+revocation, rate limit), then through a cumulative-spend and stock check. On APPROVE the agent gets a single-use approval
 valid for 10 minutes, bound to the proposal hash. Every proposal, verdict and order is written to
 a hash-chained audit log.
 
@@ -275,6 +275,8 @@ for those clients.
 | --- | --- | --- | --- |
 | `SELLABLE_HOME` | Directory for local state. Client configurations include the absolute path when set. | `~/.sellable` if unset or empty | `sellable-mcp` (stdio, local commands, private HTTP fallback) |
 | `SELLABLE_MCP_QUIET` | Set to `1` to suppress HTTP request logs. | Logging enabled for any other value or when unset | `sellable-mcp serve --http` |
+| `SELLABLE_LOG_FORMAT` | Set to `json` to write one JSON line per tool call to stderr with only `tool`, `decision`, `rule_id` and `ms`. Tool arguments are never logged. | Off unless set to `json` | `sellable-mcp` |
+| `SELLABLE_OTEL` | Set to `1` to wrap each tool call in an OpenTelemetry span (`tool.<name>`) with `tool`, `decision`, `rule_id` and `ms` attributes. Needs the `otel` extra (`pip install "sellable-mcp[otel]"`); without it, this is a silent no-op. | Off unless set to `1` | `sellable-mcp` |
 | `SELLABLE_PRIVATE_HOME` | Directory for private HTTP state. | If unset or empty, use `SELLABLE_HOME` or `~/.sellable` | `sellable-mcp serve --http` without `--sandbox` |
 | `SELLABLE_SANDBOX_ROOT` | Parent directory for temporary sandbox sessions. | If unset or empty, `sellable-sandbox` under the system temporary directory | `sellable-mcp serve --http --sandbox` |
 | `SELLABLE_MCP_TOKEN` | Bearer token for private HTTP requests. Private non-loopback bindings require at least 32 ASCII characters. Optional on loopback. Sandbox skips token authentication. | Empty string | `sellable-mcp serve --http` |
@@ -294,6 +296,21 @@ Missions are signed with a key that lives in `~/.sellable/key` and is never expo
 uvx sellable-mcp mission new \
     --budget 2000 --category books --category stationery --forbid electronics --hours 24
 ```
+
+Add `--max-item-price 800` to refuse any item that costs more than ₹800 for one unit, whatever the
+quantity. An item at exactly ₹800 is allowed. The cap is signed with the mission and checked against
+the catalog price.
+
+Add `--confirm-over 1000` to be asked before any basket of ₹1,000 or more is placed. `place_order`
+then sends an MCP `elicitation/create` request with the basket, the total and the mission, and places
+the order only if you accept. If you decline or cancel, the approval stays unused. The amount is
+signed with the mission.
+
+- It is checked per basket, not against what the mission has already spent. An agent could split one
+  large basket into several small ones to stay under it; the mission budget still limits the total.
+- Your client must support form elicitation over stdio. With any other client, and over HTTP, the
+  order is refused with `CONFIRM_UNAVAILABLE`.
+- There is no separate time limit. An answer after the approval's 10 minutes is refused as expired.
 
 Then ask your agent something like *"buy me two novels for my nephew"*. It will call
 `list_missions` → `search_catalog` → `propose_purchase` → `place_order`.

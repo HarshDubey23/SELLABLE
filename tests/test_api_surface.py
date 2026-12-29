@@ -44,6 +44,11 @@ def test_policy_endpoint(client):
     assert len(data["rules"]) > 0
 
 
+def test_security_score_expects_every_registered_rule(client):
+    checks = client.get("/api/v1/security-score").json()["checks"]
+    assert checks["policy_rules_registered"]["ok"] is True
+
+
 def test_rules_endpoint(client):
     resp = client.get("/rules")
     assert resp.status_code == 200
@@ -70,7 +75,8 @@ def test_attack_scenarios_list(client):
     resp = client.get("/attack/scenarios")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["count"] == 9
+    assert data["count"] == len(data["scenarios"]) == 11
+    assert any(s["id"] == "A11_MERCHANT_MISMATCH" for s in data["scenarios"])
 
 
 def test_gateway_proof(client):
