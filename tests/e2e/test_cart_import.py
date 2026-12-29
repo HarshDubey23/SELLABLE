@@ -172,7 +172,7 @@ def test_csv_errors_name_the_row_of_the_file():
 
         header = "sku,name,category,price_paise,stock\n"
         put("#file", header + "\n\nTEA,Assam,drinks,11050,3\nTEA,Assam,drinks,11050,3")
-        pw.expect(page.locator("body")).to_contain_text("invalid SKU at row 5.")
+        pw.expect(page.locator("body")).to_contain_text('Duplicate SKU "TEA" at row 5.')
         browser.close()
 
 
@@ -309,4 +309,37 @@ def test_catalog_csv_skips_empty_rows():
 
         upload(header + ",,,,\n,,,,\n")
         pw.expect(errors).to_contain_text("Use at least one product.")
+        browser.close()
+
+
+def test_catalog_csv_names_the_wrong_value():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        errors = page.locator("#csvError")
+
+        for rows, message in (
+            ("A,,drinks,10,3", "Missing name at row 2."),
+            ("A,Tea,,10,3", "Missing category at row 2."),
+            ("A,Tea,drinks,0,3", 'Invalid price "0" at row 2.'),
+            ("A,Tea,drinks,10,-1", 'Invalid stock "-1" at row 2.'),
+            ("A,Tea,drinks,10,ten", 'Invalid stock "ten" at row 2.'),
+            ("A,Tea,drinks,10,", 'Invalid stock "" at row 2.'),
+            (",Tea,drinks,10,3", "Missing SKU at row 2."),
+            ("A B,Tea,drinks,10,3", 'Invalid SKU "A B" at row 2.'),
+            ("A,Tea,drinks,10,3\nA,Tea,drinks,10,3", 'Duplicate SKU "A" at row 3.'),
+            ("A,Tea,drinks,10," + "x" * 50, 'Invalid stock "' + "x" * 40 + '…" at row 2.'),
+            ("A,Tea,drinks,10,<b>x</b>", 'Invalid stock "<b>x</b>" at row 2.'),
+        ):
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv",
+                "buffer": ("sku,name,category,price_inr,stock\n" + rows + "\n").encode()
+            })
+            pw.expect(errors).to_contain_text(message)
+
+        pw.expect(errors.locator("b")).to_have_count(0)
         browser.close()
