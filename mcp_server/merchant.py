@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import sys
 import sqlite3
 import time
 from contextlib import closing, contextmanager
@@ -296,7 +297,31 @@ def _budget(value: str) -> int:
             f"--budget must be a whole amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
 
 
+def _run_check(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="sellable-merchant check",
+        description="Validate a store import and list every problem without starting.",
+    )
+    parser.add_argument("source", choices=["csv", "shopify", "woo"], help="Catalog source to import.")
+    parser.add_argument("location", help="CSV file path, Shopify shop domain, or WooCommerce site URL.")
+    args = parser.parse_args(argv)
+    errors: list[str] = []
+    try:
+        products = sources.load(args.source, args.location, errors=errors)
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    categories = sorted({p["category"] for p in products.values()})
+    cat_str = ", ".join(categories) if categories else "none"
+    print(f"{len(products)} usable products; categories: {cat_str}")
+    return 1 if errors else 0
+
+
 def main():
+    if sys.argv[1:2] == ["check"]:
+        raise SystemExit(_run_check(sys.argv[2:]))
     parser = argparse.ArgumentParser(
         prog="sellable-merchant",
         description="Start the local merchant service with a catalog and mission policy.",
