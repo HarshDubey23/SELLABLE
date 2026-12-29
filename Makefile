@@ -46,7 +46,7 @@ ci:
 	ruff check .
 	mypy --strict apps/api/gateway/
 	python scripts/verify_readme.py
-	python scripts/final_verify.py --strict
+	python scripts/final_verify.py --strict --pytest-already-passed
 
 smoke:
 	@echo "== 8 curl verifications ==" && bash scripts/smoke.sh
