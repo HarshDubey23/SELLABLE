@@ -86,7 +86,78 @@ await connectAndCall(
   },
 );
 
-// Test 3: Intentional merchant errors must remain unchanged.
+// Test 3: Invalid response shapes.
+const invalidResponseCases = [
+  {
+    name: 'null JSON envelope',
+    body: null,
+  },
+  {
+    name: 'array JSON envelope',
+    body: [],
+  },
+  {
+    name: 'mismatched response ID',
+    body: {
+      jsonrpc: '2.0',
+      id: 999,
+      result: {
+        structuredContent: {missions: []},
+      },
+    },
+  },
+  {
+    name: 'null structuredContent',
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      result: {
+        structuredContent: null,
+      },
+    },
+  },
+  {
+    name: 'array structuredContent',
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      result: {
+        structuredContent: [],
+      },
+    },
+  },
+  {
+    name: 'primitive structuredContent',
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      result: {
+        structuredContent: 'invalid',
+      },
+    },
+  },
+];
+
+for (const {name, body} of invalidResponseCases) {
+  await connectAndCall(
+    jsonResponse(body),
+    async client => {
+      await assert.rejects(
+        client.call('list_missions'),
+        error => {
+          assert.equal(
+            error.message,
+            'Invalid merchant response',
+            `Unexpected error for ${name}`,
+          );
+          return true;
+        },
+      );
+    },
+  );
+}
+
+// Test 4: Intentional merchant errors must remain unchanged.
 await connectAndCall(
   jsonResponse({
     jsonrpc: '2.0',
@@ -112,7 +183,7 @@ await connectAndCall(
   },
 );
 
-// Test 4: HTTP 401 must remain an HTTP error.
+// Test 5: HTTP 401 must remain an HTTP error.
 await connectAndCall(
   new Response('Unauthorized', {status: 401}),
   async client => {
@@ -123,7 +194,7 @@ await connectAndCall(
   },
 );
 
-// Test 5: Valid structured response must continue working.
+// Test 6: Valid structured response must continue working.
 await connectAndCall(
   jsonResponse({
     jsonrpc: '2.0',
