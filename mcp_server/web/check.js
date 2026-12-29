@@ -35,7 +35,7 @@
         body:JSON.stringify({store:store.value.trim(),country:country.value}),signal:AbortSignal.timeout(70000)});
        } catch(error){
         notice.textContent = error.name === "TimeoutError"
-        ?'No anwser in time. The store may be slow or blocking us. Try again in a few minutes.'
+        ?'No answer in time. The store may be slow or blocking us. Try again in a few minutes.'
         :'Could not reach SELLABLE. Please check your internet connection.';
         return;
        }
