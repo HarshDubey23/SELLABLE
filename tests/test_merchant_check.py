@@ -128,3 +128,16 @@ def test_sources_shopify_and_woo_collect_multiple_errors():
     w_products = sources.woo("https://shop.example.com", "k", "s", fetch=fake_woo, errors=w_errors)
     assert "W-1" in w_products
     assert len(w_errors) == 1
+
+
+def test_start_load_still_refuses_csv_with_one_bad_row(tmp_path: Path):
+    import pytest
+
+    csv_path = tmp_path / "one_bad.csv"
+    csv_path.write_text(
+        "sku,name,category,price_inr,stock\n"
+        "SKU-1,Bat,cricket,-10,5\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="row 2: price_inr: expected positive INR with at most two decimals"):
+        sources.load("csv", str(csv_path))

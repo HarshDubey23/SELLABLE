@@ -137,6 +137,12 @@ def local(path, errors=None):
                             f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
                         )
                     price = Decimal(raw_price) / 100
+                try:
+                    amount = Decimal(str(price)) * 100
+                    if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
+                        raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
+                except DecimalException:
+                    raise ValueError(f"{price_label}: invalid price") from None
                 add(products, row["sku"], row["name"], row["category"], price, int(raw_stock), label=label)
             except ValueError as exc:
                 if errors is None:
@@ -213,7 +219,7 @@ def shopify(domain, token=None, fetch=request, errors=None):
                     raise ValueError(msg)
                 errors.append(msg)
                 continue
-            _add_or_collect(errors, products, v["sku"], title=None) if False else _add_or_collect(
+            _add_or_collect(
                 errors, products, v["sku"], v["displayName"], v["product"]["productType"],
                 v["price"], v["inventoryQuantity"], label=label, secrets=(token,))
         if not page["pageInfo"]["hasNextPage"]:
