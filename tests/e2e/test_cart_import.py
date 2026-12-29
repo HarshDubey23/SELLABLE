@@ -40,6 +40,10 @@ def test_catalog_csv_columns_and_limits():
             ("sku,name,category,stock\nA,Tea,drinks,3", "price_paise (or price_inr)"),
             ("sku,name,category,stock,price_inr,Price_Paise\nA,Tea,drinks,3,10,1000", "both price"),
             ("sku,name,category,stock,price_inr,SKU\nA,Tea,drinks,3,10,B", "duplicate column"),
+            (extra + 'A,Tea,drinks,"1,2",3,X', "Invalid INR amount at row 2"),
+            (extra + 'A,Tea,drinks,"12,99",3,X', "Invalid INR amount at row 2"),
+            (extra + 'A,Tea,drinks,"1,299,00",3,X', "Invalid INR amount at row 2"),
+            (extra + "A,Tea,drinks,10.123,3,X", "Invalid INR amount at row 2"),
             (extra + "A,Tea,drinks,10,3", "row 2"),
             (extra + "A,Tea,drinks,10,3,X\nB,Tea,drinks,10,3,X,Y", "row 3"),
             (extra + "A,Tea,drinks,10,3,X\n" * 5001, "5,000 rows"),
@@ -48,6 +52,18 @@ def test_catalog_csv_columns_and_limits():
             upload(body)
             pw.expect(page.locator("#csvError")).to_contain_text(message)
             pw.expect(page.locator("#basket")).to_contain_text("TEA / drinks")
+
+        for body, message in (
+            ("sku,name,category,price_inr,stock\nT1,Tee,apparel,₹1299,3", "₹1,299"),
+            ('sku,name,category,price_inr,stock\nT1,Tee,apparel,"1,299",3', "₹1,299"),
+            ('sku,name,category,price_inr,stock\nT1,Tee,apparel,"₹1,29,999.50",3', "₹1,29,999.5"),
+        ):
+            page.locator("#resetCart").click()
+            upload(body)
+            pw.expect(page.locator("#source")).to_contain_text("Local CSV")
+            pw.expect(page.locator("#basket .identity > *")).to_have_text([
+                "Tee", "T1 / apparel", f"{message} · 3 in stock"
+            ])
         browser.close()
 
 

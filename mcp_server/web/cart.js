@@ -64,8 +64,10 @@
       const stock=row[columns.get('stock')];
       let amount=row[priceColumn];
       if(rupees){
-        if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount))throw Error('Invalid INR amount at row '+row.line+'.');
-        const [whole,fraction='']=amount.split('.');
+        const inrMatch=amount.match(/^(?:₹\s*)?((?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?)$/);
+        if(!inrMatch)throw Error('Invalid INR amount at row '+row.line+'.');
+        const [whole,fraction='']=inrMatch[1].replace(/,/g,'').split('.');
+        if(whole.length>10)throw Error('Invalid INR amount at row '+row.line+'.');
         amount=whole+fraction.padEnd(2,'0');
       }
       if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku)||data.has(sku))
