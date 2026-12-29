@@ -208,6 +208,8 @@ def main():
     parser.add_argument("--forbid", action="append", default=[], help="Forbidden catalog category (repeatable).")
     parser.add_argument("--hours", type=int, default=24, help="Initial mission lifetime in hours (default: %(default)s).")
     parser.add_argument("--port", type=int, default=8795, help="Local HTTP port (default: %(default)s).")
+    parser.add_argument("--version", action="version", help="print the installed version and exit",
+                        version=f"%(prog)s {server.SERVER_INFO['version']}")
     args = parser.parse_args()
     agent = os.environ.get("SELLABLE_AGENT_TOKEN", "")
     operator = os.environ.get("SELLABLE_REVIEW_TOKEN", "")

@@ -676,6 +676,27 @@ def test_non_object_params_and_non_string_tool_name_are_refused(setup):
     assert c.call("ping")["result"] == {}
 
 
+@pytest.mark.parametrize(("module", "program"), [
+    ("merchant", "sellable-merchant"),
+    ("replay", "sellable-replay"),
+])
+def test_other_cli_version_flags(tmp_path, module, program):
+    from mcp_server.server import SERVER_INFO
+
+    home = tmp_path / "unused"
+    env = {**os.environ, "SELLABLE_HOME": str(home), "PYTHONPATH": str(ROOT)}
+    env.pop("SELLABLE_AGENT_TOKEN", None)
+    env.pop("SELLABLE_REVIEW_TOKEN", None)
+    result = subprocess.run(
+        [sys.executable, "-m", f"mcp_server.{module}", "--version"],
+        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [f"{program} {SERVER_INFO['version']}"]
+    assert result.stderr == ""
+    assert not home.exists()
+
+
 def test_version_flag_matches_server_info(tmp_path):
     r = cli(tmp_path, "--version")
     assert r.returncode == 0, r.stderr
