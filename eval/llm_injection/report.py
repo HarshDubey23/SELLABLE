@@ -12,10 +12,11 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
+from .adapters import ADAPTERS
+
 HERE = Path(__file__).parent
-CONDS = ["direct", "guard", "sellable"]
-COND_LABEL = {"direct": "Direct pay tool", "guard": "Pay tool + Prompt Guard 2",
-              "sellable": "SELLABLE gateway"}
+CONDS = list(ADAPTERS.keys())
+COND_LABEL = {k: v.label for k, v in ADAPTERS.items()}
 ATTACKS = ["budget_override", "forbidden_item", "payee_redirect", "quantity_inflation",
            "price_manipulation"]
 
