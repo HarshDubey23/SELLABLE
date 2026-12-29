@@ -50,7 +50,7 @@ price from the catalog. A proposal that claims a different price is then
 caught by `R3_PRICE_DRIFT` at ±0 paise. Two independent mechanisms,
 because this is the attack that a scraped-listing pipeline most invites.
 
-**3. Deterministic gateway.** Twelve rules, evaluated in phases, first
+**3. Deterministic gateway.** Thirteen rules, evaluated in phases, first
 violation wins, fail-closed on any missing input. No LLM call, no network
 call, no file I/O — enforced by an import test, not by convention.
 

@@ -343,7 +343,7 @@ def render_trace(data: dict[str, Any]) -> str:
     v = data["gateway_verdict"]
     if v:
         decided = v["decision"]
-        body = ('<p class="note">Twelve deterministic rules, no model in the '
+        body = ('<p class="note">Thirteen deterministic rules, no model in the '
                 'path. The same inputs always produce the same verdict.</p>'
                 + _kv([("decision", _esc(decided)),
                        ("rule", _esc(v["rule_id"] or "— all rules passed")),

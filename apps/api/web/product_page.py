@@ -861,7 +861,7 @@ function openModal(){
 
   $('m-checks').innerHTML = [
     ['The amount comes from the merchant catalog, never from the AI or a web listing', true],
-    ['Twelve deterministic policy rules, with no model in the path', true],
+    ['Thirteen deterministic policy rules, with no model in the path', true],
     ['Your approval is bound to this exact cart and can be spent once', true],
     ['Within your signed ceiling', fits]
   ].map(([t, ok]) => '<div class="gcheck"><span class="gi ' + (ok?'p':'f') + '">' +

@@ -2,7 +2,7 @@
 
     sellable-mcp check <store> [--country US] [--query "..."] [--json | --markdown]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
-                             [--forbid electronics] [--hours 24] [--intent "..."]
+                             [--max-item-price 800] [--forbid electronics] [--hours 24] [--intent "..."]
     sellable-mcp mission list
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
@@ -28,6 +28,7 @@ import re
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -60,20 +61,22 @@ def _audit_limit(value: str) -> int:
     return n
 
 
-def _budget(value: str) -> Decimal:
-    """argparse type for --budget: plain rupees (at most two decimals), or ₹ and commas grouped as in a CSV price."""
-    try:
-        cleaned = sources._parse_csv_price_inr(value.strip(), "--budget")
-        # 26 digits plus 2 decimals fit Decimal's default 28-digit precision, so * 100 never rounds.
-        if not re.fullmatch(r"[0-9]{1,26}(?:\.[0-9]{1,2})?", cleaned):
-            raise ValueError("budget must be whole paise")
-        amount = Decimal(cleaned)
-        if not amount.is_finite():
-            raise ValueError("budget must be finite")
-        return amount
-    except (ValueError, InvalidOperation):
-        raise argparse.ArgumentTypeError(
-            f"--budget must be an amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
+def _rupees(option: str) -> Callable[[str], Decimal]:
+    """argparse type for a signed amount: plain rupees (at most two decimals), or ₹ and commas grouped as in a CSV price."""
+    def parse(value: str) -> Decimal:
+        try:
+            cleaned = sources._parse_csv_price_inr(value.strip(), option)
+            # 26 digits plus 2 decimals fit Decimal's default 28-digit precision, so * 100 never rounds.
+            if not re.fullmatch(r"[0-9]{1,26}(?:\.[0-9]{1,2})?", cleaned):
+                raise ValueError("amount must be whole paise")
+            amount = Decimal(cleaned)
+            if not amount.is_finite():
+                raise ValueError("amount must be finite")
+            return amount
+        except (ValueError, InvalidOperation):
+            raise argparse.ArgumentTypeError(
+                f"{option} must be an amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
+    return parse
 
 
 def _max_price(value: str) -> float:
@@ -208,7 +211,9 @@ def _run(argv: list[str]) -> int:
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
-    new.add_argument("--budget", type=_budget, required=True, help="budget in rupees")
+    new.add_argument("--budget", type=_rupees("--budget"), required=True, help="budget in rupees")
+    new.add_argument("--max-item-price", type=_rupees("--max-item-price"),
+                     help="highest price of one unit in rupees (default: no cap)")
     new.add_argument("--category", action="append", required=True,
                      help="allowed category (repeatable)")
     new.add_argument("--forbid", action="append", default=[], help="forbidden category (repeatable)")
@@ -405,25 +410,28 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         if overlap:
             verb = "is" if len(overlap) == 1 else "are"
             ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
-        paise = a.budget * 100
-        if not paise.is_finite() or paise < 1:
-            ap.error("--budget must be a positive number of rupees")
+        for option, rupees in (("--budget", a.budget), ("--max-item-price", a.max_item_price)):
+            if rupees is not None and rupees * 100 < 1:
+                ap.error(f"{option} must be a positive number of rupees")
         if not math.isfinite(a.hours * 3600) or a.hours <= 0:
             ap.error("--hours must be a positive number")
         if a.hours * 3600 < 1:
             ap.error("--hours must be at least 1 second (1/3600 hour)")
         from mcp_server.server import _inr
-        budget_paise = int(paise)
+        budget_paise = int(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")
         max_intent_chars = 500
         if a.intent and len(a.intent) > max_intent_chars:
             ap.error(f"--intent must be at most {max_intent_chars} characters")
         intent = (a.intent if a.intent and a.intent.strip() else
                   f"Buy {', '.join(categories)} items within {amount}")
+        cap = None if a.max_item_price is None else int(a.max_item_price * 100)
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
-                                allowed=categories, forbidden=forbidden, hours=a.hours)
-        _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "allowed_categories",
-                                     "forbidden_categories", "expires_at")})
+                                allowed=categories, forbidden=forbidden, hours=a.hours,
+                                max_item_price_paise=cap)
+        _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "max_item_price_paise",
+                                     "allowed_categories", "forbidden_categories", "expires_at")
+                if k in rec})
         print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
     elif a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions

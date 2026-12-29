@@ -8,6 +8,73 @@ from mcp_server.http_server import landing
 
 pw = pytest.importorskip("playwright.sync_api")
 
+def open_store_check(page):
+    page.route(
+        "http://localhost:8765",
+        lambda route: route.fulfill(
+            status = 200,
+            content_type = "text/html",
+            body = landing("localhost:8765" , True),
+        ),
+    )
+    page.goto("http://localhost:8765/")
+    page.locator("#checkForm").wait_for(state = "visible")
+
+
+def test_store_check_shows_connection_error():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            channel=os.getenv("PLAYWRIGHT_CHANNEL")
+        )
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+
+        try:
+            open_store_check(page)
+
+            page.route("**/check", lambda route: route.abort())
+            page.locator("#checkStore").fill("www.example.com")
+            page.locator("#runCheck").click()
+
+            pw.expect(page.locator("#checkNotice")).to_contain_text(
+                "Could not reach SELLABLE"
+            )
+            pw.expect(page.locator("#runCheck")).to_be_enabled()
+
+        finally:
+            browser.close()
+
+
+def test_store_check_shows_server_errors_for_html_responses():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            channel = os.getenv("PLAYWRIGHT_CHANNEL")
+
+        )
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+
+        open_store_check(page)
+
+        page.route("**/check",lambda route: route.fulfill(
+                            status = 502,
+                            content_type="text/html",
+                            body="<html><body>Bad Gateway</body><html>",
+        ),
+    )
+        page.locator("#checkStore").fill("www.example.com")
+        page.locator("#runCheck").click()
+
+        pw.expect(page.locator("#checkNotice")).to_contain_text(
+            "Something went wrong on SELLABLE's side"
+
+        )
+        pw.expect(page.locator("#runCheck")).to_be_enabled()
+
+        browser.close()
+
+
+
 
 def test_catalog_csv_columns_and_limits():
     with pw.sync_playwright() as playwright:

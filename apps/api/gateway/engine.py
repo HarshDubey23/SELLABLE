@@ -3,7 +3,8 @@
 Phase severity semantics:
   Phase 0 Guardrails (FATAL):  R9 signature, R10 expiry — terminal, no revision.
   Phase 1 State      (FATAL):  R8 abort — mission dead, no revision, no money.
-  Phase 2 Commerce (REVISABLE): R1 budget, R2 forbidden, R5 scope, R4 upsell —
+  Phase 2 Commerce (REVISABLE): R1 budget, R2 forbidden, R5 scope,
+                                R13 item price, R4 upsell —
                                 agent may revise and re-propose.
   Phase 3 Integrity  (FATAL):  R3 drift, R11 bounds, R12 protocol scope,
                                 R7 allowlist, R6 rate-limit — terminal.
@@ -79,6 +80,9 @@ def evaluate(*, mission: Mission | None,
     if v:
         return reject(v.rule_id, v.message)
     v = R.rule_r5_scope(proposal, catalog, mission)
+    if v:
+        return reject(v.rule_id, v.message)
+    v = R.rule_r13_item_price(proposal, catalog, mission)
     if v:
         return reject(v.rule_id, v.message)
     baseline = min((i.price_paise * i.qty for i in proposal.items), default=0)

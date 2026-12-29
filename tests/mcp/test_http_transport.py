@@ -42,6 +42,24 @@ def test_serve_http_options_require_http(args):
     assert "require --http" in result.stderr
 
 
+@pytest.mark.parametrize(("service", "host"), [
+    ("http_server", "127.0.0.1"),
+    ("http_server", "0.0.0.0"),
+    ("merchant", "127.0.0.1"),
+])
+def test_http_bind_uses_socket_address_without_hostname_lookup(monkeypatch, service, host):
+    from mcp_server import http_server, merchant
+
+    module = http_server if service == "http_server" else merchant
+    monkeypatch.setattr(socket, "getfqdn", Mock(side_effect=AssertionError("unexpected hostname lookup")))
+    # Bind an ephemeral port without listening on the public interface.
+    with module.ThreadingHTTPServer((host, 0), module.Handler, bind_and_activate=False) as server:
+        server.server_bind()
+        address, port = server.socket.getsockname()
+        assert server.server_name == address == host
+        assert server.server_port == port != 0
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

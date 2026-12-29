@@ -25,7 +25,7 @@ import socket
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse, urlsplit
@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 from apps.api.products import CATALOG
 from mcp_server import server as core
 from mcp_server import store
+from mcp_server._http import ThreadingHTTPServer
 
 SESSION_TTL_S = 2 * 3600
 MAX_SESSIONS = 400

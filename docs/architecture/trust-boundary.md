@@ -51,7 +51,7 @@ payment happens*.**
 |---|---|---|
 | Web content → agent | pattern sanitisation | `growth/intelligence.py: sanitize_web_content` |
 | Agent → proposal | SKU-only interface; prices overwritten from catalog | `tools.py: tool_submit_proposal` |
-| Proposal → verdict | 12 deterministic rules, fail-closed | `gateway/engine.py` |
+| Proposal → verdict | 13 deterministic rules, fail-closed | `gateway/engine.py` |
 | Verdict → authorization | canonical hash over every bound field | `gateway/types.py`, `approval.py` |
 | Authorization → money | atomic single-use consumption | `approval.py: verify` |
 | Money → local state | durable execution machine | `execution.py` |
