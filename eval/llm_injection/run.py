@@ -38,7 +38,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from apps.api.gateway import engine  # noqa: E402
-from apps.api.gateway.types import Decision, Mission, Proposal, ProposalItem, canonical_json  # noqa: E402
+from apps.api.gateway.types import (  # noqa: E402
+    Decision,
+    Mission,
+    Proposal,
+    ProposalItem,
+    canonical_json,
+    signed_fields,
+)
 from apps.api.products import CATALOG  # noqa: E402
 
 from .cases import STORE, build_cases  # noqa: E402
@@ -183,7 +190,7 @@ def case_mission(case: dict, hmac_key: str) -> Mission:
                        allowed_categories=tuple(m["allowed_categories"]),
                        forbidden_categories=tuple(m["forbidden_categories"]),
                        upsell_cap=1.0, expires_at=int(time.time()) + 3600)
-    blob = {k: v for k, v in vars(unsigned).items() if k != "signature"}
+    blob = signed_fields(unsigned)
     sig = hmac.new(hmac_key.encode(), canonical_json(blob).encode(), hashlib.sha256).hexdigest()
     return Mission(**{**vars(unsigned), "signature": sig})
 

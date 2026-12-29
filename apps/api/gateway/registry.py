@@ -1,6 +1,6 @@
 """Canonical rule registry — single source of truth for gateway.
 
-All 12 rules (R1-R12) are defined here. Engine, /policy, docs, and tests
+All 13 rules (R1-R13) are defined here. Engine, /policy, docs, and tests
 must import from here — never hard-code a separate list.
 """
 from __future__ import annotations
@@ -14,6 +14,7 @@ RULE_REGISTRY: list[dict[str, Any]] = [
     {"rule_id": "R1_BUDGET", "phase": 2, "severity": "REVISABLE", "check_description": "catalog-priced total <= budget_paise x upsell_cap (effective budget)"},
     {"rule_id": "R2_FORBIDDEN", "phase": 2, "severity": "REVISABLE", "check_description": "no forbidden-category items"},
     {"rule_id": "R5_SCOPE", "phase": 2, "severity": "REVISABLE", "check_description": "items within allowed_categories"},
+    {"rule_id": "R13_ITEM_PRICE", "phase": 2, "severity": "REVISABLE", "check_description": "catalog unit price <= max_item_price_paise, when the mission sets one"},
     {"rule_id": "R4_UPSELL_CAP", "phase": 2, "severity": "REVISABLE", "check_description": "defense-in-depth mirror of the effective-budget ceiling"},
     {"rule_id": "R3_PRICE_DRIFT", "phase": 3, "severity": "FATAL", "check_description": "claimed price == catalog price (+-0 paise)"},
     {"rule_id": "R11_NEGOTIATION_BOUND", "phase": 3, "severity": "FATAL", "check_description": "price within [floor_paise, ceiling_paise] from server catalog"},

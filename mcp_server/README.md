@@ -38,9 +38,9 @@ This server gives the agent no such words:
 | propose `{sku, qty}` baskets | create a mission or raise a budget |
 | place an order the gateway approved, once | reuse an approval, read the signing key |
 
-Every proposal goes through SELLABLE's deterministic gateway (rules R1–R12: budget, forbidden
-and allowed categories, price integrity, mission signature, expiry, revocation, rate limit),
-then through a cumulative-spend and stock check. On APPROVE the agent gets a single-use approval
+Every proposal goes through SELLABLE's deterministic gateway (rules R1–R13: budget, forbidden
+and allowed categories, per-item price cap, price integrity, mission signature, expiry,
+revocation, rate limit), then through a cumulative-spend and stock check. On APPROVE the agent gets a single-use approval
 valid for 10 minutes, bound to the proposal hash. Every proposal, verdict and order is written to
 a hash-chained audit log.
 
@@ -296,6 +296,10 @@ Missions are signed with a key that lives in `~/.sellable/key` and is never expo
 uvx sellable-mcp mission new \
     --budget 2000 --category books --category stationery --forbid electronics --hours 24
 ```
+
+Add `--max-item-price 800` to refuse any item that costs more than ₹800 for one unit, whatever the
+quantity. An item at exactly ₹800 is allowed. The cap is signed with the mission and checked against
+the catalog price.
 
 Then ask your agent something like *"buy me two novels for my nephew"*. It will call
 `list_missions` → `search_catalog` → `propose_purchase` → `place_order`.

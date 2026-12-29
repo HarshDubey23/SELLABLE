@@ -130,7 +130,7 @@ class ChaosScenarioRunner:
         # Agent receives fresh quote and re-signs
         log_step("buyer_agent", "retry", "Agent received fresh_quote (Rs 1,499), re-signed mandate and re-submitted proposal")
 
-        log_step("gateway", "gateway_decision", "APPROVE: All 12 gateway rules passed for revised Rs 1,499 proposal", data={"decision": "APPROVE"})
+        log_step("gateway", "gateway_decision", "APPROVE: All 13 gateway rules passed for revised Rs 1,499 proposal", data={"decision": "APPROVE"})
         chaos_engine.disarm_fault("f-price")
 
     async def _run_latency_timeout(self, log_step, trace_id: str):

@@ -52,7 +52,7 @@ flowchart TD
     Sig -->|no| Rej1["REJECT — forged mission<br/>0 provider calls"]
     Sig -->|yes| Exp{"R10<br/>mission live?"}
     Exp -->|no| Rej2["REJECT — expired"]
-    Exp -->|yes| Rules{"R1 R2 R5 R4 R3<br/>R11 R12 R7 R6"}
+    Exp -->|yes| Rules{"R1 R2 R5 R13 R4 R3<br/>R11 R12 R7 R6"}
     Rules -->|any fails| Rej3["REJECT — revisable or fatal<br/>agent may re-propose"]
     Rules -->|all pass| Mand{"mandates<br/>present and valid?"}
     Mand -->|no| Rej4["422 / 403 — no order"]

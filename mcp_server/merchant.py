@@ -9,10 +9,11 @@ import os
 import sqlite3
 import time
 from contextlib import closing, contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from mcp_server import server, sources, store
+from mcp_server._http import ThreadingHTTPServer
 
 
 @contextmanager

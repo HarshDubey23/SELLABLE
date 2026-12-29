@@ -44,6 +44,11 @@ def test_policy_endpoint(client):
     assert len(data["rules"]) > 0
 
 
+def test_security_score_expects_every_registered_rule(client):
+    checks = client.get("/api/v1/security-score").json()["checks"]
+    assert checks["policy_rules_registered"]["ok"] is True
+
+
 def test_rules_endpoint(client):
     resp = client.get("/rules")
     assert resp.status_code == 200

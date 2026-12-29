@@ -28,9 +28,25 @@
     get('checkReport').hidden=true;
     notice.textContent='Shopping '+store.value.trim()+' like an agent. This takes about 10 seconds.';
     try{
-      const r=await fetch('/check',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
+      let r;
+
+      try{
+       r=await fetch('/check',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
         body:JSON.stringify({store:store.value.trim(),country:country.value}),signal:AbortSignal.timeout(70000)});
-      const data=await r.json();
+       } catch(error){
+        notice.textContent = error.name === "TimeoutError"
+        ?'No answer in time. The store may be slow or blocking us. Try again in a few minutes.'
+        :'Could not reach SELLABLE. Please check your internet connection.';
+        return;
+       }
+       let data;
+       try{
+
+         data=await r.json();
+       } catch {
+        notice.textContent = "Something went wrong on SELLABLE's side. Please try again later.";
+        return;
+       }
       if(!r.ok){notice.textContent='Could not check this store: '+data.error;return}
       const failed=data.checks.filter(c=>c.status==='fail').length;
       notice.textContent='';
@@ -46,8 +62,6 @@
       };
       get('checkReport').hidden=false;
       get('checkVerdict').focus();
-    }catch{
-      notice.textContent='No answer in time. The store may be slow or blocking us. Try again in a few minutes.';
     }finally{button.disabled=false}
   };
 })();

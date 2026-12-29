@@ -20,6 +20,7 @@ class Mission:
     upsell_cap: float          # e.g. 1.3 => max spend 1.3x budget
     expires_at: int            # unix seconds
     signature: str = ""
+    max_item_price_paise: int | None = None  # per-unit cap; None => no cap
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,15 @@ class Verdict:
     reason: str
     proposal_hash: str | None
     seq: int | None
+
+
+def signed_fields(mission: Mission) -> dict[str, object]:
+    """The fields a mission signature covers. Signer and verifier must both use this.
+
+    An absent cap is left out, so missions signed before the cap existed still verify.
+    """
+    return {k: v for k, v in vars(mission).items()
+            if k != "signature" and not (k == "max_item_price_paise" and v is None)}
 
 
 def canonical_json(obj: object) -> str:

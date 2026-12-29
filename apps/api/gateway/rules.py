@@ -1,4 +1,4 @@
-"""R1-R12 pure rule functions. Violation | None. stdlib only."""
+"""R1-R13 pure rule functions. Violation | None. stdlib only."""
 
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -13,9 +13,8 @@ def rule_r9_signature(mission: Mission | None,
                       verify_fn: VerifyFn) -> Violation | None:
     if mission is None or not getattr(mission, "signature", ""):
         return Violation("R9_SIGNATURE", "mission signature missing (fail-closed)")
-    blob = {k: v for k, v in vars(mission).items() if k != "signature"}
-    from .types import canonical_json
-    if not verify_fn(canonical_json(blob), mission.signature):
+    from .types import canonical_json, signed_fields
+    if not verify_fn(canonical_json(signed_fields(mission)), mission.signature):
         return Violation("R9_SIGNATURE", "mission HMAC does not verify")
     return None
 
@@ -109,6 +108,26 @@ def rule_r5_scope(proposal: Proposal, catalog: Catalog, mission: Mission) -> Vio
                 "R5_SCOPE",
                 f"{i.sku} is category '{cat}' outside mission scope",
                 hint="stay within allowed_categories",
+            )
+    return None
+
+
+def rule_r13_item_price(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
+    """R13: no unit may cost more than the mission's optional cap, at catalog price."""
+    cap = mission.max_item_price_paise
+    if cap is None:
+        return None
+    for i in proposal.items:
+        prod = catalog.get(i.sku)
+        if not prod:
+            return Violation("R13_ITEM_PRICE", f"{i.sku} unknown (fail-closed)")
+        price = prod["price_paise"]
+        if price > cap:
+            return Violation(
+                "R13_ITEM_PRICE",
+                f"{i.sku} costs {price} paise, over the per-item cap of {cap} paise",
+                attempted_value=price, limit_value=cap,
+                hint="choose an item at or below the per-item price cap",
             )
     return None
 

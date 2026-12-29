@@ -480,7 +480,7 @@ def _scene_sentinel(truth: dict[str, Any]) -> str:
   <tr><td>The payable amount</td><td class="n">catalog lookup</td>
       <td>There is nothing to reason about. Reasoning here is only an attack surface.</td></tr>
   <tr><td>Whether the purchase is allowed</td><td class="n">R1&ndash;R12</td>
-      <td>{_esc(code.get("gateway_rules", 12))} pure rules. Same inputs, same verdict, every time.</td></tr>
+      <td>{_esc(code.get("gateway_rules", 13))} pure rules. Same inputs, same verdict, every time.</td></tr>
   <tr><td>Whether this exact cart was authorized</td><td class="n">HMAC binding</td>
       <td>Cryptography, not judgement.</td></tr>
   <tr><td>What happened when the provider timed out</td><td class="n">authoritative read</td>

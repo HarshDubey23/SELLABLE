@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from apps.api.gateway.types import Mission, canonical_json
+from apps.api.gateway.types import Mission, canonical_json, signed_fields
 
 GENESIS = "0" * 64
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
@@ -137,7 +137,8 @@ def save_missions(m: dict[str, dict[str, Any]]) -> None:
 
 
 def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden: list[str],
-                hours: float, by: str = "user-cli") -> dict[str, Any]:
+                hours: float, by: str = "user-cli",
+                max_item_price_paise: int | None = None) -> dict[str, Any]:
     audit_entries()  # Check before creating a key or saving a mission.
     k = key(create=True)
     assert k is not None
@@ -145,16 +146,18 @@ def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden
     unsigned = Mission(mission_id=mid, intent=intent, budget_paise=int(budget_paise),
                        allowed_categories=tuple(sorted(allowed)),
                        forbidden_categories=tuple(sorted(forbidden)),
-                       upsell_cap=1.0, expires_at=int(time.time() + hours * 3600))
-    blob = {k_: v for k_, v in vars(unsigned).items() if k_ != "signature"}
+                       upsell_cap=1.0, expires_at=int(time.time() + hours * 3600),
+                       max_item_price_paise=max_item_price_paise)
+    blob = signed_fields(unsigned)
     record = {**{k_: (list(v) if isinstance(v, tuple) else v) for k_, v in blob.items()},
               "signature": sign(canonical_json(blob), k), "revoked": False,
               "created_at": int(time.time())}
     m = missions()
     m[mid] = record
     save_missions(m)
+    cap = {} if max_item_price_paise is None else {"max_item_price_paise": max_item_price_paise}
     append_audit({"type": "MISSION_SIGNED", "mission_id": mid, "budget_paise": int(budget_paise),
-                  "allowed": sorted(allowed), "by": by})
+                  "allowed": sorted(allowed), "by": by, **cap})
     return record
 
 
@@ -164,7 +167,9 @@ def mission_obj(rec: dict[str, Any]) -> Mission:
                    allowed_categories=tuple(rec["allowed_categories"]),
                    forbidden_categories=tuple(rec["forbidden_categories"]),
                    upsell_cap=float(rec["upsell_cap"]), expires_at=int(rec["expires_at"]),
-                   signature=rec["signature"])
+                   signature=rec["signature"],
+                   # Not converted: an edited value must fail R9, not raise here.
+                   max_item_price_paise=rec.get("max_item_price_paise"))
 
 
 def spent_paise(mission_id: str) -> int:
