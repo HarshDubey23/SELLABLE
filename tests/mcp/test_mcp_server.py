@@ -1328,21 +1328,27 @@ def test_cli_catalog_categories_matches_tool(tmp_path):
     assert "list categories and product counts" in help_result.stdout
 
 
-@pytest.mark.parametrize("price", ["0", "500", "499.50"])
-def test_cli_catalog_price_matches_tool(tmp_path, price):
+@pytest.mark.parametrize("price, expected", [
+    ("0", 0), ("500", 500), ("499.50", 499.50),
+    ("1,299", 1299), ("\u20b91,299", 1299),
+    ("\u20b91299", 1299), ("1,29,999", 129999),
+])
+def test_cli_catalog_price_matches_tool(tmp_path, price, expected):
     result = cli(tmp_path, "catalog", "search", "--max-price", price, "--limit", "3")
     assert result.returncode == 0, result.stderr
     client = Client(tmp_path)
     try:
-        assert json.loads(result.stdout) == client.tool("search_catalog", max_price_inr=float(price), max_results=3)
+        assert json.loads(result.stdout) == client.tool("search_catalog", max_price_inr=expected, max_results=3)
     finally:
         client.close()
 
 
-@pytest.mark.parametrize("price", ["-1", "nan", "inf", "abc"])
+@pytest.mark.parametrize("price", ["-1", "nan", "inf", "abc", "1,2", "0,500", "\u20b9-1"])
 def test_cli_invalid_max_price(tmp_path, price):
     result = cli(tmp_path, "catalog", "search", "--max-price", price)
     assert result.returncode == 2 and "--max-price" in result.stderr
+    assert "non-negative number of rupees" in result.stderr
+    assert "invalid float value" not in result.stderr
     assert result.stdout == ""
 
 

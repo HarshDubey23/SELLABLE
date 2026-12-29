@@ -76,6 +76,18 @@ def _budget(value: str) -> Decimal:
             f"--budget must be an amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
 
 
+def _max_price(value: str) -> float:
+    """Parse a nonnegative catalog price in rupees, including formatted INR."""
+    try:
+        amount = float(sources._parse_csv_price_inr(value.strip(), "--max-price"))
+        if not math.isfinite(amount) or amount < 0:
+            raise ValueError("invalid maximum price")
+        return amount
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "--max-price must be a non-negative number of rupees, such as 500 or \u20b91,299") from None
+
+
 def _country_code(value: str) -> str:
     """argparse type for country codes: ignore pasted surrounding whitespace."""
     return value.strip().upper()
@@ -213,7 +225,7 @@ def _run(argv: list[str]) -> int:
     cs = command(c, "search", "find products by keyword or category")
     cs.add_argument("--query", default="", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
-    cs.add_argument("--max-price", type=float, help="maximum price in rupees, inclusive")
+    cs.add_argument("--max-price", type=_max_price, help="maximum price in rupees, inclusive")
     cs.add_argument("--limit", type=_search_limit, default=8,
                     help="results to return, 1-25 (default 8)")
     cs.add_argument("--cursor", help="pagination cursor from next_cursor in a previous search")
