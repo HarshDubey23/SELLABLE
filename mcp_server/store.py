@@ -23,6 +23,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,17 @@ from apps.api.gateway.types import Mission, canonical_json, signed_fields
 
 GENESIS = "0" * 64
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
+
+
+def validate_mission_bounds(budget: int | Decimal, hours: int | float) -> None:
+    """Keep both user-side mission creation paths within the same bounds.
+
+    Budget is in rupees; callers retain their own whole-paise/second checks.
+    """
+    if not 0 < budget <= 10**9:
+        raise ValueError(f"budget must be between 1 and {10**9} INR (got {budget})")
+    if not 0 < hours <= 720:
+        raise ValueError(f"hours must be between 1 and 720 (got {hours})")
 
 
 class StoreError(ValueError):

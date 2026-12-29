@@ -423,6 +423,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             ap.error("--hours must be a positive number")
         if a.hours * 3600 < 1:
             ap.error("--hours must be at least 1 second (1/3600 hour)")
+        try:
+            store.validate_mission_bounds(a.budget, a.hours)
+        except ValueError as exc:
+            ap.error(f"--{exc}")
         from mcp_server.server import _inr
         budget_paise = int(a.budget * 100)
         amount = _inr(budget_paise).removesuffix(".00")

@@ -1214,7 +1214,7 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
 @pytest.mark.parametrize("budget, paise", [
     ("2000", 200_000), ("2000.5", 200_050), ("2000.55", 200_055),
     ("₹2,000", 200_000), ("2,000", 200_000), ("1,00,000", 10_000_000),
-    ("9" * 26 + ".99", int("9" * 28)),
+    ("1000000000", 100_000_000_000),
 ])
 def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise):
     r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
@@ -2025,3 +2025,32 @@ def test_search_matches_hyphenated_compounds_without_hyphens(setup, monkeypatch)
     monkeypatch.setattr(srv, "_sold_counts", lambda: srv.Counter())
     assert [r["sku"] for r in srv.tool_search_catalog("stainlesssteel")["results"]] == ["MUG-1"]
     assert [r["sku"] for r in srv.tool_search_catalog("outofbox")["results"]] == ["TOY-1"]
+
+
+@pytest.mark.parametrize("budget,hours,limit", [
+    ("1000000001", "24", "--budget must be between 1 and 1000000000 INR"),
+    ("1000000000.01", "24", "--budget must be between 1 and 1000000000 INR"),
+    ("100", "721", "--hours must be between 1 and 720"),
+    ("100", "720.001", "--hours must be between 1 and 720"),
+    ("9" * 26 + ".99", "24", "--budget must be between 1 and 1000000000 INR"),
+])
+def test_cli_mission_new_refuses_excessive_bounds(tmp_path, budget, hours, limit):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--hours", hours,
+            "--category", "books")
+    assert r.returncode == 2 and limit in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+    assert not any((tmp_path / name).exists() for name in ("key", "missions.json", "audit.jsonl"))
+
+
+def test_cli_mission_new_accepts_both_maximum_bounds(tmp_path):
+    before = time.time()
+    r = cli(tmp_path, "mission", "new", "--budget", "₹1,00,00,00,000",
+            "--hours", "720", "--category", "books", "--confirm-over", "1000000001",
+            "--max-item-price", "1000000001")
+    after = time.time()
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["budget_paise"] == 100_000_000_000
+    assert int(before + 720 * 3600) <= mission["expires_at"] <= int(after + 720 * 3600)
+    assert mission["confirm_over_paise"] == 100_000_000_100
+    assert mission["max_item_price_paise"] == 100_000_000_100

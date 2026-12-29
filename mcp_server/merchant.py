@@ -32,10 +32,7 @@ def initialize(products, budget, allowed, forbidden, hours):
     categories = {p["category"] for p in products.values()}
     if not products:
         raise ValueError("catalog is empty: no products")
-    if not 0 < budget <= 10**9:
-        raise ValueError(f"budget must be between 1 and {10**9} INR (got {budget})")
-    if not 0 < hours <= 720:
-        raise ValueError(f"hours must be between 1 and 720 (got {hours})")
+    store.validate_mission_bounds(budget, hours)
     if not allowed:
         raise ValueError("at least one --allow category is required")
     by_casefold = {category.casefold(): category for category in sorted(categories)}

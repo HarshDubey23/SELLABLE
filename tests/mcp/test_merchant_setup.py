@@ -497,3 +497,29 @@ def test_merchant_unsupported_methods_check_origin_first(merchant_http, path):
     assert response.getheader("Content-Type") == "application/json"
     assert response.getheader("Allow") is None
     assert json.loads(response.read())["error"]
+
+
+@pytest.mark.parametrize("budget,hours,message", [
+    (1000000001, 24, "budget must be between 1 and 1000000000 INR (got 1000000001)"),
+    (100, 721, "hours must be between 1 and 720 (got 721)"),
+])
+def test_initialize_refuses_excessive_bounds_before_transaction(monkeypatch, budget, hours, message):
+    def unreachable():
+        pytest.fail("rejected bounds reached the transaction")
+
+    monkeypatch.setattr(merchant, "transaction", unreachable)
+    with pytest.raises(ValueError) as caught:
+        merchant.initialize({"A1": {"category": "office"}}, budget, ["office"], [], hours)
+    assert str(caught.value) == message
+
+
+def test_initialize_accepts_both_maximum_bounds(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    before = time.time()
+    merchant.initialize({"A1": {"category": "office"}}, 1000000000, ["office"], [], 720)
+    after = time.time()
+    with merchant.transaction():
+        mission, = merchant.store.missions().values()
+    assert mission["budget_paise"] == 100_000_000_000
+    assert int(before + 720 * 3600) <= mission["expires_at"] <= int(after + 720 * 3600)
