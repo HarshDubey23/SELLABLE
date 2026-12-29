@@ -2054,3 +2054,319 @@ def test_cli_mission_new_accepts_both_maximum_bounds(tmp_path):
     assert int(before + 720 * 3600) <= mission["expires_at"] <= int(after + 720 * 3600)
     assert mission["confirm_over_paise"] == 100_000_000_100
     assert mission["max_item_price_paise"] == 100_000_000_100
+
+
+def _call_mcp(name, arguments=None, req_id=1) -> dict:
+    from mcp_server.server import handle_message
+
+    raw = handle_message(
+        {"jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+         "params": {"name": name, "arguments": arguments}}
+    )
+    assert raw is not None
+    return json.loads(raw)
+
+
+@pytest.mark.parametrize(("name", "arguments"), [
+    ("search_catalog", {"extra": 1}),
+    ("search_catalog", {"extra": None}),
+    ("get_product", {"sku": "BOOK-001", "extra": None}),
+    ("list_categories", {"unexpected": None}),
+    ("list_missions", {"extra": 1}),
+    ("place_order", {"approval_id": "apv_1", "extra": 1}),
+    ("get_order", {"order_id": "ord_1", "extra": 1}),
+    ("list_orders", {"extra": None}),
+    ("get_policy", {"extra": 1}),
+    ("verify_audit_log", {"extra": 1}),
+])
+def test_schema_rejects_unknown_fields_including_null(tmp_path, monkeypatch, name, arguments):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp(name, arguments)
+    result = resp["result"]
+    assert result["isError"] is True
+    assert "unknown field" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize(("name", "arguments", "expected"), [
+    ("get_product", {}, "missing required field: sku"),
+    ("get_product", None, "missing required field: sku"),
+    ("place_order", {}, "missing required field: approval_id"),
+    ("place_order", None, "missing required field: approval_id"),
+    ("get_order", {}, "missing required field: order_id"),
+    ("get_order", None, "missing required field: order_id"),
+    ("get_product", {"sku": None}, "sku must be string"),
+    ("place_order", {"approval_id": None}, "approval_id must be string"),
+    ("get_order", {"order_id": None}, "order_id must be string"),
+])
+def test_schema_rejects_missing_and_null_required_fields(tmp_path, monkeypatch, name, arguments, expected):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp(name, arguments)
+    result = resp["result"]
+    assert result["isError"] is True
+    assert expected in result["content"][0]["text"]
+
+
+def test_schema_omits_optional_nulls_and_uses_defaults(tmp_path, monkeypatch):
+    from mcp_server.server import handle_message
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp(
+        "search_catalog",
+        {"query": None, "category": None, "max_price_inr": None, "cursor": None, "max_results": None},
+    )
+    result = resp["result"]
+    assert result["isError"] is False
+    assert len(result["structuredContent"]["results"]) == 8
+
+    # Optional null on list_orders and omitted/None arguments -> {} also succeed.
+    assert _call_mcp("list_orders", {"mission_id": None})["result"]["isError"] is False
+    assert _call_mcp("list_categories", None)["result"]["isError"] is False
+    omitted = json.loads(
+        handle_message({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "list_categories"}})
+    )
+    assert omitted["result"]["isError"] is False
+
+
+@pytest.mark.parametrize("bad_args", [[1, 2], "bad", 123, True, False])
+def test_schema_rejects_non_dict_arguments(tmp_path, monkeypatch, bad_args):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp("list_categories", bad_args)
+    result = resp["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "arguments must be an object"
+
+
+def test_schema_normalizes_integer_floats_and_preserves_clamping(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    captured = []
+    orig = srv.TOOL_FUNCS["search_catalog"]
+
+    def spy(**kwargs) -> dict:
+        captured.append(kwargs)
+        return orig(**kwargs)
+
+    monkeypatch.setitem(srv.TOOL_FUNCS, "search_catalog", spy)
+
+    res_int = _call_mcp("search_catalog", {"max_results": 5})["result"]
+    assert res_int["isError"] is False
+    assert len(res_int["structuredContent"]["results"]) == 5
+    assert captured[-1] == {"max_results": 5}
+    assert type(captured[-1]["max_results"]) is int
+
+    res_float = _call_mcp("search_catalog", {"max_results": 5.0, "category": None})["result"]
+    assert res_float["isError"] is False
+    assert len(res_float["structuredContent"]["results"]) == 5
+    assert captured[-1] == {"max_results": 5}
+    assert type(captured[-1]["max_results"]) is int
+
+    low = _call_mcp("search_catalog", {"max_results": 0})["result"]
+    assert low["isError"] is False and len(low["structuredContent"]["results"]) == 1
+
+    high = _call_mcp("search_catalog", {"max_results": 100})["result"]
+    assert high["isError"] is False and len(high["structuredContent"]["results"]) == 25
+
+
+@pytest.mark.parametrize(("name", "arguments", "fragment"), [
+    ("search_catalog", {"max_results": True}, "integer"),
+    ("search_catalog", {"max_results": False}, "integer"),
+    ("search_catalog", {"max_price_inr": True}, "number"),
+    ("search_catalog", {"max_results": "5"}, "integer"),
+    ("search_catalog", {"max_price_inr": "100"}, "number"),
+    ("search_catalog", {"max_results": 5.5}, "integer"),
+    ("search_catalog", {"query": 123}, "string"),
+    ("search_catalog", {"category": 123}, "string"),
+    ("search_catalog", {"cursor": 123}, "string"),
+    ("search_catalog", {"max_price_inr": float("nan")}, "finite"),
+    ("search_catalog", {"max_price_inr": float("inf")}, "finite"),
+    ("search_catalog", {"max_price_inr": float("-inf")}, "finite"),
+    ("search_catalog", {"max_results": float("nan")}, "finite"),
+    ("search_catalog", {"max_results": float("inf")}, "finite"),
+    ("get_product", {"sku": 123}, "string"),
+    ("place_order", {"approval_id": 123}, "string"),
+    ("get_order", {"order_id": 123}, "string"),
+    ("list_orders", {"mission_id": 123}, "string"),
+])
+def test_schema_rejects_invalid_types_and_non_finite_numbers(tmp_path, monkeypatch, name, arguments, fragment):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp(name, arguments)
+    result = resp["result"]
+    assert result["isError"] is True
+    assert fragment in result["content"][0]["text"]
+
+
+def test_schema_accepts_huge_integers_without_overflow(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp("search_catalog", {"max_price_inr": 10**400, "max_results": 10**400})
+    result = resp["result"]
+    assert result["isError"] is False
+    assert len(result["structuredContent"]["results"]) == 25
+
+
+@pytest.mark.parametrize("bad_name", ["no_such_tool", 123, ["bad"], None])
+def test_schema_preserves_jsonrpc_errors_for_unknown_and_non_string_tools(tmp_path, monkeypatch, bad_name):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp(bad_name, {})
+    assert resp["error"]["code"] == -32602
+
+
+@pytest.mark.parametrize(("arguments", "missing"), [
+    (None, "mission_id"),
+    ({}, "mission_id"),
+    ({"items": [{"sku": "BOOK-001", "qty": 1}]}, "mission_id"),
+    ({"mission_id": "m_1"}, "items"),
+])
+def test_schema_propose_purchase_rejects_missing_required_fields(tmp_path, monkeypatch, arguments, missing):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp("propose_purchase", arguments)
+    result = resp["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == f"missing required field: {missing}"
+
+
+def test_schema_propose_purchase_rejects_non_dict_arguments(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    resp = _call_mcp("propose_purchase", ["not", "an", "object"])
+    result = resp["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "arguments must be an object"
+
+
+def test_schema_propose_purchase_allows_unknown_and_untyped_fields_past_schema(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+
+    # Unknown top-level field bypasses schema validation; Python TypeError becomes generic internal error.
+    resp_extra = _call_mcp(
+        "propose_purchase",
+        {"mission_id": "m_1", "items": [{"sku": "BOOK-001", "qty": 1}], "extra_secret_field": 1},
+    )
+    assert resp_extra["result"] == {"content": [{"type": "text", "text": "internal error"}], "isError": True}
+    assert "structuredContent" not in resp_extra["result"]
+    assert "extra_secret_field" not in json.dumps(resp_extra)
+    assert "unexpected keyword" not in json.dumps(resp_extra)
+    assert "TypeError" in capsys.readouterr().err
+
+    # Non-schema types reach tool_propose_purchase() and keep INVALID_BASKET + audit behavior.
+    for bad_args in (
+        {"mission_id": "m_1", "items": [{"sku": "BOOK-001", "qty": 1}], "justification": 123},
+        {"mission_id": 123, "items": [{"sku": "BOOK-001", "qty": 1}]},
+        {"mission_id": "m_1", "items": []},
+    ):
+        resp = _call_mcp("propose_purchase", bad_args)
+        sc = resp["result"]["structuredContent"]
+        assert sc["decision"] == "REJECT"
+        assert sc["rule_id"] == "INVALID_BASKET"
+
+    audit_lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(audit_lines) == 3
+    assert all(json.loads(line)["body"]["rule_id"] == "INVALID_BASKET" for line in audit_lines)
+
+
+def test_schema_validation_errors_set_observability_decision_and_omit_values(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setenv("SELLABLE_LOG_FORMAT", "json")
+    monkeypatch.delenv("SELLABLE_OTEL", raising=False)
+
+    cases = [
+        ("list_categories", "secret-non-object-arg", "secret-non-object-arg"),
+        ("get_product", {"sku": 987654321}, "987654321"),
+        ("search_catalog", {"max_results": "secret-num-str"}, "secret-num-str"),
+        ("propose_purchase", {"mission_id": "secret-mission-id"}, "secret-mission-id"),
+    ]
+    for name, arguments, secret_val in cases:
+        resp = _call_mcp(name, arguments)
+        result = resp["result"]
+        assert result["isError"] is True
+        assert secret_val not in result["content"][0]["text"]
+
+    err_out = capsys.readouterr().err
+    for _, _, secret_val in cases:
+        assert secret_val not in err_out
+    records = [json.loads(line) for line in err_out.splitlines() if line.strip()]
+    assert [r["tool"] for r in records] == ["list_categories", "get_product", "search_catalog", "propose_purchase"]
+    assert all(r["decision"] == "ERROR" for r in records)
+
+
+def test_unexpected_typeerror_returns_generic_internal_error_and_logs_traceback(tmp_path, monkeypatch, capsys):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setenv("SELLABLE_LOG_FORMAT", "json")
+    monkeypatch.delenv("SELLABLE_OTEL", raising=False)
+
+    def broken_tool() -> dict:
+        raise TypeError("SENTINEL_UNEXPECTED_TYPEERROR")
+
+    monkeypatch.setitem(srv.TOOL_FUNCS, "list_categories", broken_tool)
+    resp = _call_mcp("list_categories", {})
+    assert resp["result"] == {"content": [{"type": "text", "text": "internal error"}], "isError": True}
+    assert "structuredContent" not in resp["result"]
+    assert "SENTINEL_UNEXPECTED_TYPEERROR" not in json.dumps(resp)
+
+    err_out = capsys.readouterr().err
+    assert "Traceback (most recent call last):" in err_out
+    assert "TypeError: SENTINEL_UNEXPECTED_TYPEERROR" in err_out
+    records = [json.loads(line) for line in err_out.splitlines() if line.lstrip().startswith("{")]
+    assert len(records) == 1 and records[0]["decision"] == "ERROR"
+
+
+def test_store_and_audit_errors_preserve_messages(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+    from mcp_server import store
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+
+    def raise_store() -> dict:
+        raise store.StoreError("store file unreadable")
+
+    def raise_audit() -> dict:
+        raise store.AuditError("audit chain broken. Run sellable-mcp audit verify")
+
+    monkeypatch.setitem(srv.TOOL_FUNCS, "list_categories", raise_store)
+    res_store = _call_mcp("list_categories", {})["result"]
+    assert res_store["isError"] is True
+    assert "store file unreadable" in res_store["content"][0]["text"]
+
+    monkeypatch.setitem(srv.TOOL_FUNCS, "list_categories", raise_audit)
+    res_audit = _call_mcp("list_categories", {})["result"]
+    assert res_audit["isError"] is True
+    assert "sellable-mcp audit verify" in res_audit["content"][0]["text"]
+
+
+def test_confirmation_flow_passes_cleaned_arguments_to_both_invocations(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    seen_calls = []
+
+    def confirmable_tool(**kwargs) -> dict:
+        seen_calls.append({**kwargs, "limit_type": type(kwargs["limit"])})
+        conf = srv._confirmation.get()
+        assert conf is not None
+        if conf.shown is None:
+            conf.shown = ("apv_1", 100, [("BOOK-001", 1)])
+            conf.message = "Confirm?"
+            return {"status": "REFUSED", "rule_id": "CONFIRM_PENDING"}
+        return {"status": "PAID", "limit": kwargs["limit"]}
+
+    monkeypatch.setitem(srv.TOOL_FUNCS, "confirm_tool", confirmable_tool)
+    monkeypatch.setitem(
+        srv._TOOL_SCHEMAS,
+        "confirm_tool",
+        {"type": "object", "properties": {"limit": {"type": "integer"}, "tag": {"type": "string"}}},
+    )
+
+    asked = []
+    raw = srv.handle_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+         "params": {"name": "confirm_tool", "arguments": {"limit": 4.0, "tag": None}}},
+        ask=lambda req_id, msg: asked.append((req_id, msg)) or "accept",
+    )
+    resp = json.loads(raw)
+    assert resp["result"]["structuredContent"] == {"status": "PAID", "limit": 4}
+    assert asked == [(1, "Confirm?")]
+    assert seen_calls == [
+        {"limit": 4, "limit_type": int},
+        {"limit": 4, "limit_type": int},
+    ]

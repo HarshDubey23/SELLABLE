@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import secrets
 import sys
 import time
+import traceback
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
@@ -653,6 +655,8 @@ TOOL_FUNCS = {
     "get_policy": lambda: POLICY, "verify_audit_log": store.verify_audit,
 }
 
+_TOOL_SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
+
 
 # ---- JSON-RPC over stdio --------------------------------------------------------------------------
 
@@ -662,6 +666,54 @@ def _result(req_id: Any, result: Any) -> str:
 
 def _error(req_id: Any, code: int, message: str) -> str:
     return json.dumps({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}})
+
+
+def _validate_args(schema: dict[str, Any], arguments: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Validate and normalize top-level tool arguments against `schema`."""
+    props = schema.get("properties", {})
+    for key in arguments:
+        if key not in props:
+            return {}, f"unknown field: {key}"
+
+    required = set(schema.get("required", ()))
+    for field in schema.get("required", ()):
+        if field not in arguments:
+            return {}, f"missing required field: {field}"
+
+    cleaned: dict[str, Any] = {}
+    for key, val in arguments.items():
+        expected = props[key].get("type")
+        if val is None:
+            if key in required:
+                return {}, f"{key} must be {expected or 'a value'}"
+            continue
+        if expected == "string":
+            if not isinstance(val, str):
+                return {}, f"{key} must be string"
+            cleaned[key] = val
+        elif expected == "number":
+            if type(val) is int:
+                cleaned[key] = val
+            elif type(val) is float:
+                if not math.isfinite(val):
+                    return {}, f"{key} must be a finite number"
+                cleaned[key] = val
+            else:
+                return {}, f"{key} must be number"
+        elif expected == "integer":
+            if type(val) is int:
+                cleaned[key] = val
+            elif type(val) is float:
+                if not math.isfinite(val):
+                    return {}, f"{key} must be a finite integer"
+                if not val.is_integer():
+                    return {}, f"{key} must be integer"
+                cleaned[key] = int(val)
+            else:
+                return {}, f"{key} must be integer"
+        else:
+            cleaned[key] = val
+    return cleaned, None
 
 
 def handle_message(msg: dict[str, Any],
@@ -717,16 +769,44 @@ def handle_message(msg: dict[str, Any],
             fn = TOOL_FUNCS.get(name)
             if fn is None:
                 return _error(req_id, -32602, f"unknown tool: {name}")
+            raw_args = params.get("arguments")
+            if raw_args is None:
+                args: dict[str, Any] = {}
+            elif not isinstance(raw_args, dict):
+                obs["decision"] = "ERROR"
+                return _result(req_id, {
+                    "content": [{"type": "text", "text": "arguments must be an object"}],
+                    "isError": True,
+                })
+            else:
+                args = raw_args
+            schema = _TOOL_SCHEMAS.get(name)
+            if name == "propose_purchase":
+                for field in (schema or {}).get("required", ()):
+                    if field not in args:
+                        obs["decision"] = "ERROR"
+                        return _result(req_id, {
+                            "content": [{"type": "text", "text": f"missing required field: {field}"}],
+                            "isError": True,
+                        })
+            elif schema is not None:
+                args, err = _validate_args(schema, args)
+                if err is not None:
+                    obs["decision"] = "ERROR"
+                    return _result(req_id, {
+                        "content": [{"type": "text", "text": err}],
+                        "isError": True,
+                    })
             confirmation = _Confirmation() if ask else None
             token = _confirmation.set(confirmation)
             try:
                 with store.locked():
-                    out = fn(**(params.get("arguments") or {}))
+                    out = fn(**args)
                 if ask and confirmation and confirmation.shown:
                     # Not under the lock: a person may take minutes. The second run checks it all again.
                     confirmation.action = ask(req_id, confirmation.message)
                     with store.locked():
-                        out = fn(**(params.get("arguments") or {}))
+                        out = fn(**args)
                 if isinstance(out, dict):
                     obs["decision"] = (out.get("decision") or out.get("status")
                                        or ("ERROR" if "error" in out else "OK"))
@@ -739,10 +819,14 @@ def handle_message(msg: dict[str, Any],
                 return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
                     out, indent=2, ensure_ascii=False, default=str)}],
                     "structuredContent": out, "isError": bool(refused and "error" in out)})
-            except TypeError as exc:
-                return _error(req_id, -32602, f"invalid arguments: {exc}")
-            except Exception as exc:  # report tool failures to the model instead of crashing
+            except (store.StoreError, store.AuditError) as exc:
+                obs["decision"] = "ERROR"
                 return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
+                                        "isError": True})
+            except Exception:  # report unexpected failures generically; keep details on stderr
+                obs["decision"] = "ERROR"
+                traceback.print_exc(file=sys.stderr)
+                return _result(req_id, {"content": [{"type": "text", "text": "internal error"}],
                                         "isError": True})
             finally:
                 _confirmation.reset(token)
