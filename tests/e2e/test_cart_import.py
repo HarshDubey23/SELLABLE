@@ -96,6 +96,7 @@ def test_csv_encoding_errors_retain_cart_and_orders(invalid_encoding, valid_enco
         header = "sku,name,category,price_inr,stock\n"
         upload("#file", header + "TEA,Café,drinks,110,3", valid_encoding)
         item = page.locator("#basket .identity")
+        pw.expect(item).to_have_count(1)  # the sample cart has two items until the file is loaded
         pw.expect(item).to_contain_text("Café")
 
         page.locator('nav a[href="#batch"]').click()
