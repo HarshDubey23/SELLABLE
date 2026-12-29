@@ -64,14 +64,26 @@
       const stock=row[columns.get('stock')];
       let amount=row[priceColumn];
       if(rupees){
-        if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount))throw Error('Invalid INR amount at row '+row.line+'.');
-        const [whole,fraction='']=amount.split('.');
+        const inrMatch=amount.match(/^(?:₹\s*)?((?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?)$/);
+        if(!inrMatch)throw Error('Invalid INR amount at row '+row.line+'.');
+        const [whole,fraction='']=inrMatch[1].replace(/,/g,'').split('.');
+        if(whole.length>10)throw Error('Invalid INR amount at row '+row.line+'.');
         amount=whole+fraction.padEnd(2,'0');
       }
-      if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku)||data.has(sku))
-        throw Error('Missing, duplicate or invalid SKU at row '+row.line+'.');
-      if(!name||!category||category.length>100||name.length>200||!/^\d{1,12}$/.test(amount)||!+amount||!/^\d{1,12}$/.test(stock))
-        throw Error('Check name, category, price and stock at row '+row.line+'.');
+      const clip=v=>v.length>40?v.slice(0,40)+'…':v;
+      if(!sku)throw Error('Missing SKU at row '+row.line+'.');
+      if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(sku))
+        throw Error('Invalid SKU "'+clip(row[columns.get('sku')])+'" at row '+row.line+'.');
+      if(data.has(sku))
+        throw Error('Duplicate SKU "'+clip(sku)+'" at row '+row.line+'.');
+      if(!name)throw Error('Missing name at row '+row.line+'.');
+      if(!category)throw Error('Missing category at row '+row.line+'.');
+      if(category.length>100||name.length>200)
+        throw Error('Name or category is too long at row '+row.line+'.');
+      if(!/^\d{1,12}$/.test(amount)||!+amount)
+        throw Error('Invalid price "'+clip(row[priceColumn])+'" at row '+row.line+'.');
+      if(!/^\d{1,12}$/.test(stock))
+        throw Error('Invalid stock "'+clip(stock)+'" at row '+row.line+'.');
       data.set(sku,{sku,name,category,price_paise:+amount,stock:+stock});
     });
     return data;

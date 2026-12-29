@@ -149,7 +149,45 @@ class Handler(BaseHTTPRequestHandler):
         if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1:
             self.send_error(400, "Unsupported request framing")
             return False
-        return True
+        # Deployment adapters may rewrite a request to its actual route.
+        self.path = self._request_path()
+        # OPTIONS is an existing CORS preflight, including on unknown paths.
+        # Keep supported methods on their original dispatch path.
+        if self.command == "OPTIONS":
+            return True
+        path = urlparse(self.path).path
+        allowed = self._methods_for(path)
+        if self.command in allowed:
+            return True
+        if not allowed and self.command in ("GET", "HEAD", "POST", "DELETE"):
+            return True  # Existing route handlers return their normal 404.
+        self._reject_method(path, allowed)
+        return False
+
+    def _request_path(self) -> str:
+        return self.path
+
+    def _methods_for(self, path: str) -> tuple[str, ...]:
+        if path in ("/", "/index.html", "/health", "/stats"):
+            return ("GET", "HEAD", "OPTIONS")
+        if path == "/mcp":
+            return ("POST", "DELETE", "OPTIONS")
+        if self.sandbox and path in ("/proof", "/check", "/storefront"):
+            return ("POST", "OPTIONS")
+        return ()
+
+    def _reject_method(self, path: str, allowed: tuple[str, ...]) -> None:
+        # Do not reveal which methods or paths exist to a blocked website.
+        if self._allowed_origin() is None:
+            return self._send(403, json.dumps({"error": "origin not allowed"}))
+        if not self._authorized():
+            return self._send(401, json.dumps({"error": "missing or wrong bearer token"}),
+                              headers={"WWW-Authenticate": "Bearer"})
+        if not allowed:
+            return self._send(404, json.dumps({"error": "not found"}))
+        message = ("this server does not open an SSE stream; POST JSON-RPC to /mcp"
+                   if path == "/mcp" and self.command in ("GET", "HEAD") else "method not allowed")
+        self._send(405, json.dumps({"error": message}), headers={"Allow": ", ".join(allowed)})
 
     def _read_body(self, length: int) -> bytes:
         data = self.rfile.read(length)
@@ -214,9 +252,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True, "sandbox": self.sandbox}))
         if path == "/stats":
             return self._send(200, json.dumps({**_stats, "active_sessions": len(_sessions)}))
-        if path == "/mcp":
-            return self._send(405, json.dumps({"error": "this server does not open an SSE stream; POST JSON-RPC to /mcp"}),
-                              headers={"Allow": "POST, DELETE, OPTIONS"})
         if path in ("/", "/index.html"):
             return self._send(200, landing(self.headers.get("Host", "localhost"), self.sandbox),
                               "text/html; charset=utf-8")

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 from decimal import Decimal
@@ -12,17 +13,31 @@ from pathlib import Path
 from mcp_server import merchant, server, sources, store
 
 
-def require(condition):
+def require(condition, message):
     if not condition:
-        raise ValueError("Invalid cart fixture")
+        raise InputError(f"invalid cart fixture: {message}")
 
 
-def validate_items(items, products):
-    require(isinstance(items, list) and 1 <= len(items) <= 20)
-    for item in items:
-        require(isinstance(item, dict) and set(item) == {"sku", "qty"} and item["sku"] in products
-                and type(item["qty"]) is int and 1 <= item["qty"] <= 50)
-    require(len({i["sku"] for i in items}) == len(items))
+def require_fields(value, fields, label):
+    require(isinstance(value, dict), f"{label}: expected an object")
+    missing = fields - value.keys()
+    require(not missing, f"{label}: missing field: {', '.join(sorted(missing))}")
+    require(not (value.keys() - fields), f"{label}: unexpected field")
+
+
+def validate_items(items, products, label="items"):
+    require(isinstance(items, list) and 1 <= len(items) <= 20,
+            f"{label} must contain 1 to 20 entries")
+    seen = set()
+    for index, item in enumerate(items, 1):
+        row = f"{label}, row {index}"
+        require_fields(item, {"sku", "qty"}, row)
+        sku = item["sku"]
+        require(isinstance(sku, str) and sku in products, f"{row}: sku must exist in catalog")
+        require(type(item["qty"]) is int and 1 <= item["qty"] <= 50,
+                f"{row}: qty must be from 1 to 50")
+        require(sku not in seen, f"{row}: sku must be unique")
+        seen.add(sku)
 
 
 @contextmanager
@@ -41,31 +56,48 @@ def isolated_snapshot():
 
 
 def replay(case, proposal=None):
-    require(isinstance(case, dict) and set(case) == {
+    require_fields(case, {
         "schema", "budget_inr", "allowed", "catalog", "items", "expected", "total_paise"
-    } and case["schema"] == "sellable/cart-v1")
+    }, "fixture")
+    require(case["schema"] == "sellable/cart-v1", "schema must be sellable/cart-v1")
     budget, category = case["budget_inr"], case["allowed"]
-    require(type(budget) is int and 0 < budget <= 10**9)
-    require(isinstance(category, str) and category.strip() == category and category)
-    require(case["expected"] in ("PENDING", "STOCK", "R1_BUDGET", "R2_FORBIDDEN"))
-    require(type(case["total_paise"]) is int and case["total_paise"] > 0)
+    require(type(budget) is int and 0 < budget <= 10**9,
+            "budget_inr must be a whole number from 1 to 1000000000")
+    require(isinstance(category, str) and category.strip() == category and category,
+            "allowed must be a nonempty category without surrounding whitespace")
+    require(case["expected"] in ("PENDING", "STOCK", "R1_BUDGET", "R2_FORBIDDEN"),
+            "expected must be PENDING, STOCK, R1_BUDGET or R2_FORBIDDEN")
+    require(type(case["total_paise"]) is int and case["total_paise"] > 0,
+            "total_paise must be a positive whole number")
     products = {}
     rows = case["catalog"]
-    require(isinstance(rows, list) and 1 <= len(rows) <= 21)
-    for row in rows:
-        require(isinstance(row, dict) and set(row) == {"sku", "category", "price_paise", "stock"})
-        require(isinstance(row["sku"], str) and type(row["price_paise"]) is int
-                and 0 < row["price_paise"] < 10**12)
+    require(isinstance(rows, list) and 1 <= len(rows) <= 21,
+            "catalog must contain 1 to 21 entries")
+    for index, row in enumerate(rows, 1):
+        label = f"catalog, row {index}"
+        require_fields(row, {"sku", "category", "price_paise", "stock"}, label)
+        require(isinstance(row["sku"], str), f"{label}: sku must be a string")
+        sku = row["sku"].strip().upper()
+        require(re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku), f"{label}: invalid sku")
+        require(sku not in products, f"{label}: duplicate sku")
+        require(type(row["price_paise"]) is int and 0 < row["price_paise"] < 10**12,
+                f"{label}: price_paise must be a positive whole number below 1000000000000")
+        require(type(row["stock"]) is int and row["stock"] >= 0,
+                f"{label}: stock must be a nonnegative whole number")
+        require(isinstance(row["category"], str) and row["category"].strip(),
+                f"{label}: category must be a nonempty string")
         sources.add(products, row["sku"], row["sku"], row["category"],
                     Decimal(row["price_paise"]) / 100, row["stock"])
     items = case["items"]
     validate_items(items, products)
     expected_items = {i["sku"]: i["qty"] for i in items}
     if proposal is not None:
-        validate_items(proposal, products)
+        validate_items(proposal, products, "proposal")
         items = proposal
     same_items = expected_items == {i["sku"]: i["qty"] for i in items}
-    blocked = sorted({r["category"] for r in products.values()} - {category})
+    categories = {r["category"] for r in products.values()}
+    require(category in categories, "allowed must name a category in catalog")
+    blocked = sorted(categories - {category})
     total = sum(products[i["sku"]]["price_paise"] * i["qty"] for i in items)
     # Process-local configuration. Never call this from the concurrent HTTP server.
     with isolated_snapshot():
@@ -103,6 +135,8 @@ def run_case(path, proposal=None):
     case = read_json(path)
     try:
         return replay(case, proposal)
+    except InputError:
+        raise
     except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
         raise InputError("invalid cart fixture or items: check schema, SKUs and quantities") from exc
     except OSError as exc:

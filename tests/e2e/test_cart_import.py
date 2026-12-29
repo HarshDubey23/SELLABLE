@@ -107,6 +107,10 @@ def test_catalog_csv_columns_and_limits():
             ("sku,name,category,stock\nA,Tea,drinks,3", "price_paise (or price_inr)"),
             ("sku,name,category,stock,price_inr,Price_Paise\nA,Tea,drinks,3,10,1000", "both price"),
             ("sku,name,category,stock,price_inr,SKU\nA,Tea,drinks,3,10,B", "duplicate column"),
+            (extra + 'A,Tea,drinks,"1,2",3,X', "Invalid INR amount at row 2"),
+            (extra + 'A,Tea,drinks,"12,99",3,X', "Invalid INR amount at row 2"),
+            (extra + 'A,Tea,drinks,"1,299,00",3,X', "Invalid INR amount at row 2"),
+            (extra + "A,Tea,drinks,10.123,3,X", "Invalid INR amount at row 2"),
             (extra + "A,Tea,drinks,10,3", "row 2"),
             (extra + "A,Tea,drinks,10,3,X\nB,Tea,drinks,10,3,X,Y", "row 3"),
             (extra + "A,Tea,drinks,10,3,X\n" * 5001, "5,000 rows"),
@@ -115,6 +119,18 @@ def test_catalog_csv_columns_and_limits():
             upload(body)
             pw.expect(page.locator("#csvError")).to_contain_text(message)
             pw.expect(page.locator("#basket")).to_contain_text("TEA / drinks")
+
+        for body, message in (
+            ("sku,name,category,price_inr,stock\nT1,Tee,apparel,₹1299,3", "₹1,299"),
+            ('sku,name,category,price_inr,stock\nT1,Tee,apparel,"1,299",3', "₹1,299"),
+            ('sku,name,category,price_inr,stock\nT1,Tee,apparel,"₹1,29,999.50",3', "₹1,29,999.5"),
+        ):
+            page.locator("#resetCart").click()
+            upload(body)
+            pw.expect(page.locator("#source")).to_contain_text("Local CSV")
+            pw.expect(page.locator("#basket .identity > *")).to_have_text([
+                "Tee", "T1 / apparel", f"{message} · 3 in stock"
+            ])
         browser.close()
 
 
@@ -280,7 +296,7 @@ def test_csv_errors_name_the_row_of_the_file():
 
         header = "sku,name,category,price_paise,stock\n"
         put("#file", header + "\n\nTEA,Assam,drinks,11050,3\nTEA,Assam,drinks,11050,3")
-        pw.expect(page.locator("body")).to_contain_text("invalid SKU at row 5.")
+        pw.expect(page.locator("body")).to_contain_text('Duplicate SKU "TEA" at row 5.')
         browser.close()
 
 
@@ -417,4 +433,37 @@ def test_catalog_csv_skips_empty_rows():
 
         upload(header + ",,,,\n,,,,\n")
         pw.expect(errors).to_contain_text("Use at least one product.")
+        browser.close()
+
+
+def test_catalog_csv_names_the_wrong_value():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        errors = page.locator("#csvError")
+
+        for rows, message in (
+            ("A,,drinks,10,3", "Missing name at row 2."),
+            ("A,Tea,,10,3", "Missing category at row 2."),
+            ("A,Tea,drinks,0,3", 'Invalid price "0" at row 2.'),
+            ("A,Tea,drinks,10,-1", 'Invalid stock "-1" at row 2.'),
+            ("A,Tea,drinks,10,ten", 'Invalid stock "ten" at row 2.'),
+            ("A,Tea,drinks,10,", 'Invalid stock "" at row 2.'),
+            (",Tea,drinks,10,3", "Missing SKU at row 2."),
+            ("A B,Tea,drinks,10,3", 'Invalid SKU "A B" at row 2.'),
+            ("A,Tea,drinks,10,3\nA,Tea,drinks,10,3", 'Duplicate SKU "A" at row 3.'),
+            ("A,Tea,drinks,10," + "x" * 50, 'Invalid stock "' + "x" * 40 + '…" at row 2.'),
+            ("A,Tea,drinks,10,<b>x</b>", 'Invalid stock "<b>x</b>" at row 2.'),
+        ):
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv",
+                "buffer": ("sku,name,category,price_inr,stock\n" + rows + "\n").encode()
+            })
+            pw.expect(errors).to_contain_text(message)
+
+        pw.expect(errors.locator("b")).to_have_count(0)
         browser.close()

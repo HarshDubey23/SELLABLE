@@ -113,6 +113,28 @@ def decide(aid, decision):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        # Use the same paths as the existing GET and POST handlers.
+        allowed: tuple[str, ...]
+        if self.path == "/":
+            allowed = ("GET",)
+        elif self.path in ("/mcp", "/reviews", "/decide"):
+            allowed = ("POST",)
+        else:
+            allowed = ()
+        if self.command in allowed or (not allowed and self.command in ("GET", "POST")):
+            return True
+        if not self.allowed():
+            self.reply(403, {"error": "origin or host not allowed"})
+        elif allowed:
+            message = "Use POST for /mcp" if self.path == "/mcp" and self.command == "GET" else "Method not allowed"
+            self.reply(405, {"error": message}, headers={"Allow": ", ".join(allowed)})
+        else:
+            self.reply(404, {"error": "Not found"})
+        return False
+
     def log_message(self, *args):
         pass
 
@@ -127,7 +149,8 @@ class Handler(BaseHTTPRequestHandler):
         for name, header_value in (headers or {}).items():
             self.send_header(name, header_value)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def allowed(self):
         address = f"127.0.0.1:{self.server.server_port}"
@@ -141,8 +164,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         if self.path == "/":
             return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
-        if self.path == "/mcp":
-            return self.reply(405, {"error": "Use POST for /mcp"}, headers={"Allow": "POST"})
         self.reply(404)
 
     def do_POST(self):

@@ -463,3 +463,37 @@ def test_merchant_rejects_deeply_nested_json(merchant_http, capsys, path):
     assert json.loads(raw) == {"error": "Invalid JSON"}
     assert b"[[" not in raw
     assert "Traceback" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("method,path,allow", [
+    ("PUT", "/mcp", "POST"),
+    ("PATCH", "/mcp", "POST"),
+    ("DELETE", "/mcp", "POST"),
+    ("OPTIONS", "/mcp", "POST"),
+    ("GET", "/reviews", "POST"),
+    ("TRACE", "/decide", "POST"),
+    ("POST", "/", "GET"),
+    ("HEAD", "/", "GET"),
+    ("PUT", "/missing", None),
+])
+def test_merchant_unsupported_methods_return_json(merchant_http, method, path, allow):
+    merchant_http.request(method, path)
+    response = merchant_http.getresponse()
+    assert response.status == (405 if allow else 404)
+    assert response.getheader("Content-Type") == "application/json"
+    assert response.getheader("Allow") == allow
+    body = response.read()
+    if method == "HEAD":
+        assert not body
+    else:
+        assert json.loads(body)["error"]
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/missing"])
+def test_merchant_unsupported_methods_check_origin_first(merchant_http, path):
+    merchant_http.request("PUT", path, headers={"Origin": "https://blocked.example"})
+    response = merchant_http.getresponse()
+    assert response.status == 403
+    assert response.getheader("Content-Type") == "application/json"
+    assert response.getheader("Allow") is None
+    assert json.loads(response.read())["error"]
