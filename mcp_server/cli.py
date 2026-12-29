@@ -379,6 +379,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         by_casefold = {k.casefold(): k for k in known}
         requested_categories = [c.strip() for c in a.category]
         requested_forbidden = [c.strip() for c in a.forbid]
+        if "" in requested_categories:
+            ap.error("--category cannot be empty")
+        if "" in requested_forbidden:
+            ap.error("--forbid cannot be empty")
         unknown = sorted({c for c in (requested_categories + requested_forbidden)
                           if c.casefold() not in by_casefold})
         if unknown:
