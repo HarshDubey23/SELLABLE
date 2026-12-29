@@ -690,3 +690,58 @@ def test_loopback_ipv6_starts_without_token_and_prints_bracketed_url(tmp_path):
     if not socket.has_ipv6:
         pytest.skip("IPv6 not supported by Python build")
     _start_and_check_loopback(tmp_path, "::1", socket.AF_INET6)
+
+
+def _method_response(port, method, path, headers=None, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        response = conn.getresponse()
+        return response.status, response.headers, response.read()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("method,path,allow", [
+    ("PUT", "/mcp?ignored=yes", "POST, DELETE, OPTIONS"),
+    ("PATCH", "/", "GET, HEAD, OPTIONS"),
+    ("TRACE", "/health", "GET, HEAD, OPTIONS"),
+    ("BREW", "/stats", "GET, HEAD, OPTIONS"),
+    ("POST", "/index.html", "GET, HEAD, OPTIONS"),
+    ("GET", "/proof", "POST, OPTIONS"),
+    ("DELETE", "/check", "POST, OPTIONS"),
+    ("PUT", "/storefront", "POST, OPTIONS"),
+    ("PUT", "/missing", None),
+])
+def test_unsupported_methods_return_json(sandbox, method, path, allow):
+    status, headers, body = _method_response(sandbox.port, method, path)
+    assert status == (405 if allow else 404)
+    assert headers["Content-Type"] == "application/json"
+    assert headers.get("Allow") == allow
+    assert json.loads(body)["error"]
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/missing", "/proof"])
+def test_unsupported_methods_check_origin_and_token_first(tmp_path, path):
+    s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "fixture-token",
+                              "SELLABLE_ALLOWED_ORIGINS": "https://allowed.example"})
+    try:
+        status, headers, body = _method_response(s.port, "PUT", path, {
+            "Origin": "https://blocked.example", "Authorization": "Bearer wrong"})
+        assert status == 403 and json.loads(body) == {"error": "origin not allowed"}
+        assert headers.get("Allow") is None
+        status, headers, body = _method_response(s.port, "PUT", path)
+        assert status == 401 and json.loads(body) == {"error": "missing or wrong bearer token"}
+        assert headers.get("Allow") is None and headers["WWW-Authenticate"] == "Bearer"
+        status, headers, body = _method_response(s.port, "PUT", path, {"Authorization": "Bearer fixture-token"})
+        assert status == (405 if path == "/mcp" else 404)
+        assert headers.get("Allow") == ("POST, DELETE, OPTIONS" if path == "/mcp" else None)
+        assert json.loads(body)["error"]
+    finally:
+        s.close()
+
+
+def test_unsupported_method_closes_connection_with_unread_body(sandbox):
+    status, headers, body = _method_response(sandbox.port, "PATCH", "/mcp", {"Content-Length": "2"})
+    assert status == 405 and headers["Connection"] == "close"
+    assert json.loads(body)["error"]
