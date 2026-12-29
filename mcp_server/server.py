@@ -812,7 +812,7 @@ def handle_message(msg: dict[str, Any],
                 return _error(req_id, -32602, f"unknown tool: {name}")
             raw_args = params.get("arguments")
             if raw_args is None:
-                args: dict[str, Any] = {}
+                args = {}
             elif not isinstance(raw_args, dict):
                 obs["decision"] = "ERROR"
                 return _result(req_id, {
