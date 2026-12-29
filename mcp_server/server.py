@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import secrets
 import sys
 import time
+import traceback
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
@@ -419,6 +421,49 @@ def tool_list_missions() -> dict[str, Any]:
     return {"missions": ms}
 
 
+def _short(value: Any, limit: int = 40) -> str:
+    # A value from the agent is echoed back shortened, never at full length:
+    # the reason also lands in the audit log.
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _basket_error(items: Any) -> str | None:
+    """Why this basket is refused, naming the line and the mistake, or None if it is fine.
+
+    The same baskets are accepted and refused as the single check this replaced;
+    only the reason got specific, so an agent can fix the line that is wrong.
+    """
+    if not isinstance(items, list):
+        return f"items must be a list of 1 to 20 lines, got {_short(items)}."
+    if not 1 <= len(items) <= 20:
+        return f"the basket needs 1 to 20 lines, got {len(items)}."
+    for n, row in enumerate(items, 1):
+        if not isinstance(row, dict):
+            return (f"line {n}: each line must be an object with only sku and qty, "
+                    f"got {_short(row)}.")
+        missing = [field for field in ("sku", "qty") if field not in row]
+        extra = [field for field in row if field not in ("sku", "qty")]
+        if missing or extra:
+            parts = []
+            if missing:
+                parts.append(" and ".join(missing) + " is missing" if len(missing) == 1
+                             else " and ".join(missing) + " are missing")
+            if extra:
+                names = ", ".join(_short(field) for field in extra[:3])
+                parts.append(f"{names} is not allowed" if len(extra) == 1
+                             else f"{names} are not allowed")
+            return f"line {n}: {'; '.join(parts)}; each line has only sku and qty."
+        if not isinstance(row["sku"], str) or not row["sku"].strip():
+            return f"line {n}: sku must be non-empty text, got {_short(row['sku'])}."
+        if type(row["qty"]) is not int:
+            return (f"line {n}: qty must be an integer from 1 to 50, "
+                    f"got {_short(row['qty'])}.")
+        if not 1 <= row["qty"] <= 50:
+            return f"line {n}: qty must be from 1 to 50, got {_short(row['qty'])}."
+    return None
+
+
 def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
     out = {"decision": "REJECT", "rule_id": "INVALID_BASKET", "reason": reason}
     # The items are not recorded: they failed validation and may be any size or shape.
@@ -437,13 +482,9 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
         return _reject_basket(
             mission_id, "justification must be text of at most 500 characters."
         )
-    if (not isinstance(items, list) or not 1 <= len(items) <= 20 or
-            any(
-                not isinstance(row, dict) or set(row) != {"sku", "qty"} or
-                not isinstance(row["sku"], str) or not row["sku"].strip() or
-                type(row["qty"]) is not int or not 1 <= row["qty"] <= 50 for row in items)):
-        return _reject_basket(mission_id, "Use 1–20 lines with only a SKU and integer quantity "
-                                          "from 1 to 50.")
+    basket_error = _basket_error(items)
+    if basket_error is not None:
+        return _reject_basket(mission_id, basket_error)
     if len({row["sku"].strip().upper() for row in items}) != len(items):
         return _reject_basket(mission_id, "Combine duplicate SKUs.")
     rec = store.missions().get(mission_id)
@@ -655,6 +696,8 @@ TOOL_FUNCS: dict[str, Callable[..., Any]] = {
     "get_policy": lambda: POLICY, "verify_audit_log": store.verify_audit,
 }
 
+_TOOL_SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
+
 
 # ---- JSON-RPC over stdio --------------------------------------------------------------------------
 
@@ -664,6 +707,54 @@ def _result(req_id: Any, result: Any) -> str:
 
 def _error(req_id: Any, code: int, message: str) -> str:
     return json.dumps({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}})
+
+
+def _validate_args(schema: dict[str, Any], arguments: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Validate and normalize top-level tool arguments against `schema`."""
+    props = schema.get("properties", {})
+    for key in arguments:
+        if key not in props:
+            return {}, f"unknown field: {key}"
+
+    required = set(schema.get("required", ()))
+    for field in schema.get("required", ()):
+        if field not in arguments:
+            return {}, f"missing required field: {field}"
+
+    cleaned: dict[str, Any] = {}
+    for key, val in arguments.items():
+        expected = props[key].get("type")
+        if val is None:
+            if key in required:
+                return {}, f"{key} must be {expected or 'a value'}"
+            continue
+        if expected == "string":
+            if not isinstance(val, str):
+                return {}, f"{key} must be string"
+            cleaned[key] = val
+        elif expected == "number":
+            if type(val) is int:
+                cleaned[key] = val
+            elif type(val) is float:
+                if not math.isfinite(val):
+                    return {}, f"{key} must be a finite number"
+                cleaned[key] = val
+            else:
+                return {}, f"{key} must be number"
+        elif expected == "integer":
+            if type(val) is int:
+                cleaned[key] = val
+            elif type(val) is float:
+                if not math.isfinite(val):
+                    return {}, f"{key} must be a finite integer"
+                if not val.is_integer():
+                    return {}, f"{key} must be integer"
+                cleaned[key] = int(val)
+            else:
+                return {}, f"{key} must be integer"
+        else:
+            cleaned[key] = val
+    return cleaned, None
 
 
 def handle_message(msg: dict[str, Any],
@@ -719,16 +810,44 @@ def handle_message(msg: dict[str, Any],
             fn = TOOL_FUNCS.get(name)
             if fn is None:
                 return _error(req_id, -32602, f"unknown tool: {name}")
+            raw_args = params.get("arguments")
+            if raw_args is None:
+                args: dict[str, Any] = {}
+            elif not isinstance(raw_args, dict):
+                obs["decision"] = "ERROR"
+                return _result(req_id, {
+                    "content": [{"type": "text", "text": "arguments must be an object"}],
+                    "isError": True,
+                })
+            else:
+                args = raw_args
+            schema = _TOOL_SCHEMAS.get(name)
+            if name == "propose_purchase":
+                for field in (schema or {}).get("required", ()):
+                    if field not in args:
+                        obs["decision"] = "ERROR"
+                        return _result(req_id, {
+                            "content": [{"type": "text", "text": f"missing required field: {field}"}],
+                            "isError": True,
+                        })
+            elif schema is not None:
+                args, err = _validate_args(schema, args)
+                if err is not None:
+                    obs["decision"] = "ERROR"
+                    return _result(req_id, {
+                        "content": [{"type": "text", "text": err}],
+                        "isError": True,
+                    })
             confirmation = _Confirmation() if ask else None
             token = _confirmation.set(confirmation)
             try:
                 with store.locked():
-                    out = fn(**(params.get("arguments") or {}))
+                    out = fn(**args)
                 if ask and confirmation and confirmation.shown:
                     # Not under the lock: a person may take minutes. The second run checks it all again.
                     confirmation.action = ask(req_id, confirmation.message)
                     with store.locked():
-                        out = fn(**(params.get("arguments") or {}))
+                        out = fn(**args)
                 if isinstance(out, dict):
                     obs["decision"] = (out.get("decision") or out.get("status")
                                        or ("ERROR" if "error" in out else "OK"))
@@ -741,10 +860,14 @@ def handle_message(msg: dict[str, Any],
                 return _result(req_id, {"content": [{"type": "text", "text": json.dumps(
                     out, indent=2, ensure_ascii=False, default=str)}],
                     "structuredContent": out, "isError": bool(refused and "error" in out)})
-            except TypeError as exc:
-                return _error(req_id, -32602, f"invalid arguments: {exc}")
-            except Exception as exc:  # report tool failures to the model instead of crashing
+            except (store.StoreError, store.AuditError) as exc:
+                obs["decision"] = "ERROR"
                 return _result(req_id, {"content": [{"type": "text", "text": f"tool error: {exc}"}],
+                                        "isError": True})
+            except Exception:  # report unexpected failures generically; keep details on stderr
+                obs["decision"] = "ERROR"
+                traceback.print_exc(file=sys.stderr)
+                return _result(req_id, {"content": [{"type": "text", "text": "internal error"}],
                                         "isError": True})
             finally:
                 _confirmation.reset(token)

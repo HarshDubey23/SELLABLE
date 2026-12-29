@@ -4,6 +4,7 @@
     sellable-mcp mission new --budget 2000 --category books --category stationery \
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
+    sellable-mcp mission new --from mission.json
     sellable-mcp mission list
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
@@ -215,18 +216,21 @@ def _run(argv: list[str]) -> int:
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
-    new.add_argument("--budget", type=_rupees("--budget"), required=True, help="budget in rupees")
-    new.add_argument("--max-item-price", type=_rupees("--max-item-price"),
+    new.add_argument("--from", dest="mission_file", action="append",
+                     help="sign a reviewed JSON mission file instead of using flags")
+    new.add_argument("--budget", type=_rupees("--budget"), default=argparse.SUPPRESS,
+                     help="budget in rupees (required without --from)")
+    new.add_argument("--max-item-price", type=_rupees("--max-item-price"), default=argparse.SUPPRESS,
                      help="highest price of one unit in rupees (default: no cap)")
-    new.add_argument("--confirm-over", type=_rupees("--confirm-over"),
+    new.add_argument("--confirm-over", type=_rupees("--confirm-over"), default=argparse.SUPPRESS,
                      help="ask you in your MCP client before placing a basket of this many rupees or "
                           "more; checked per basket, so several smaller baskets are not added up "
                           "(default: never ask)")
-    new.add_argument("--category", action="append", required=True,
-                     help="allowed category (repeatable)")
-    new.add_argument("--forbid", action="append", default=[], help="forbidden category (repeatable)")
-    new.add_argument("--hours", type=float, default=24, help="mission lifetime in hours (default 24)")
-    new.add_argument("--intent", default="", help="describe what the mission should buy")
+    new.add_argument("--category", action="append", default=argparse.SUPPRESS,
+                     help="allowed category (repeatable, required without --from)")
+    new.add_argument("--forbid", action="append", default=argparse.SUPPRESS, help="forbidden category (repeatable)")
+    new.add_argument("--hours", type=float, default=argparse.SUPPRESS, help="mission lifetime in hours (default 24)")
+    new.add_argument("--intent", default=argparse.SUPPRESS, help="describe what the mission should buy")
     command(m, "list", "list signed missions and their status")
     rv = command(m, "revoke", "revoke a signed mission")
     rv.add_argument("mission_id", help="ID of the mission to revoke")
@@ -281,6 +285,9 @@ def _run(argv: list[str]) -> int:
         return demo_main()
     if a.cmd == "doctor":
         return _doctor()
+    if a.cmd == "mission" and a.action == "new":
+        _mission_arguments(ap, a)
+        return _new_mission(ap, a)
     with store.locked():
         return _local(ap, a)
 
@@ -395,60 +402,151 @@ def _doctor() -> int:
     return 1
 
 
-def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
-    """The commands that use the local store."""
-    if a.cmd == "mission" and a.action == "new":
-        # Refuse missions that could never buy anything instead of signing them.
-        from apps.api.products import CATALOG
-        known = sorted({p["category"] for p in CATALOG.values()})
-        by_casefold = {k.casefold(): k for k in known}
-        requested_categories = [c.strip() for c in a.category]
-        requested_forbidden = [c.strip() for c in a.forbid]
-        if "" in requested_categories:
-            ap.error("--category cannot be empty")
-        if "" in requested_forbidden:
-            ap.error("--forbid cannot be empty")
-        unknown = sorted({c for c in (requested_categories + requested_forbidden)
-                          if c.casefold() not in by_casefold})
-        if unknown:
-            ap.error(f"unknown category {', '.join(unknown)}; choose from: {', '.join(known)}")
-        categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
-        forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
-        overlap = [c for c in categories if c in set(forbidden)]
-        if overlap:
-            verb = "is" if len(overlap) == 1 else "are"
-            ap.error(f"{', '.join(overlap)} {verb} both allowed and forbidden")
-        for option, rupees in (("--budget", a.budget), ("--max-item-price", a.max_item_price),
-                               ("--confirm-over", a.confirm_over)):
-            if rupees is not None and rupees * 100 < 1:
-                ap.error(f"{option} must be a positive number of rupees")
-        if not math.isfinite(a.hours * 3600) or a.hours <= 0:
-            ap.error("--hours must be a positive number")
-        if a.hours * 3600 < 1:
-            ap.error("--hours must be at least 1 second (1/3600 hour)")
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> None:
+    """Normalize either source into the existing user-side mission flags."""
+    flags = ("budget", "category", "forbid", "hours", "intent", "max_item_price", "confirm_over")
+    if a.mission_file is not None:
+        path = a.mission_file[0]
+        supplied = [f"--{name.replace('_', '-')}" for name in flags if hasattr(a, name)]
+        if len(a.mission_file) != 1 or supplied:
+            ap.error(f"--from {path!r} requires one file and cannot be mixed with mission flags"
+                     + (f": {', '.join(supplied)}" if supplied else ""))
         try:
-            store.validate_mission_bounds(a.budget, a.hours)
-        except ValueError as exc:
-            ap.error(f"--{exc}")
-        from mcp_server.server import _inr
-        budget_paise = int(a.budget * 100)
-        amount = _inr(budget_paise).removesuffix(".00")
-        max_intent_chars = 500
-        if a.intent and len(a.intent) > max_intent_chars:
-            ap.error(f"--intent must be at most {max_intent_chars} characters")
-        intent = (a.intent if a.intent and a.intent.strip() else
-                  f"Buy {', '.join(categories)} items within {amount}")
-        cap = None if a.max_item_price is None else int(a.max_item_price * 100)
-        confirm_over = None if a.confirm_over is None else int(a.confirm_over * 100)
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"),
+                              object_pairs_hook=_unique_json_object, parse_float=Decimal,
+                              parse_constant=Decimal)
+            if not isinstance(data, dict):
+                raise ValueError("expected a JSON object")
+            unknown = data.keys() - {"budget_inr", "categories", "forbid", "hours", "intent",
+                                     "max_item_price_inr", "confirm_over_inr"}
+            if unknown:
+                raise ValueError(f"unknown key(s): {', '.join(map(repr, sorted(unknown)))}")
+            missing = {"budget_inr", "categories"} - data.keys()
+            if missing:
+                raise ValueError(f"missing required key(s): {', '.join(sorted(missing))}")
+            for key, flag in (("budget_inr", "budget"), ("max_item_price_inr", "max_item_price"),
+                              ("confirm_over_inr", "confirm_over")):
+                if key not in data:
+                    continue
+                amount = data[key]
+                if type(amount) not in (int, Decimal) or not Decimal(amount).is_finite():
+                    raise ValueError(f"{key} must be a finite JSON number in rupees")
+                # Reuse the flag amount parser without a float conversion.
+                setattr(a, flag, _rupees(key)(str(amount)))
+            for key, required in (("categories", True), ("forbid", False)):
+                values = data.get(key, [])
+                if (not isinstance(values, list) or any(not isinstance(v, str) for v in values)
+                        or (required and not values)):
+                    raise ValueError(f"{key} must be {'a nonempty' if required else 'a'} list of strings")
+                # JSON escapes may encode invalid UTF-8 surrogates.
+                for value in values:
+                    try:
+                        value.encode("utf-8")
+                    except UnicodeEncodeError:
+                        raise ValueError(f"{key} must contain valid Unicode strings") from None
+            a.category, a.forbid = data["categories"], data.get("forbid", [])
+            hours = data.get("hours", 24)
+            if type(hours) not in (int, Decimal) or not Decimal(hours).is_finite():
+                raise ValueError("hours must be a finite JSON number")
+            try:
+                a.hours = float(hours)
+            except OverflowError:
+                raise ValueError("hours must be a finite JSON number") from None
+            a.intent = data.get("intent", "")
+            if not isinstance(a.intent, str):
+                raise ValueError("intent must be a string")
+            try:
+                a.intent.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("intent must contain valid Unicode") from None
+        except (OSError, ValueError, InvalidOperation, OverflowError,
+                RecursionError, argparse.ArgumentTypeError) as exc:
+            ap.error(f"--from {path!r}: {exc}")
+    else:
+        missing_flags = [f"--{name}" for name in ("budget", "category") if not hasattr(a, name)]
+        if missing_flags:
+            ap.error(f"the following arguments are required: {', '.join(missing_flags)}")
+    for name, default in (("forbid", []), ("hours", 24), ("intent", ""),
+                          ("max_item_price", None), ("confirm_over", None)):
+        if not hasattr(a, name):
+            setattr(a, name, default)
+
+
+def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
+    def error(key: str, message: str) -> None:
+        if a.mission_file is not None:
+            ap.error(f"--from {a.mission_file[0]!r}: {key}: {message}")
+        ap.error(message)
+
+    # Refuse missions that could never buy anything instead of signing them.
+    from apps.api.products import CATALOG
+    known = sorted({p["category"] for p in CATALOG.values()})
+    by_casefold = {k.casefold(): k for k in known}
+    requested_categories = [c.strip() for c in a.category]
+    requested_forbidden = [c.strip() for c in a.forbid]
+    if "" in requested_categories:
+        error("categories", "--category cannot be empty")
+    if "" in requested_forbidden:
+        error("forbid", "--forbid cannot be empty")
+    unknown = sorted({c for c in (requested_categories + requested_forbidden)
+                      if c.casefold() not in by_casefold})
+    if unknown:
+        # File-provided strings may contain terminal controls; keep flag diagnostics unchanged.
+        displayed = map(repr, unknown) if a.mission_file is not None else unknown
+        error("categories/forbid", f"unknown category {', '.join(displayed)}; choose from: {', '.join(known)}")
+    categories = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_categories))
+    forbidden = list(dict.fromkeys(by_casefold[c.casefold()] for c in requested_forbidden))
+    overlap = [c for c in categories if c in set(forbidden)]
+    if overlap:
+        verb = "is" if len(overlap) == 1 else "are"
+        error("categories/forbid", f"{', '.join(overlap)} {verb} both allowed and forbidden")
+    for option, key, rupees in (("--budget", "budget_inr", a.budget),
+                                ("--max-item-price", "max_item_price_inr", a.max_item_price),
+                                ("--confirm-over", "confirm_over_inr", a.confirm_over)):
+        if rupees is not None and rupees * 100 < 1:
+            error(key, f"{option} must be a positive number of rupees")
+    if not math.isfinite(a.hours * 3600) or a.hours <= 0:
+        error("hours", "--hours must be a positive number")
+    if a.hours * 3600 < 1:
+        error("hours", "--hours must be at least 1 second (1/3600 hour)")
+    try:
+        store.validate_mission_bounds(a.budget, a.hours)
+    except ValueError as exc:
+        error("budget_inr" if str(exc).startswith("budget ") else "hours", f"--{exc}")
+    from mcp_server.server import _inr
+    budget_paise = int(a.budget * 100)
+    amount = _inr(budget_paise).removesuffix(".00")
+    max_intent_chars = 500
+    if a.intent and len(a.intent) > max_intent_chars:
+        error("intent", f"--intent must be at most {max_intent_chars} characters")
+    intent = (a.intent if a.intent and a.intent.strip() else
+              f"Buy {', '.join(categories)} items within {amount}")
+    cap = None if a.max_item_price is None else int(a.max_item_price * 100)
+    confirm_over = None if a.confirm_over is None else int(a.confirm_over * 100)
+    with store.locked():
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours,
                                 max_item_price_paise=cap, confirm_over_paise=confirm_over)
-        _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "max_item_price_paise",
-                                     "confirm_over_paise", "allowed_categories",
-                                     "forbidden_categories", "expires_at")
-                if k in rec})
-        print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
-    elif a.cmd == "mission" and a.action == "list":
+    _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "max_item_price_paise",
+                                 "confirm_over_paise", "allowed_categories",
+                                 "forbidden_categories", "expires_at")
+            if k in rec})
+    print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
+    return 0
+
+
+def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
+    """The commands that use the local store."""
+    if a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
         _print(tool_list_missions())
     elif a.cmd == "mission" and a.action in ("revoke", "inspect") and not a.mission_id.strip():
