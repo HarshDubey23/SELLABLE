@@ -289,7 +289,7 @@ def security_score():
             "detail": chain_reason,
         },
         "policy_rules_registered": {
-            "ok": len(RULE_REGISTRY) == 13,
+            "ok": len(RULE_REGISTRY) == 14,
             "detail": f"{len(RULE_REGISTRY)} rules in the canonical registry",
         },
         "mission_signing_key_configured": {

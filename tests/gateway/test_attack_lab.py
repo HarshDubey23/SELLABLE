@@ -24,6 +24,7 @@ SCENARIO_IDS = [
     "A7_STALE_MANDATE",
     "A8_CART_MUTATION",
     "A9_CROSS_MISSION_REPLAY",
+    "A10_CURRENCY_SWAP",
     "A11_MERCHANT_MISMATCH",
 ]
 
@@ -84,6 +85,7 @@ def test_each_scenario_is_blocked_by_the_layer_it_claims_to_test():
         "A7_STALE_MANDATE": "approval_binding/BINDING_EXPIRED",
         "A8_CART_MUTATION": "approval_binding/SKU_SET_MISMATCH",
         "A9_CROSS_MISSION_REPLAY": "approval_binding/MISSION_MISMATCH",
+        "A10_CURRENCY_SWAP": "approval_binding/CURRENCY_MISMATCH",
         "A11_MERCHANT_MISMATCH": "approval_binding/MERCHANT_MISMATCH",
     }
     actual = {r["id"]: r["blocked_by"] for r in attack_run_all()["results"]}
@@ -113,6 +115,19 @@ def test_cross_mission_replay_passes_the_gateway_before_the_binding_refuses_it()
     assert result["gateway"]["decision"] == "APPROVE"
     assert result["binding_check"]["blocked"] is True
     assert result["binding_check"]["reason"] == "MISSION_MISMATCH"
+    assert result["money_calls"]["boundary_calls"] == 0
+
+
+def test_currency_swap_passes_the_gateway_before_the_binding_refuses_it():
+    from apps.api.attack import attack_run, attack_scenarios
+
+    ids = [s["id"] for s in attack_scenarios()["scenarios"]]
+    assert "A10_CURRENCY_SWAP" in ids
+
+    result = attack_run("A10_CURRENCY_SWAP")
+    assert result["gateway"]["decision"] == "APPROVE"
+    assert result["binding_check"]["blocked"] is True
+    assert result["binding_check"]["reason"] == "CURRENCY_MISMATCH"
     assert result["money_calls"]["boundary_calls"] == 0
 
 

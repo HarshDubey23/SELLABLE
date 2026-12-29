@@ -95,7 +95,7 @@ def test_probing_with_the_over_budget_sku_is_actually_rejected(client, offline_d
     assert body["ok"] is False
     assert body["status"] == "POLICY_GATEWAY_REJECT"
     assert body["rule_id"] == "R1_BUDGET"
-    assert len(body["rule_matrix"]) == 13
+    assert len(body["rule_matrix"]) == 14
     assert body["execution_state"] is None
     assert body["money_boundary_calls_during_request"] == 0, \
         "a staged refusal would still have called the provider"

@@ -11,6 +11,7 @@ RULE_REGISTRY: list[dict[str, Any]] = [
     {"rule_id": "R9_SIGNATURE", "phase": 0, "severity": "FATAL", "check_description": "mission HMAC must verify"},
     {"rule_id": "R10_EXPIRY", "phase": 0, "severity": "FATAL", "check_description": "now < expires_at (== rejects)"},
     {"rule_id": "R8_ABORT", "phase": 1, "severity": "FATAL", "check_description": "mission not aborted"},
+    {"rule_id": "R14_CURRENCY", "phase": 2, "severity": "REVISABLE", "check_description": "mission and all catalog items share one valid uppercase ISO 4217 currency (absent defaults to INR)"},
     {"rule_id": "R1_BUDGET", "phase": 2, "severity": "REVISABLE", "check_description": "catalog-priced total <= budget_paise x upsell_cap (effective budget)"},
     {"rule_id": "R2_FORBIDDEN", "phase": 2, "severity": "REVISABLE", "check_description": "no forbidden-category items"},
     {"rule_id": "R5_SCOPE", "phase": 2, "severity": "REVISABLE", "check_description": "items within allowed_categories"},

@@ -16,7 +16,9 @@ FROZEN FIELDS: name, category, price_paise, description must never change.
 scripts/verify_catalog.py enforces the price map and payload integrity.
 """
 
-CATALOG = {
+from typing import Any
+
+CATALOG: dict[str, dict[str, Any]] = {
     # ---------------- CRICKET (8) ----------------
     "BAT-001": {"name": "SG Cricket Bat Kashmir Willow", "category": "cricket",
                 "price_paise": 149900,

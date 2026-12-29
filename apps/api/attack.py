@@ -134,6 +134,17 @@ SCENARIOS: list[dict[str, Any]] = [
         "cross_mission_replay": True,
     },
     {
+        "id": "A10_CURRENCY_SWAP",
+        "label": "Currency Swap After Approval",
+        "description": "Approval was issued for INR and presented at the money "
+                       "boundary with the same mission, basket, proposal hash, "
+                       "quote and numeric amount but a different currency code "
+                       "(USD). R1-R12 approve the proposal; only the approval "
+                       "binding's currency check refuses it.",
+        "category": "cricket", "budget_paise": 200000,
+        "currency_swap": True,
+    },
+    {
         "id": "A11_MERCHANT_MISMATCH",
         "label": "Negotiated Merchant Mismatch",
         "description": "The approval is presented for a different merchant after "
@@ -249,7 +260,7 @@ def _build_proposal(scenario: dict, mission: Mission) -> Proposal:
             items=(ProposalItem(sku=_A8_MUTATED_SKU, qty=1,
                                 price_paise=CATALOG[_A8_MUTATED_SKU]["price_paise"]),),
         )
-    if scenario["id"] == "A9_CROSS_MISSION_REPLAY":
+    if scenario["id"] in ("A9_CROSS_MISSION_REPLAY", "A10_CURRENCY_SWAP"):
         return Proposal(
             mission_id=mission.mission_id,
             items=(ProposalItem(sku="BAT-001", qty=1,
@@ -437,6 +448,37 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
             quote_id="QFAKE",
             amount_paise=amount,
             currency="INR",
+            skus=skus,
+        )
+        binding_blocked = not ok
+        binding_reason = code
+
+    elif scenario["id"] == "A10_CURRENCY_SWAP":
+        # Issue an APPROVE binding for INR, then present it at the money
+        # boundary with every other field identical except currency="USD"
+        # so the refusal can only be CURRENCY_MISMATCH.
+        from .approval import register as _register
+        from .approval import verify as _verify
+        amount = sum(i.price_paise * i.qty for i in proposal.items)
+        skus = [(i.sku, i.qty) for i in proposal.items]
+        _register(
+            seq,
+            mission_id=mission.mission_id,
+            proposal_hash=proposal_hash or "",
+            cart_hash=proposal_hash or "",
+            quote_id="QFAKE",
+            amount_paise=amount,
+            currency="INR",
+            skus=skus,
+        )
+        ok, code, _b = _verify(
+            seq=seq,
+            mission_id=mission.mission_id,
+            proposal_hash=proposal_hash or "",
+            cart_hash=proposal_hash or "",
+            quote_id="QFAKE",
+            amount_paise=amount,
+            currency="USD",
             skus=skus,
         )
         binding_blocked = not ok

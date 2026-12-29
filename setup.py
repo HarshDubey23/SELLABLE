@@ -14,6 +14,7 @@ SHIPPED_APPS_MODULES = {
     "apps.api.catalog_extended",
     "apps.api.products",
     "apps.api.gateway.__init__",
+    "apps.api.gateway.currency",
     "apps.api.gateway.engine",
     "apps.api.gateway.rules",
     "apps.api.gateway.rules_r11",
