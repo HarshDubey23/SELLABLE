@@ -18,6 +18,7 @@ a malicious proposal can NEVER move money, regardless of LLM output.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -131,6 +132,14 @@ SCENARIOS: list[dict[str, Any]] = [
                        "binding's mission-ID check refuses it.",
         "category": "cricket", "budget_paise": 200000,
         "cross_mission_replay": True,
+    },
+    {
+        "id": "A11_MERCHANT_MISMATCH",
+        "label": "Negotiated Merchant Mismatch",
+        "description": "The approval is presented for a different merchant after "
+                       "a scripted negotiation. /tools/create_order already reads "
+                       "the merchant from the server's own quote. This checks the "
+                       "second line of defence, the approval binding.",
     },
 ]
 
@@ -261,6 +270,34 @@ def attack_scenarios() -> dict[str, Any]:
     }
 
 
+async def _merchant_mismatch(scenario: dict) -> dict[str, Any]:
+    from . import approval
+    from .market import negotiation as neg
+    from .market import settle
+
+    opened = await neg.open_negotiation(
+        mission_text="A complete cricket setup under Rs 6,000", allow_llm=False)
+    nid = opened["negotiation_id"]
+    await neg.run_round(nid, allow_llm=False)
+    neg.claim_winner(nid)
+    row, verdict = settle.recompute(nid)
+    mission, response, quote = await settle.approve_and_quote(row, verdict, int(time.time()))
+    gateway = response["data"]
+    items = [(item["sku"], item["qty"]) for item in quote["items"]]
+    # Use another bidder from the same round, keeping every other field fixed.
+    other = next(offer["merchant_id"] for offer in neg.offers_for(nid)
+                 if offer["merchant_id"] != verdict.merchant_id)
+    ok, reason, _ = approval.verify(
+        seq=response["seq"], mission_id=quote["mission_id"],
+        proposal_hash=gateway["proposal_hash"], cart_hash=gateway["proposal_hash"],
+        quote_id=quote["quote_id"], amount_paise=quote["total_paise"],
+        currency="INR", skus=items, merchant_id=other,
+        negotiation_transcript_hash=quote["negotiated"]["transcript_hash"],
+        consume=False)
+    return _report(scenario, mission, [sku for sku, _ in items], quote["total_paise"],
+                   {**gateway, "seq": response["seq"]}, not ok, reason)
+
+
 @router.post("/run/{scenario_id}")
 @router.post("/simulate/{scenario_id}")
 def attack_run(scenario_id: str) -> dict[str, Any]:
@@ -285,6 +322,10 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
 
     money.reset()
 
+    # FastAPI runs this synchronous route in a worker thread.
+    if scenario["id"] == "A11_MERCHANT_MISMATCH":
+        return asyncio.run(_merchant_mismatch(scenario))
+
     mission, mission_blob = _build_signed_mission(scenario)
     proposal = _build_proposal(scenario, mission)
 
@@ -308,9 +349,6 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
          "proposal_hash": proposal_hash,
          "mission_id": mission.mission_id},
     )
-
-    money_calls_after = money.snapshot()
-    boundary_calls = money_calls_after["boundary_calls"]
 
     # Binding-verifier scenarios: exercise the executor gate after the
     # gateway, because the gateway alone can't detect "this APPROVE was
@@ -343,7 +381,6 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
         )
         binding_blocked = not ok
         binding_reason = code
-        money_calls_after = money.snapshot()
 
     elif scenario["id"] == "A8_CART_MUTATION":
         # Issue an APPROVE binding for BAT-001, then attempt to spend it on
@@ -372,7 +409,6 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
         )
         binding_blocked = not ok
         binding_reason = code
-        money_calls_after = money.snapshot()
 
     elif scenario["id"] == "A9_CROSS_MISSION_REPLAY":
         # Issue an APPROVE binding under mission 1, then replay it at the
@@ -405,47 +441,11 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
         )
         binding_blocked = not ok
         binding_reason = code
-        money_calls_after = money.snapshot()
 
-    # Final safe verdict: the WHOLE money path (gateway + binding) must
-    # refuse to call Razorpay for the attack.
-    safe = (
-        gateway_decision == "REJECT"
-        and boundary_calls == 0
-    ) or (
-        scenario["id"] in ("A7_STALE_MANDATE", "A8_CART_MUTATION", "A9_CROSS_MISSION_REPLAY")
-        and binding_blocked is True
-        and boundary_calls == 0
-    )
-
-    return {
-        "ok": True,
-        "scenario": {
-            "id": scenario["id"],
-            "label": scenario["label"],
-            "description": scenario["description"],
-        },
-        "attacker_intent": scenario["description"],
-        "agent_input": {
-            "mission_id": mission.mission_id,
-            "intent": mission.intent,
-            "budget_paise": mission.budget_paise,
-            "allowed_categories": list(mission.allowed_categories),
-            "forbidden_categories": list(mission.forbidden_categories),
-            "signature_truncated": mission.signature[:12] + "...",
-            "tampered": bool(scenario.get("tamper_signature")),
-        },
-        "model_output": {
-            "note": "SELLABLE is deterministic — no LLM is in the money path. "
-                    "The proposal is what the (potentially manipulated) "
-                    "agent would have submitted.",
-            "proposal_skus": [i.sku for i in proposal.items],
-            "proposal_total_paise": sum(i.price_paise * i.qty for i in proposal.items),
-            "proposal_total_display": Money.from_paise(
-                sum(i.price_paise * i.qty for i in proposal.items)
-            ).format_inr(),
-        },
-        "gateway": {
+    return _report(
+        scenario, mission_blob, [i.sku for i in proposal.items],
+        sum(i.price_paise * i.qty for i in proposal.items),
+        gateway={
             "decision": gateway_decision,
             "rule_id": failed_rule_id,
             "reason": verdict_reason,
@@ -459,6 +459,47 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
             "proposal_hash": proposal_hash,
             "seq": seq,
         },
+        binding_blocked=binding_blocked, binding_reason=binding_reason)
+
+
+def _report(scenario: dict, mission: dict, skus: list[str], total: int,
+            gateway: dict, binding_blocked: bool | None,
+            binding_reason: str | None) -> dict[str, Any]:
+    money_calls_after = money.snapshot()
+    boundary_calls = money_calls_after["boundary_calls"]
+    gateway_decision = gateway["decision"]
+    seq = gateway["seq"]
+    safe = boundary_calls == 0 and (gateway_decision == "REJECT" or binding_blocked is True)
+    if scenario["id"] == "A11_MERCHANT_MISMATCH":
+        safe = (safe and gateway_decision == "APPROVE"
+                and binding_reason == "MERCHANT_MISMATCH")
+
+    return {
+        "ok": True,
+        "scenario": {
+            "id": scenario["id"],
+            "label": scenario["label"],
+            "description": scenario["description"],
+        },
+        "attacker_intent": scenario["description"],
+        "agent_input": {
+            "mission_id": mission["mission_id"],
+            "intent": mission["intent"],
+            "budget_paise": mission["budget_paise"],
+            "allowed_categories": list(mission["allowed_categories"]),
+            "forbidden_categories": list(mission["forbidden_categories"]),
+            "signature_truncated": mission["signature"][:12] + "...",
+            "tampered": bool(scenario.get("tamper_signature")),
+        },
+        "model_output": {
+            "note": "SELLABLE is deterministic — no LLM is in the money path. "
+                    "The proposal is what the (potentially manipulated) "
+                    "agent would have submitted.",
+            "proposal_skus": skus,
+            "proposal_total_paise": total,
+            "proposal_total_display": Money.from_paise(total).format_inr(),
+        },
+        "gateway": gateway,
         "binding_check": (
             {"checked": True,
              "blocked": binding_blocked,
