@@ -1075,6 +1075,10 @@ def test_cli_config_with_uv_uses_uvx(monkeypatch):
 
 
 @pytest.mark.parametrize("args, message", [
+    (["--budget", "500", "--category", ""], "--category cannot be empty"),
+    (["--budget", "500", "--category", "  "], "--category cannot be empty"),
+    (["--budget", "500", "--category", "books", "--forbid", ""], "--forbid cannot be empty"),
+    (["--budget", "500", "--category", "books", "--forbid", "  "], "--forbid cannot be empty"),
     (["--budget", "2000", "--category", "toyz"], "unknown category toyz"),
     (["--budget", "2000", "--category", "books", "--forbid", "electronic"],
      "unknown category electronic"),
