@@ -64,7 +64,7 @@ def test_json_log_covers_unknown_and_failing_tools(monkeypatch, capsys):
     resp = _call("boom_tool")
     assert resp["result"]["isError"] is True
     records = _lines(capsys)
-    assert [r["tool"] for r in records] == ["no_such_tool", "boom_tool"]
+    assert [r["tool"] for r in records] == ["<unknown>", "boom_tool"]
     assert [r["decision"] for r in records] == ["ERROR", "ERROR"]
     assert [r["rule_id"] for r in records] == [None, None]
 
@@ -115,3 +115,57 @@ def test_otel_enabled_but_package_missing_is_noop(monkeypatch, capsys):
     resp = _call("fake_tool")
     assert resp["result"]["structuredContent"]["decision"] == "APPROVE"
     assert capsys.readouterr().err == ""
+
+
+def test_span_exit_failure_does_not_hide_paid_order(monkeypatch, capsys):
+    monkeypatch.delenv("SELLABLE_LOG_FORMAT", raising=False)
+    monkeypatch.setenv("SELLABLE_OTEL", "1")
+
+    class FakeSpan:
+        def set_attribute(self, key, value):
+            pass
+
+    class FakeTracer:
+        @contextmanager
+        def start_as_current_span(self, name):
+            yield FakeSpan()
+            raise OSError("span close failed")
+
+    fake = types.ModuleType("opentelemetry")
+    fake.trace = types.SimpleNamespace(get_tracer=lambda name: FakeTracer())
+    monkeypatch.setitem(sys.modules, "opentelemetry", fake)
+    monkeypatch.setitem(
+        server.TOOL_FUNCS, "place_order", lambda: {"status": "PAID"}
+    )
+    resp = _call("place_order")
+    assert resp["result"]["structuredContent"] == {"status": "PAID"}
+    assert capsys.readouterr().err == ""
+
+
+def test_unknown_tool_uses_fixed_name_in_log_and_span(monkeypatch, capsys):
+    monkeypatch.setenv("SELLABLE_LOG_FORMAT", "json")
+    monkeypatch.setenv("SELLABLE_OTEL", "1")
+    spans = []
+
+    class FakeSpan:
+        def __init__(self):
+            self.attributes = {}
+
+        def set_attribute(self, key, value):
+            self.attributes[key] = value
+
+    class FakeTracer:
+        @contextmanager
+        def start_as_current_span(self, name):
+            span = FakeSpan()
+            spans.append((name, span))
+            yield span
+
+    fake = types.ModuleType("opentelemetry")
+    fake.trace = types.SimpleNamespace(get_tracer=lambda name: FakeTracer())
+    monkeypatch.setitem(sys.modules, "opentelemetry", fake)
+    _call("x" * 5000)
+    records = _lines(capsys)
+    assert [r["tool"] for r in records] == ["<unknown>"]
+    assert [name for name, span in spans] == ["tool.<unknown>"]
+    assert spans[0][1].attributes["tool"] == "<unknown>"
