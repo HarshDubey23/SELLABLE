@@ -158,7 +158,9 @@ def test_no_question_without_a_threshold_or_below_it(person, over):
 def test_the_agent_cannot_answer_for_the_person(person, name):
     p, home = person
     reply = p.place(p.approve(_mission(home, 100)), **{name: "accept"})
-    assert reply["error"]["code"] == -32602
+    result = reply["result"]
+    assert result["isError"] is True
+    assert name in result["content"][0]["text"]
     assert p.orders() == []
 
 
