@@ -802,3 +802,76 @@ def test_staged_vercel_handler_resolves_route_before_method_gate(tmp_path):
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+# Issue #455 regression tests: sandbox category and forbid normalization.
+@pytest.mark.parametrize("category", ["stationery", "Stationery", "STATIONERY",
+                                     "%20stationery%20", "%20Stationery%20"])
+def test_sandbox_normalizes_category_case_and_spaces(sandbox, category):
+    sid = _init(sandbox, f"/mcp?category={category}")
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["stationery"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+
+def test_sandbox_normalizes_repeated_categories(sandbox):
+    sid = _init(sandbox, "/mcp?category=books&category=Stationery")
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["books", "stationery"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+
+@pytest.mark.parametrize(("path", "expected"), [
+    ("/mcp?category=books&category=unknown", ["books"]),
+    ("/mcp?category=unknown", ["books"]),
+])
+def test_sandbox_ignores_unknown_categories(sandbox, path, expected):
+    sid = _init(sandbox, path)
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == expected
+    assert mission["forbidden_categories"] == ["electronics"]
+
+
+@pytest.mark.parametrize("forbid", ["stationery", "Stationery", "STATIONERY",
+                                   "%20stationery%20", "%20Stationery%20"])
+def test_sandbox_normalizes_forbid_case_and_spaces(sandbox, forbid):
+    sid = _init(sandbox, f"/mcp?category=books&forbid={forbid}")
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["stationery"]
+
+
+@pytest.mark.parametrize("path", [
+    "/mcp?category=books&forbid=unknown",
+    "/mcp?category=books&forbid=unknown&forbid=invalid",
+    "/mcp?category=books&forbid=%20%20",
+    "/mcp?category=books&forbid=",
+])
+def test_sandbox_forbid_unknown_restores_default_electronics(sandbox, path):
+    sid = _init(sandbox, path)
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["electronics"]
+
+
+@pytest.mark.parametrize("path", [
+    "/mcp?category=books&forbid=stationery&forbid=unknown",
+    "/mcp?category=books&forbid=Stationery&forbid=unknown",
+])
+def test_sandbox_forbid_mixed_keeps_recognized_entries(sandbox, path):
+    sid = _init(sandbox, path)
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["books"]
+    assert mission["forbidden_categories"] == ["stationery"]
+
+
+def test_sandbox_restored_forbidden_category_rejects_proposal(sandbox):
+    sid = _init(sandbox, "/mcp?category=electronics&forbid=unknown&budget=100000")
+    mission = sandbox.tool(sid, "list_missions")["missions"][0]
+    assert mission["allowed_categories"] == ["electronics"]
+    assert mission["forbidden_categories"] == ["electronics"]
+    sku = sandbox.tool(sid, "search_catalog", category="electronics", max_results=1)["results"][0]["sku"]
+    result = sandbox.tool(sid, "propose_purchase", mission_id=mission["mission_id"],
+                         items=[{"sku": sku, "qty": 1}])
+    assert result["decision"] == "REJECT"
+    assert result["rule_id"] == "R2_FORBIDDEN"

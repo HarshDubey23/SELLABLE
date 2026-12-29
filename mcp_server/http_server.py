@@ -59,8 +59,37 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
             return default
     budget_inr = ints("budget", 2000, 100, 100000)
     hours = ints("hours", 2, 1, 24)
-    allowed = [c for c in q.get("category", ["books", "stationery"]) if c in CATEGORIES] or ["books"]
-    forbid = [c for c in q.get("forbid", ["electronics"]) if c in CATEGORIES and c not in allowed]
+    by_casefold = {name.casefold(): name for name in CATEGORIES}
+    # Normalize allowed categories: trim, case-fold, keep catalog spelling,
+    # drop unknown values, preserving URL order (repeated values retained).
+    allowed: list[str] = []
+    for raw in q.get("category", ["books", "stationery"]):
+        canonical = by_casefold.get(raw.strip().casefold())
+        if canonical is not None:
+            allowed.append(canonical)
+    if not allowed:
+        allowed = ["books"]
+    # Normalize forbidden categories the same way. Distinguish an absent
+    # forbid= parameter from a supplied one: an absent parameter keeps the
+    # historical default list (electronics) with overlap filtering, while a
+    # supplied value that yields no recognized category restores the default
+    # electronics restriction WITHOUT overlap filtering, so an unrecognized
+    # forbid can never relax the mission below the default.
+    supplied_forbid = q.get("forbid")
+    if supplied_forbid is None:
+        recognized_forbid = ["electronics"]
+        forbid = [c for c in recognized_forbid if c not in allowed]
+    else:
+        recognized_forbid: list[str] = []
+        for raw in supplied_forbid:
+            canonical = by_casefold.get(raw.strip().casefold())
+            if canonical is not None:
+                recognized_forbid.append(canonical)
+        if recognized_forbid:
+            forbid = [c for c in recognized_forbid if c not in allowed]
+        else:
+            # No supplied forbid value was recognized: restore the default restriction.
+            forbid = ["electronics"]
     os.environ["SELLABLE_HOME"] = str(home)
     intent = f"Sandbox: buy {', '.join(allowed)} items within ₹{budget_inr:,}"
     return store.new_mission(intent=intent, budget_paise=budget_inr * 100, allowed=allowed,
