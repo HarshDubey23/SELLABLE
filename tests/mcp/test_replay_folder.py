@@ -106,3 +106,74 @@ def test_folder_runs_mixed_case_json_extensions(tmp_path, monkeypatch, capsys):
     assert status == 0 and not err
     assert [r["file"] for r in rows[:-1]] == ["A.JSON"]
     assert rows[-1] == {"summary": {"matched": 1, "failed": 0}}
+
+
+@pytest.mark.parametrize(("path", "value", "message"), [
+    (("budget_inr",), ..., "missing field: budget_inr"),
+    (("PRIVATE_NOTE",), "PRIVATE_VALUE", "unexpected field"),
+    (("budget_inr",), "PRIVATE_VALUE", "budget_inr must be"),
+    (("expected",), "PRIVATE_VALUE", "expected must be"),
+    (("catalog",), [], "catalog must contain"),
+    (("catalog", 0, "price_paise"), "PRIVATE_VALUE", "catalog, row 1: price_paise"),
+    (("items", 0, "sku"), "PRIVATE_VALUE", "items, row 1: sku"),
+    (("items", 0, "qty"), 0, "items, row 1: qty"),
+    (("allowed",), "PRIVATE_VALUE", "allowed must name a category"),
+    (("schema",), "PRIVATE_VALUE", "schema must be"),
+    (("total_paise",), False, "total_paise must be"),
+    (("catalog", 0, "stock"), -1, "catalog, row 1: stock"),
+    (("catalog", 0, "category"), " ", "catalog, row 1: category"),
+    (("catalog", 0, "sku"), "PRIVATE VALUE", "catalog, row 1: invalid sku"),
+    (("catalog", 0, "PRIVATE_NOTE"), "PRIVATE_VALUE", "catalog, row 1: unexpected field"),
+    (("items", 0, "qty"), ..., "items, row 1: missing field: qty"),
+    (("items", 0, "sku"), ["PRIVATE_VALUE"], "items, row 1: sku"),
+    (("items", 0, "qty"), True, "items, row 1: qty"),
+])
+def test_replay_field_diagnostics(tmp_path, monkeypatch, capsys, path, value, message):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    target = cart
+    for key in path[:-1]:
+        target = target[key]
+    if value is ...:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    fixture = tmp_path / "case.json"
+    fixture.write_text(json.dumps(cart), encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, fixture)
+    assert status == 2 and not rows
+    assert message in err
+    assert "PRIVATE_VALUE" not in err and "PRIVATE_NOTE" not in err
+
+
+def test_replay_folder_field_diagnostics(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "good.json").write_text(json.dumps(cart), encoding="utf-8")
+    cart["items"][0]["sku"] = "PRIVATE_VALUE"
+    (tmp_path / "bad.json").write_text(json.dumps(cart), encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path)
+    assert status == 1 and not err
+    assert "items, row 1: sku" in rows[0]["error"]
+    assert "PRIVATE_VALUE" not in str(rows)
+    assert rows[1]["matched"] and rows[1]["audit_ok"]
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 1}}
+
+
+@pytest.mark.parametrize("field", ["catalog", "items"])
+def test_replay_duplicate_sku_diagnostic(tmp_path, monkeypatch, capsys, field):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    entries = cart[field]
+    entries.append(dict(entries[0]))
+    fixture = tmp_path / "case.json"
+    fixture.write_text(json.dumps(cart), encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, fixture)
+    assert status == 2 and not rows
+    assert f"{field}, row {len(entries)}" in err and "sku" in err
+    assert entries[0]["sku"] not in err
+
+
+def test_replay_proposal_field_diagnostics(tmp_path, monkeypatch, capsys):
+    proposal = tmp_path / "proposal.json"
+    proposal.write_text(json.dumps([{"sku": "PRIVATE_VALUE", "qty": 1}]), encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, SAMPLE, "--proposal", proposal)
+    assert status == 2 and not rows
+    assert "proposal, row 1: sku" in err and "PRIVATE_VALUE" not in err
