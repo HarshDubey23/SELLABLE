@@ -5,7 +5,6 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import MagicMock
 
 from eval.llm_injection.adapters import ADAPTERS, get_adapter
 from eval.llm_injection.cases import build_cases
