@@ -187,6 +187,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = f"sellable-mcp/{core.SERVER_INFO['version']}"
     sandbox = False
     token = ""
+    private_home: Path | None = None
     origins: tuple[str, ...] = ()  # empty: only pages served from this machine
 
     # ---- helpers ----
@@ -431,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(503, json.dumps({"error": "too many sessions, try again soon"}),
                                       headers={"Retry-After": "60"})
                 sid = secrets.token_urlsafe(18)
-                home = Path(tempfile.mkdtemp(prefix="sbx_", dir=_root())) if self.sandbox else _private_home()
+                home = Path(tempfile.mkdtemp(prefix="sbx_", dir=_root())) if self.sandbox else (self.private_home or _private_home())
                 if self.sandbox:
                     try:
                         _sign_demo_mission(home, parse_qs(url.query))
@@ -562,6 +563,7 @@ def _format_host(host: str) -> str:
 def run(host: str = "127.0.0.1", port: int = 8765, sandbox: bool = False) -> None:
     _trusted_proxy_hops()  # refuse a bad value before the port is bound
     Handler.sandbox = sandbox
+    Handler.private_home = _private_home()
     Handler.token = os.environ.get("SELLABLE_MCP_TOKEN", "")
     # Without a token, the Origin header is all that separates the user from any website they visit.
     default = "*" if sandbox or Handler.token else ""
