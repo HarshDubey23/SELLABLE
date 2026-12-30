@@ -1081,7 +1081,7 @@ def test_audit_rows_leave_out_a_status_the_event_does_not_have():
     from mcp_server.cli import _audit_rows
 
     [row] = _audit_rows([{"body": {"type": "SOMETHING_NEW", "seq": 0, "ts": 0}}], 0, None)
-    assert "status" not in row and "amount" not in row
+    assert row["status"] is None and "amount" not in row
 
 
 @pytest.mark.parametrize("on_path", [True, False])

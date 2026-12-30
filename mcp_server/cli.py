@@ -147,9 +147,7 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
         row = {"seq": b.get("seq"),
                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
                "type": b["type"], "actor": b.get("by", "agent"),
-               "mission_id": b.get("mission_id")}
-        if status := _audit_status(b):
-            row["status"] = status
+               "mission_id": b.get("mission_id"), "status": _audit_status(b)}
         for field in ("amount_paise", "total_paise", "budget_paise"):
             if field in b:
                 row["amount"] = _inr(b[field])
