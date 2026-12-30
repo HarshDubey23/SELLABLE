@@ -936,3 +936,114 @@ def test_sandbox_restored_forbidden_category_rejects_proposal(sandbox):
                          items=[{"sku": sku, "qty": 1}])
     assert result["decision"] == "REJECT"
     assert result["rule_id"] == "R2_FORBIDDEN"
+
+
+@pytest.mark.parametrize("version", ["2025-06-18", "2025-03-26", "2024-11-05"])
+def test_protocol_version_header_accepts_negotiated_version(sandbox, version):
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": version, "capabilities": {},
+                       "clientInfo": {"name": "pytest", "version": "1"}}}
+    status, headers, body = sandbox.post(init)
+    assert status == 200 and body["result"]["protocolVersion"] == version
+    sid = headers["Mcp-Session-Id"]
+
+    st, _, _ = sandbox.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid,
+                            headers={"MCP-Protocol-Version": version})
+    assert st == 202
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                headers={"mcp-protocol-version": version})
+    assert st == 200 and reply["result"] == {}
+    del_status, _, _ = _method_response(sandbox.port, "DELETE", "/mcp",
+                                        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": version})
+    assert del_status == 204
+
+
+@pytest.mark.parametrize("bad_version", ["1999-01-01", "", "   ", "2025-06-18 extra"])
+def test_unsupported_protocol_version_header_returns_400(sandbox, bad_version):
+    sid = _init(sandbox)
+    status, headers, body = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                         headers={"MCP-Protocol-Version": bad_version})
+    assert status == 400
+    assert headers["Content-Type"] == "application/json"
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+
+    # Bad header on DELETE must not destroy the active session.
+    del_status, _, del_body = _method_response(
+        sandbox.port, "DELETE", "/mcp",
+        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": bad_version})
+    assert del_status == 400 and "MCP-Protocol-Version" in json.loads(del_body)["error"]
+
+    # Session is still alive when using a missing header (treated as 2025-03-26).
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 3, "method": "ping"}, sid)
+    assert st == 200 and reply["result"] == {}
+
+
+def test_unsupported_protocol_version_on_initialize_does_not_create_session(sandbox):
+    with urllib.request.urlopen(sandbox.base + "/stats", timeout=5) as resp:
+        active_before = json.loads(resp.read())["active_sessions"]
+    status, headers, body = sandbox.post(INIT, headers={"MCP-Protocol-Version": "1999-01-01"})
+    assert status == 400
+    assert "Mcp-Session-Id" not in headers
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+    with urllib.request.urlopen(sandbox.base + "/stats", timeout=5) as resp:
+        assert json.loads(resp.read())["active_sessions"] == active_before
+
+
+@pytest.mark.parametrize("wrong_version", ["2025-03-26", "2024-11-05"])
+def test_mismatched_protocol_version_header_returns_400(sandbox, wrong_version):
+    sid = _init(sandbox)  # negotiates 2025-06-18
+    status, _, body = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                   headers={"MCP-Protocol-Version": wrong_version})
+    assert status == 400
+    assert "does not match session version" in json.loads(body)["error"]
+
+    del_status, _, del_body = _method_response(
+        sandbox.port, "DELETE", "/mcp",
+        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": wrong_version})
+    assert del_status == 400 and "does not match session version" in json.loads(del_body)["error"]
+
+    # Session remains valid when called with its negotiated version.
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 3, "method": "ping"}, sid,
+                                headers={"MCP-Protocol-Version": "2025-06-18"})
+    assert st == 200 and reply["result"] == {}
+
+
+def test_duplicate_protocol_version_header_returns_400(sandbox):
+    sid = _init(sandbox)
+    payload = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}).encode()
+    request = (
+        b"POST /mcp HTTP/1.1\r\n"
+        b"Host: 127.0.0.1\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Mcp-Session-Id: {sid}\r\n".encode()
+        + b"MCP-Protocol-Version: 2025-06-18\r\n"
+        + b"MCP-Protocol-Version: 1999-01-01\r\n"
+        + f"Content-Length: {len(payload)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
+        + payload
+    )
+    with socket.create_connection(("127.0.0.1", sandbox.port), timeout=5) as conn:
+        conn.sendall(request)
+        response = bytearray()
+        while chunk := conn.recv(4096):
+            response.extend(chunk)
+    head, _, body = bytes(response).partition(b"\r\n\r\n")
+    assert head.split(b" ", 2)[1] == b"400"
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+
+
+def test_protocol_version_check_runs_after_origin_and_auth(tmp_path):
+    s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "fixture-token",
+                              "SELLABLE_ALLOWED_ORIGINS": "https://allowed.example"})
+    try:
+        st, _, body = s.post(INIT, headers={"Origin": "https://blocked.example",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 403 and json.loads(body) == {"error": "origin not allowed"}
+        st, _, body = s.post(INIT, headers={"Authorization": "Bearer wrong",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 401 and json.loads(body) == {"error": "missing or wrong bearer token"}
+        st, _, body = s.post(INIT, headers={"Authorization": "Bearer fixture-token",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 400 and "MCP-Protocol-Version" in json.loads(body)["error"]
+    finally:
+        s.close()
