@@ -125,7 +125,6 @@ def test_sqlite_still_verifies_every_append(tmp_path, monkeypatch):
 
 
 def test_fallback_compares_bytes_even_with_unchanged_metadata(log, monkeypatch):
-    monkeypatch.setattr(store, "_trust_change_time", lambda: False)
     seed(log, 5)
     store.append_audit({"type": "FIRST"})
     before = log.stat()
@@ -157,3 +156,45 @@ def test_locked_concurrent_appends_keep_one_chain(log):
     report = store.verify_audit()
     assert report["ok"] and report["entries"] == 40
     assert [entry["body"]["seq"] for entry in store.audit_entries()] == list(range(40))
+
+
+def test_two_plain_appends_with_windows_ctime_mismatch(log, monkeypatch):
+    """Path stat and descriptor stat need not agree on Windows ctime."""
+    from types import SimpleNamespace
+
+    original_stat = type(log).stat
+
+    def path_stat(path, *args, **kwargs):
+        stat = original_stat(path, *args, **kwargs)
+        if path == log:
+            return SimpleNamespace(st_dev=stat.st_dev, st_ino=stat.st_ino,
+                                   st_size=stat.st_size, st_mtime_ns=stat.st_mtime_ns,
+                                   st_ctime_ns=stat.st_ctime_ns + 100)
+        return stat
+
+    monkeypatch.setattr(type(log), "stat", path_stat)
+    first = store.append_audit({"type": "FIRST"})
+    second = store.append_audit({"type": "SECOND"})
+    assert second["prev"] == first["hash"]
+    assert second["body"]["seq"] == 1
+    assert store.verify_audit()["entries"] == 2
+
+
+def test_coarse_posix_timestamps_cannot_hide_same_size_tampering(log, monkeypatch):
+    seed(log, 5)
+    original_identity = store._identity
+
+    def coarse_identity(stat):
+        dev, inode, size, _, _ = original_identity(stat)
+        # Both writes occur within a single observable filesystem tick.
+        return dev, inode, size, 1_000_000_000, 1_000_000_000
+
+    monkeypatch.setattr(store, "_identity", coarse_identity)
+    store.append_audit({"type": "FIRST"})
+    before = coarse_identity(log.stat())
+    damaged = log.read_bytes().replace(b"aaaa", b"bbbb", 1)
+    log.write_bytes(damaged)
+    assert coarse_identity(log.stat()) == before
+    with pytest.raises(store.AuditError, match="sellable-mcp audit verify"):
+        store.append_audit({"type": "SECOND"})
+    assert log.read_bytes() == damaged

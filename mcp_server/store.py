@@ -236,7 +236,7 @@ class _AuditHead:
     count: int
     head: str
     open_line: bool
-    digest: bytes | None
+    digest: bytes
 
 
 # Process-local, bounded cache. Explicit verification never uses it.
@@ -245,12 +245,6 @@ _verified: dict[Path, _AuditHead] = {}
 
 def _identity(st: os.stat_result) -> tuple[int, int, int, int, int]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def _trust_change_time() -> bool:
-    # POSIX ctime tracks inode changes even when mtime is restored. On Windows
-    # it may be creation time instead, so compare exact bytes there.
-    return os.name == "posix"
 
 
 def _remember(path: Path, head: _AuditHead) -> None:
@@ -301,7 +295,7 @@ def inspect_audit() -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if report["ok"] and before == after and len(data) == after[2]:
         _remember(path, _AuditHead(after, len(entries), report["head"],
                                   bool(data) and not data.endswith(b"\n"),
-                                  None if _trust_change_time() else hashlib.sha256(data).digest()))
+                                  hashlib.sha256(data).digest()))
     return entries, report
 
 
@@ -337,38 +331,39 @@ def append_audit(body: dict[str, Any]) -> dict[str, Any]:
         # append through the same descriptor, not two separate path opens.
         with path.open("a+b") as f:
             before = _identity(os.fstat(f.fileno()))
-            fingerprint = None
-            if cached is None or cached.identity != before or not _trust_change_time():
-                f.seek(0)
-                data = f.read()
-                if _identity(os.fstat(f.fileno())) != before or len(data) != before[2]:
-                    raise AuditError("audit.jsonl: changed during verification. Run sellable-mcp audit verify")
-                if not _trust_change_time():
-                    fingerprint = hashlib.sha256(data)
-                # Some Windows filesystems update mtime only when the writer
-                # closes. An exact byte digest still proves the prior contents.
-                if (cached is None or fingerprint is None or cached.identity[:3] != before[:3]
-                        or cached.digest != fingerprint.digest()):
-                    entries, report = _verify_lines(data.splitlines())
-                    if not report["ok"]:
-                        raise _audit_error(report)
-                    cached = _AuditHead(before, len(entries), report["head"],
-                                        bool(data) and not data.endswith(b"\n"), None)
+            # Metadata alone cannot establish that the historical bytes are
+            # unchanged (coarse POSIX timestamps, restored mtime, Windows ctime).
+            # Check the digest on every platform. A matching digest avoids
+            # parsing and hashing every individual entry again.
+            f.seek(0)
+            data = f.read()
+            if _identity(os.fstat(f.fileno())) != before or len(data) != before[2]:
+                raise AuditError("audit.jsonl: changed during verification. Run sellable-mcp audit verify")
+            fingerprint = hashlib.sha256(data)
+            if (cached is None or cached.identity[:3] != before[:3]
+                    or cached.digest != fingerprint.digest()):
+                entries, report = _verify_lines(data.splitlines())
+                if not report["ok"]:
+                    raise _audit_error(report)
+                cached = _AuditHead(before, len(entries), report["head"],
+                                    bool(data) and not data.endswith(b"\n"), fingerprint.digest())
 
-            assert cached is not None
             entry = _new_entry(body, cached.count, cached.head)
             payload = (("\n" if cached.open_line else "")
                        + json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
-            if _identity(os.fstat(f.fileno())) != before or _identity(path.stat()) != before:
+            # Compare timestamps only between stats of the same descriptor.
+            # Windows path.stat() may report a different ctime; the path check
+            # only detects replacement or a size change, not timestamp drift.
+            if (_identity(os.fstat(f.fileno())) != before
+                    or _identity(path.stat())[:3] != before[:3]):
                 raise AuditError("audit.jsonl: changed before append. Run sellable-mcp audit verify")
             f.write(payload)
             f.flush()
             after = _identity(os.fstat(f.fileno()))
             if after[:2] == before[:2] and after[2] == before[2] + len(payload):
-                if fingerprint is not None:
-                    fingerprint.update(payload)
+                fingerprint.update(payload)
                 _remember(path, _AuditHead(after, cached.count + 1, entry["hash"], False,
-                                          fingerprint.digest() if fingerprint is not None else None))
+                                          fingerprint.digest()))
             return entry
     except OSError as exc:
         raise StoreError(f"{path}: {exc}") from exc
