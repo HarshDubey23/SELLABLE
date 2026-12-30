@@ -93,34 +93,36 @@ def test_local_import_empty_csv(tmp_path: Path):
         local(csv_file)
 
 
-def test_read_catalog_import_csv_with_reordered_columns():
-    products = read_catalog(
-        b"sku,name,category,stock,price_paise\nA1,Book,books,3,1500\n"
+def test_read_catalog_import_csv_with_reordered_columns(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text(
+        "sku,name,category,stock,price_paise\nA1,Book,books,3,1500\n",
+        encoding="utf-8",
     )
-
+    products = read_catalog(csv_file)
     assert products["A1"]["price_paise"] == 1500
     assert products["A1"]["stock"] == 3
 
 
 @pytest.mark.parametrize("extra_value", ["somevalue", ""])
-def test_read_catalog_import_csv_with_extra_columns(extra_value: str):
-    data = (
+def test_read_catalog_import_csv_with_extra_columns(tmp_path: Path, extra_value: str):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text(
         "sku,name,category,price_paise,stock,somekey\n"
-        f"A1,Book,books,1500,3,{extra_value}\n"
-    ).encode()
-
-    products = read_catalog(data)
-
+        f"A1,Book,books,1500,3,{extra_value}\n",
+        encoding="utf-8",
+    )
+    products = read_catalog(csv_file)
     assert products["A1"]["price_paise"] == 1500
     assert products["A1"]["stock"] == 3
     assert "somekey" not in products["A1"]
 
 
-def test_read_catalog_import_csv_with_missing_required_column():
-    data = b"sku,name,category,stock\nA1,Book,books,3\n"
-
+def test_read_catalog_import_csv_with_missing_required_column(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text("sku,name,category,stock\nA1,Book,books,3\n", encoding="utf-8")
     with pytest.raises(ValueError, match="CSV is missing column: price_paise"):
-        read_catalog(data)
+        read_catalog(csv_file)
 
 
 def test_extract_catalog_scopes_state_and_catalog(tmp_path: Path, monkeypatch):
@@ -152,9 +154,31 @@ def test_extract_catalog_rejects_invalid_csv(tmp_path: Path):
         server._extract_catalog(["serve", "--catalog", str(csv_file)])
 
 
-def test_read_catalog_import_empty_csv():
-    with pytest.raises(ValueError, match="CSV is missing column:"):
-        read_catalog(b"")
+def test_read_catalog_import_empty_csv(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="CSV is empty"):
+        read_catalog(csv_file)
+
+
+def test_read_catalog_rejects_header_only_csv(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text("sku,name,category,price_paise,stock\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="catalog is empty"):
+        read_catalog(csv_file)
+
+
+def test_read_catalog_uses_shared_local_reader(tmp_path: Path, monkeypatch):
+    csv_file = tmp_path / "products.csv"
+    seen = []
+
+    def fake_local(path):
+        seen.append(path)
+        return {"A1": {"name": "Book"}}
+
+    monkeypatch.setattr(server.sources, "local", fake_local)
+    assert read_catalog(csv_file) == {"A1": {"name": "Book"}}
+    assert seen == [csv_file]
 
 
 def test_local_import_csv_with_empty_extra_column(tmp_path: Path):
