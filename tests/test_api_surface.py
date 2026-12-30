@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def client():
     from apps.api.main import app
-    return TestClient(app)
+    with TestClient(app) as client:
+        yield client
 
 
 def test_health(client):
