@@ -136,10 +136,43 @@ def test_extract_catalog_scopes_state_and_catalog(tmp_path: Path, monkeypatch):
         argv = ["--catalog", str(csv_file), "mission", "new"]
         assert server._extract_catalog(argv) == ["mission", "new"]
         assert list(server.CATALOG) == ["A1"]
-        assert Path(server.os.environ["SELLABLE_HOME"]).parent.name == "snapshots"
+        assert server.store.home().parent.name == "snapshots"
+        assert server.os.environ["SELLABLE_HOME"] == str(tmp_path / "state")
     finally:
+        server._catalog_home.close()
         server.CATALOG.clear()
         server.CATALOG.update(original)
+
+
+def test_catalog_snapshot_uses_the_bytes_that_were_hashed(tmp_path: Path, monkeypatch):
+    csv_file = tmp_path / "products.csv"
+    original = "sku,name,category,price_paise,stock\nA1,Book,books,1500,3\n"
+    csv_file.write_text(original, encoding="utf-8")
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "state"))
+    original_catalog = dict(server.CATALOG)
+    real_read_bytes = Path.read_bytes
+
+    def read_then_replace(self):
+        data = real_read_bytes(self)
+        if self == csv_file.resolve():
+            csv_file.write_text(
+                "sku,name,category,price_paise,stock\nB2,Pen,stationery,200,5\n",
+                encoding="utf-8",
+            )
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_replace)
+    try:
+        server._extract_catalog(["--catalog", str(csv_file), "mission", "new"])
+        assert list(server.CATALOG) == ["A1"]
+        digest = server.hashlib.sha256(
+            server.os.fsencode(csv_file.resolve()) + bytes([0]) + original.encode()
+        ).hexdigest()
+        assert server.store.home().name == digest
+    finally:
+        server._catalog_home.close()
+        server.CATALOG.clear()
+        server.CATALOG.update(original_catalog)
 
 
 def test_extract_catalog_requires_a_path():
