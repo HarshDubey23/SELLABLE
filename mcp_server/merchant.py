@@ -275,7 +275,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/decide":
                     result = decide(msg["id"], msg["decision"])
                 else:
-                    raw = server.handle_message(msg)
+                    # No sessions here: the client names its version on each request.
+                    raw = server.handle_message(msg, version=self.headers.get("MCP-Protocol-Version"))
                     result = json.loads(raw) if raw else None
                     if result and result.get("result", {}).get("isError"):
                         store.database.get().rollback()

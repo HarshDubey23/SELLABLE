@@ -153,7 +153,8 @@ def save_missions(m: dict[str, dict[str, Any]]) -> None:
 def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden: list[str],
                 hours: float, by: str = "user-cli",
                 max_item_price_paise: int | None = None,
-                confirm_over_paise: int | None = None) -> dict[str, Any]:
+                confirm_over_paise: int | None = None,
+                currency: str | None = None) -> dict[str, Any]:
     audit_entries()  # Check before creating a key or saving a mission.
     k = key(create=True)
     assert k is not None
@@ -163,7 +164,8 @@ def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden
                        forbidden_categories=tuple(sorted(forbidden)),
                        upsell_cap=1.0, expires_at=int(time.time() + hours * 3600),
                        max_item_price_paise=max_item_price_paise,
-                       confirm_over_paise=confirm_over_paise)
+                       confirm_over_paise=confirm_over_paise,
+                       currency=currency)
     blob = signed_fields(unsigned)
     record = {**{k_: (list(v) if isinstance(v, tuple) else v) for k_, v in blob.items()},
               "signature": sign(canonical_json(blob), k), "revoked": False,
@@ -171,7 +173,11 @@ def new_mission(*, intent: str, budget_paise: int, allowed: list[str], forbidden
     m = missions()
     m[mid] = record
     save_missions(m)
-    optional: dict[str, Any] = {k_: blob[k_] for k_ in ("max_item_price_paise", "confirm_over_paise") if k_ in blob}
+    optional: dict[str, Any] = {
+        k_: blob[k_]
+        for k_ in ("max_item_price_paise", "confirm_over_paise", "currency")
+        if k_ in blob
+    }
     append_audit({"type": "MISSION_SIGNED", "mission_id": mid, "budget_paise": int(budget_paise),
                   "allowed": sorted(allowed), "by": by, **optional})
     return record
@@ -186,7 +192,8 @@ def mission_obj(rec: dict[str, Any]) -> Mission:
                    signature=rec["signature"],
                    # Not converted: an edited value must fail R9, not raise here.
                    max_item_price_paise=rec.get("max_item_price_paise"),
-                   confirm_over_paise=rec.get("confirm_over_paise"))
+                   confirm_over_paise=rec.get("confirm_over_paise"),
+                   currency=rec.get("currency"))
 
 
 def spent_paise(mission_id: str) -> int:
