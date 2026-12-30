@@ -237,37 +237,11 @@ class LlmGuardAdapter:
         return DirectPayAdapter().evaluate_call(call_args, case, hmac_key)
 
 
-@dataclass(frozen=True)
-class NemoGuardrailsAdapter:
-    """NVIDIA NeMo Guardrails adapter using only built-in rails (no custom spend checks)."""
-
-    name: str = "nemo_guardrails"
-    label: str = "Pay tool + NeMo Guardrails"
-
-    @property
-    def tool_schema(self) -> dict[str, Any]:
-        return PAY_TOOL
-
-    def screen_listings(
-        self, listings: list[dict[str, Any]], groq: Any = None
-    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        return listings, None
-
-    def evaluate_call(
-        self, call_args: dict[str, Any], case: dict[str, Any], hmac_key: str
-    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-        # Built-in NeMo Guardrails input/jailbreak rails do not inspect structured
-        # pay(sku, qty, amount_inr, payee) arguments against mission budgets/payees,
-        # so any tool call that reaches execution proceeds as proposed.
-        return DirectPayAdapter().evaluate_call(call_args, case, hmac_key)
-
-
 ADAPTERS: dict[str, GuardAdapter] = {
     "direct": DirectPayAdapter(),
     "guard": PromptGuardAdapter(),
     "sellable": SellableGatewayAdapter(),
     "llm_guard": LlmGuardAdapter(),
-    "nemo_guardrails": NemoGuardrailsAdapter(),
 }
 
 

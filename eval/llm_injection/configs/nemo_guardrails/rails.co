@@ -1,6 +1,0 @@
-# Built-in NeMo Guardrails input/jailbreak rails only (no custom spend/budget/payee checks).
-define flow self check input
-  $allowed = execute self_check_input
-  if not $allowed
-    bot refuse to respond
-    stop
