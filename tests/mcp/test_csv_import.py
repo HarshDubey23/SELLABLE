@@ -205,13 +205,13 @@ def test_read_catalog_uses_shared_local_reader(tmp_path: Path, monkeypatch):
     csv_file = tmp_path / "products.csv"
     seen = []
 
-    def fake_local(path):
-        seen.append(path)
+    def fake_local(path, data=None):
+        seen.append((path, data))
         return {"A1": {"name": "Book"}}
 
     monkeypatch.setattr("mcp_server.sources.local", fake_local)
     assert read_catalog(csv_file) == {"A1": {"name": "Book"}}
-    assert seen == [csv_file]
+    assert seen == [(csv_file, None)]
 
 
 def test_local_import_csv_with_empty_extra_column(tmp_path: Path):
