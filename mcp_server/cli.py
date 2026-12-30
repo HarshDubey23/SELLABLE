@@ -1,6 +1,6 @@
 """User-side CLI. This is the only place missions are created or revoked.
 
-    sellable-mcp check <store> [--country US] [--query "..."] [--json | --markdown]   # shop a live store like an agent
+    sellable-mcp check <store> [--country US ...] [--query "..."] [--json | --markdown]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
@@ -109,7 +109,7 @@ def _print(obj) -> None:
 
 
 def _inspect(mission_id: str) -> dict | None:
-    from mcp_server.server import _inr, _pending_paise
+    from mcp_server.server import _inr, _mission_status, _pending_paise
     rec = store.missions().get(mission_id)
     if rec is None:
         return None
@@ -121,26 +121,37 @@ def _inspect(mission_id: str) -> dict | None:
     pending = _pending_paise(mission_id, now)
     budget = rec["budget_paise"]
     remaining = max(0, budget - spent - pending)  # same figure list_missions shows
-    status = ("REVOKED" if rec.get("revoked") else "EXPIRED" if now >= rec["expires_at"]
-              else "EXHAUSTED" if remaining <= 0 else "ACTIVE")
+    status = _mission_status(rec, remaining, now).upper()
     return {"mission_id": mission_id, "status": status, "budget_paise": budget,
             "budget_inr": _inr(budget), "spent_paise": spent,
             "committed_paise": spent + pending, "remaining_paise": remaining,
             "order_ids": [o["order_id"] for o in orders], "approval_ids": list(apvs)}
 
 
+def _audit_status(body: dict) -> str | None:
+    if body["type"] == "PROPOSAL":
+        return body.get("rule_id") or body.get("decision")
+    if body["type"] == "ORDER":
+        return f"PAID {body['order_id']}"
+    return {"MISSION_SIGNED": "SIGNED", "MISSION_REVOKED": "REVOKED"}.get(body["type"])
+
+
 def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[dict]:
+    from mcp_server.server import _inr
     rows = []
     for e in entries:
         b = e["body"]
         if mission and b.get("mission_id") != mission:
             continue
-        status = (b.get("rule_id") or b.get("decision") if b["type"] == "PROPOSAL"
-                  else f"PAID {b['order_id']}" if b["type"] == "ORDER" else None)
-        rows.append({"seq": b.get("seq"),
-                     "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
-                     "type": b["type"], "actor": b.get("by", "agent"),
-                     "mission_id": b.get("mission_id"), "status": status})
+        row = {"seq": b.get("seq"),
+               "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
+               "type": b["type"], "actor": b.get("by", "agent"),
+               "mission_id": b.get("mission_id"), "status": _audit_status(b)}
+        for field in ("amount_paise", "total_paise", "budget_paise"):
+            if field in b:
+                row["amount"] = _inr(b[field])
+                break
+        rows.append(row)
     return rows[-limit:] if limit > 0 else rows
 
 
@@ -206,7 +217,8 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, action="append",
+                    help="where the buyer is (two-letter code, default US, repeatable)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     ck.add_argument("--browser", action="store_true",
                     help="optionally verify the cart's checkout page with Playwright")
@@ -231,6 +243,8 @@ def _run(argv: list[str]) -> int:
     new.add_argument("--forbid", action="append", default=argparse.SUPPRESS, help="forbidden category (repeatable)")
     new.add_argument("--hours", type=float, default=argparse.SUPPRESS, help="mission lifetime in hours (default 24)")
     new.add_argument("--intent", default=argparse.SUPPRESS, help="describe what the mission should buy")
+    new.add_argument("--currency", default=argparse.SUPPRESS,
+                     help="uppercase ISO 4217 currency code (default: INR)")
     command(m, "list", "list signed missions and their status")
     rv = command(m, "revoke", "revoke a signed mission")
     rv.add_argument("mission_id", help="ID of the mission to revoke")
@@ -240,7 +254,8 @@ def _run(argv: list[str]) -> int:
     c = catalog.add_subparsers(dest="action", required=True)
     command(c, "categories", "list categories and product counts")
     cs = command(c, "search", "find products by keyword or category")
-    cs.add_argument("--query", default="", help="keywords to search for")
+    cs.add_argument("search_text", nargs="?", help="keywords to search for")
+    cs.add_argument("--query", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
     cs.add_argument("--max-price", type=_max_price, help="maximum price in rupees, inclusive")
     cs.add_argument("--limit", type=_search_limit, default=8,
@@ -270,16 +285,23 @@ def _run(argv: list[str]) -> int:
 
     if a.cmd == "check":
         from mcp_server.check import CannotCheck, check, report, report_markdown
-        try:
-            result = check(a.store, a.country, a.query, browser=a.browser)
-        except CannotCheck as exc:
-            print(f"Could not check: {exc}", file=sys.stderr)
-            return 2
-        if a.json:
-            _print(result)
-        else:
-            print(report_markdown(result) if a.markdown else report(result))
-        return 0 if result["ok"] else 1
+        countries = list(dict.fromkeys(a.country or ["US"]))
+        several = len(countries) > 1
+        results = []
+        for country in countries:
+            try:
+                results.append(check(a.store, country, a.query, browser=a.browser))
+            except CannotCheck as exc:
+                print(f"Could not check{f' for {country}' if several else ''}: {exc}", file=sys.stderr)
+        if a.json and several:
+            _print(results)
+        elif a.json and results:
+            _print(results[0])
+        elif results:
+            print("\n\n".join(map(report_markdown if a.markdown else report, results)))
+        if not all(r["ok"] for r in results):
+            return 1
+        return 0 if len(results) == len(countries) else 2
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()
@@ -413,7 +435,7 @@ def _unique_json_object(pairs):
 
 def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> None:
     """Normalize either source into the existing user-side mission flags."""
-    flags = ("budget", "category", "forbid", "hours", "intent", "max_item_price", "confirm_over")
+    flags = ("budget", "category", "forbid", "hours", "intent", "max_item_price", "confirm_over", "currency")
     if a.mission_file is not None:
         path = a.mission_file[0]
         supplied = [f"--{name.replace('_', '-')}" for name in flags if hasattr(a, name)]
@@ -427,7 +449,7 @@ def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> No
             if not isinstance(data, dict):
                 raise ValueError("expected a JSON object")
             unknown = data.keys() - {"budget_inr", "categories", "forbid", "hours", "intent",
-                                     "max_item_price_inr", "confirm_over_inr"}
+                                     "max_item_price_inr", "confirm_over_inr", "currency"}
             if unknown:
                 raise ValueError(f"unknown key(s): {', '.join(map(repr, sorted(unknown)))}")
             missing = {"budget_inr", "categories"} - data.keys()
@@ -468,6 +490,10 @@ def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> No
                 a.intent.encode("utf-8")
             except UnicodeEncodeError:
                 raise ValueError("intent must contain valid Unicode") from None
+            if "currency" in data:
+                if not isinstance(data["currency"], str):
+                    raise ValueError("currency must be an uppercase ISO 4217 string")
+                a.currency = data["currency"]
         except (OSError, ValueError, InvalidOperation, OverflowError,
                 RecursionError, argparse.ArgumentTypeError) as exc:
             ap.error(f"--from {path!r}: {exc}")
@@ -476,7 +502,7 @@ def _mission_arguments(ap: argparse.ArgumentParser, a: argparse.Namespace) -> No
         if missing_flags:
             ap.error(f"the following arguments are required: {', '.join(missing_flags)}")
     for name, default in (("forbid", []), ("hours", 24), ("intent", ""),
-                          ("max_item_price", None), ("confirm_over", None)):
+                          ("max_item_price", None), ("confirm_over", None), ("currency", None)):
         if not hasattr(a, name):
             setattr(a, name, default)
 
@@ -486,6 +512,17 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         if a.mission_file is not None:
             ap.error(f"--from {a.mission_file[0]!r}: {key}: {message}")
         ap.error(message)
+
+    from apps.api.gateway.currency import currency_minor_digits, is_valid_currency
+
+    raw_currency = a.currency
+    if raw_currency is not None:
+        if not isinstance(raw_currency, str) or not is_valid_currency(raw_currency):
+            error("currency", f"--currency must be a valid uppercase ISO 4217 code (got {raw_currency!r})")
+    eff_currency = "INR" if raw_currency is None else raw_currency
+    signed_currency = None if raw_currency in (None, "INR") else raw_currency
+    digits = currency_minor_digits(eff_currency)
+    scale = 10**digits
 
     # Refuse missions that could never buy anything instead of signing them.
     from apps.api.products import CATALOG
@@ -509,11 +546,16 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     if overlap:
         verb = "is" if len(overlap) == 1 else "are"
         error("categories/forbid", f"{', '.join(overlap)} {verb} both allowed and forbidden")
-    for option, key, rupees in (("--budget", "budget_inr", a.budget),
-                                ("--max-item-price", "max_item_price_inr", a.max_item_price),
-                                ("--confirm-over", "confirm_over_inr", a.confirm_over)):
-        if rupees is not None and rupees * 100 < 1:
+    for option, key, major in (("--budget", "budget_inr", a.budget),
+                               ("--max-item-price", "max_item_price_inr", a.max_item_price),
+                               ("--confirm-over", "confirm_over_inr", a.confirm_over)):
+        if major is None:
+            continue
+        scaled = major * scale
+        if scaled < 1:
             error(key, f"{option} must be a positive number of rupees")
+        if scaled != int(scaled):
+            error(key, f"{option} must have at most {digits} decimal places for {eff_currency}")
     if not math.isfinite(a.hours * 3600) or a.hours <= 0:
         error("hours", "--hours must be a positive number")
     if a.hours * 3600 < 1:
@@ -523,20 +565,23 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     except ValueError as exc:
         error("budget_inr" if str(exc).startswith("budget ") else "hours", f"--{exc}")
     from mcp_server.server import _inr
-    budget_paise = int(a.budget * 100)
-    amount = _inr(budget_paise).removesuffix(".00")
+    budget_paise = int(a.budget * scale)
+    amount = _inr(budget_paise, signed_currency)
+    if digits == 2:
+        amount = amount.removesuffix(".00")
     max_intent_chars = 500
     if a.intent and len(a.intent) > max_intent_chars:
         error("intent", f"--intent must be at most {max_intent_chars} characters")
     intent = (a.intent if a.intent and a.intent.strip() else
               f"Buy {', '.join(categories)} items within {amount}")
-    cap = None if a.max_item_price is None else int(a.max_item_price * 100)
-    confirm_over = None if a.confirm_over is None else int(a.confirm_over * 100)
+    cap = None if a.max_item_price is None else int(a.max_item_price * scale)
+    confirm_over = None if a.confirm_over is None else int(a.confirm_over * scale)
     with store.locked():
         rec = store.new_mission(intent=intent, budget_paise=budget_paise,
                                 allowed=categories, forbidden=forbidden, hours=a.hours,
-                                max_item_price_paise=cap, confirm_over_paise=confirm_over)
-    _print({k: rec[k] for k in ("mission_id", "intent", "budget_paise", "max_item_price_paise",
+                                max_item_price_paise=cap, confirm_over_paise=confirm_over,
+                                currency=signed_currency)
+    _print({k: rec[k] for k in ("mission_id", "intent", "currency", "budget_paise", "max_item_price_paise",
                                  "confirm_over_paise", "allowed_categories",
                                  "forbidden_categories", "expires_at")
             if k in rec})
@@ -580,7 +625,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from mcp_server.server import tool_search_catalog
         if a.max_price is not None and (not math.isfinite(a.max_price) or a.max_price < 0):
             ap.error("--max-price must be a non-negative number of rupees")
-        res = tool_search_catalog(query=a.query, category=a.category,
+        if a.search_text is not None and a.query is not None:
+            ap.error("use either the positional query or --query")
+        query = a.search_text if a.search_text is not None else a.query
+        res = tool_search_catalog(query=query if query is not None else "", category=a.category,
                                   max_price_inr=a.max_price, max_results=a.limit,
                                   cursor=a.cursor)
         _print(res)

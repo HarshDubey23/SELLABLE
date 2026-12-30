@@ -463,6 +463,58 @@ def test_check_accepts_xk_for_kosovo(monkeypatch):
     assert sc.check("shop.example", "XK") == {"country": "XK"}
 
 
+@pytest.fixture
+def abroad(shop, monkeypatch):
+    """A store that sells to the US, refuses its item for GB buyers and does not answer for FR."""
+    store = shop([[_variant("a")]], {"a": (2000, "USD")})
+    search, add = store.search_catalog, store.create_cart
+
+    def country(args, name):
+        return args[name]["context"]["address_country"]
+
+    def search_catalog(args):
+        if country(args, "catalog") == "FR":
+            raise sc.CannotCheck("answered HTTP 403")
+        return search(args)
+
+    def create_cart(args):
+        store.cart["a"] = "already sold out" if country(args, "cart") == "GB" else (2000, "USD")
+        return add(args)
+    monkeypatch.setattr(store, "search_catalog", search_catalog)
+    monkeypatch.setattr(store, "create_cart", create_cart)
+    return store
+
+
+@pytest.mark.parametrize(("countries", "code"), [
+    (["US"], 0), (["GB"], 1), (["FR"], 2),
+    (["US", "IN"], 0), (["US", "GB"], 1), (["GB", "US"], 1), (["US", "FR"], 2),
+    (["FR", "GB"], 1), (["GB", "FR"], 1), (["US", "USA"], 2)])
+def test_exit_code_covers_every_country(abroad, countries, code):
+    assert cli.main(["check", "shop.example", *(x for c in countries for x in ("--country", c))]) == code
+
+
+def test_several_countries_print_one_section_each(abroad, capsys):
+    args = ["check", "shop.example", "--country", "us", "--country", "GB", "--country", "FR", "--country", "US"]
+    cli.main(args)
+    captured = capsys.readouterr()
+    assert [line for line in captured.out.splitlines() if "buyer in" in line] == [
+        "shop.example, buyer in US", "shop.example, buyer in GB"]
+    assert captured.err == "Could not check for FR: answered HTTP 403\n"
+    cli.main([*args, "--markdown"])
+    assert capsys.readouterr().out.count("### shop.example, buyer in ") == 2
+
+
+def test_json_is_a_list_only_for_several_countries(abroad, capsys):
+    cli.main(["check", "shop.example", "--json"])
+    assert json.loads(capsys.readouterr().out)["country"] == "US"
+    cli.main(["check", "shop.example", "--json", "--country", "GB", "--country", "gb"])
+    assert json.loads(capsys.readouterr().out)["country"] == "GB"
+    cli.main(["check", "shop.example", "--json", "--country", "US", "--country", "GB"])
+    assert [(r["country"], r["ok"]) for r in json.loads(capsys.readouterr().out)] == [("US", True), ("GB", False)]
+    assert cli.main(["check", "shop.example", "--json", "--country", "FR", "--country", "USA"]) == 2
+    assert json.loads(capsys.readouterr().out) == []
+
+
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
     title = "Mug | ok | ``x` [free](https://evil.example) <img src=x> @team #1 www.evil.example\n| ok | cart | fine |"
     store = shop([[_variant("a")]], {"a": "sold out"})

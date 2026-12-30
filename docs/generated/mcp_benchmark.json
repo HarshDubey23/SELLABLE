@@ -1,0 +1,78 @@
+{
+  "mode": "offline-simulated-stdio",
+  "history": "synthetic prior orders and hash-chained events; setup excluded",
+  "python": "3.12.10",
+  "platform": "Windows",
+  "results": [
+    {
+      "prior_orders": 10,
+      "final_orders": 20,
+      "initial_audit_entries": 31,
+      "final_audit_entries": 51,
+      "tools": {
+        "propose_purchase": {
+          "samples": 10,
+          "p50_ms": 11.976,
+          "p95_ms": 32.725
+        },
+        "place_order": {
+          "samples": 10,
+          "p50_ms": 11.482,
+          "p95_ms": 19.894
+        },
+        "verify_audit_log": {
+          "samples": 10,
+          "p50_ms": 2.725,
+          "p95_ms": 4.881
+        }
+      }
+    },
+    {
+      "prior_orders": 100,
+      "final_orders": 110,
+      "initial_audit_entries": 211,
+      "final_audit_entries": 231,
+      "tools": {
+        "propose_purchase": {
+          "samples": 10,
+          "p50_ms": 16.333,
+          "p95_ms": 48.25
+        },
+        "place_order": {
+          "samples": 10,
+          "p50_ms": 17.981,
+          "p95_ms": 46.127
+        },
+        "verify_audit_log": {
+          "samples": 10,
+          "p50_ms": 4.078,
+          "p95_ms": 11.785
+        }
+      }
+    },
+    {
+      "prior_orders": 1000,
+      "final_orders": 1010,
+      "initial_audit_entries": 2011,
+      "final_audit_entries": 2031,
+      "tools": {
+        "propose_purchase": {
+          "samples": 10,
+          "p50_ms": 104.695,
+          "p95_ms": 161.88
+        },
+        "place_order": {
+          "samples": 10,
+          "p50_ms": 128.61,
+          "p95_ms": 162.5
+        },
+        "verify_audit_log": {
+          "samples": 10,
+          "p50_ms": 36.396,
+          "p95_ms": 66.251
+        }
+      }
+    }
+  ],
+  "elapsed_seconds": 5.645
+}

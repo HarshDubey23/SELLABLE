@@ -1,4 +1,6 @@
+import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -46,20 +48,52 @@ from .web.trace_page import router as trace_router
 from .webhook.receiver import payment_ledger, processed_event_ids
 from .webhook.receiver import router as webhook_router
 
-app = FastAPI(title="SELLABLE Merchant Storefront API", version="1.0.0")
+# Use Uvicorn's logging hierarchy so startup messages are visible by default.
+logger = logging.getLogger("uvicorn.error").getChild(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Verify both the in-memory mirror and durable chain before any recovery.
+    chain_ok, reason = audit_chain.verify_strict()
+    if chain_ok:
+        chain_ok, reason = audit_chain.verify_strict(store.db_path())
+    logger.info("[BOOT] audit chain verify_strict -> %s (%s)", chain_ok, reason)
+    if not chain_ok:
+        raise RuntimeError(f"Audit chain verification failed: {reason}")
+    logger.info("[BOOT] durable store -> %s (%s chain entries, %s orders, %s quotes)",
+                store.db_path(), len(audit_chain.entries()), len(orders), len(quotes))
+    logger.info("[BOOT] pages: GET /trace/{ref}  |  GET /judge")
+    logger.info("[BOOT] capture demo: enabled (POST /demo/capture)")
+    logger.info("[BOOT] negotiation engine: enabled (max_turns=5, floor/ceiling gated)")
+    logger.info("[BOOT] attack lab: enabled (real gateway, money-call invariant)")
+    logger.info("[BOOT] reviewer attack sandbox: POST /attack/custom, POST /attack/gauntlet")
+    logger.info("[BOOT] protocol adapters: NPCI UAP/ACP/AP2 live, x402 honest 501 stub")
+    logger.info("[BOOT] merchant growth & market intelligence engine: live at /growth")
+    logger.info("[BOOT] discovery pipeline: live at /discovery")
+    # Unknown payment outcomes require reconciliation, not a guessed result.
+    recovered = recover_stranded()
+    if recovered:
+        logger.info("[BOOT] crash recovery: %s execution(s) moved "
+                    "REMOTE_ATTEMPTED -> RECONCILIATION_REQUIRED %s", len(recovered), recovered)
+    logger.info("[BOOT] execution state machine: live at /executions")
+    boot_status = status_summary()
+    if boot_status["boot_missing_required"]:
+        logger.warning("[BOOT] *** DEGRADED: missing required configuration: %s ***",
+                       boot_status["boot_missing_required"])
+        logger.warning("[BOOT] *** R9 will reject every mission and INV-3 cannot verify "
+                       "a mandate. Run 'python run.py' to generate them. ***")
+    logger.info("[BOOT] config status: %s", boot_status)
+    yield
+
+
+app = FastAPI(title="SELLABLE Merchant Storefront API", version="1.0.0", lifespan=lifespan)
 
 # Mount GZip Compression Middleware (Performance)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # Mount Chaos Fault Bus Middleware (Single Choke Point)
 app.add_middleware(ChaosFaultBusMiddleware)
-
-# G6: chain self-verifies at boot; tamper halts the money path
-CHAIN_OK_AT_BOOT, _boot_reason = audit_chain.verify_strict()
-print(f"[BOOT] audit chain verify_strict -> {CHAIN_OK_AT_BOOT} ({_boot_reason})")
-print(f"[BOOT] durable store -> {store.db_path()} "
-      f"({len(audit_chain.entries())} chain entries, {len(orders)} orders, "
-      f"{len(quotes)} quotes)")
 
 app.include_router(manifest_router)
 app.include_router(tools_router)
@@ -78,50 +112,21 @@ app.include_router(trace_router)        # GET /trace/{ref} one purchase, end to 
 app.include_router(judge_page_router)   # GET /judge       the evidence console
 app.include_router(redirect_router)     # retired paths -> the three above
 app.include_router(chaos_api_router)
-print("[BOOT] pages: GET /trace/{ref}  |  GET /judge")
-print("[BOOT] capture demo: enabled (POST /demo/capture)")
 app.include_router(negotiation_router)
-print("[BOOT] negotiation engine: enabled (max_turns=5, floor/ceiling gated)")
 app.include_router(attack_router)
 app.include_router(attack_custom_router)   # reviewer-authored attacks
 app.include_router(audit_demo_router)      # block preimage + tamper cascade
 app.include_router(receipt_router)
 app.include_router(kill_router)
 app.include_router(market_router)      # /market/* the negotiation
-print("[BOOT] attack lab: enabled (real gateway, money-call invariant)")
-print("[BOOT] reviewer attack sandbox: POST /attack/custom, POST /attack/gauntlet")
 app.include_router(acp_router)
 app.include_router(ap2_router)
 app.include_router(uap_router)
 app.include_router(x402_router)
-print("[BOOT] protocol adapters: NPCI UAP/ACP/AP2 live, x402 honest 501 stub")
 app.include_router(growth_router)
-print("[BOOT] merchant growth & market intelligence engine: live at /growth")
 app.include_router(discovery_router)
-print("[BOOT] discovery pipeline: live at /discovery")
 app.include_router(execution_router)
 app.include_router(product_router)      # GET /            the shop (included last so / takes precedence)
-
-# Crash recovery: any execution still sitting in REMOTE_ATTEMPTED means the
-# process died with a payment in flight. We cannot know the outcome, so it
-# becomes RECONCILIATION_REQUIRED rather than a guessed success or failure.
-_recovered = recover_stranded()
-if _recovered:
-    print(f"[BOOT] crash recovery: {len(_recovered)} execution(s) moved "
-          f"REMOTE_ATTEMPTED -> RECONCILIATION_REQUIRED {_recovered}")
-print("[BOOT] execution state machine: live at /executions")
-
-_boot_status = status_summary()
-if _boot_status["boot_missing_required"]:
-    # Not fatal — the server still serves its read-only surfaces — but the
-    # signing and mandate paths cannot function, so say so loudly rather
-    # than letting it look healthy.
-    print("[BOOT] *** DEGRADED: missing required configuration: "
-          f"{_boot_status['boot_missing_required']} ***")
-    print("[BOOT] *** R9 will reject every mission and INV-3 cannot verify "
-          "a mandate. Run 'python run.py' to generate them. ***")
-print(f"[BOOT] config status: {_boot_status}")
-
 
 @app.get("/health")
 def health():
@@ -135,7 +140,7 @@ def health():
         "audit_chain_ok": audit_chain.verify(),
         "negotiation_enabled": True,
         "capture_demo_available": True,
-        "config": _boot_status,
+        "config": status_summary(),
     }
 
 

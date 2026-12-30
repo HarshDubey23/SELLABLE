@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from apps.api.gateway.currency import currency_minor_digits, is_valid_currency
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -41,7 +43,7 @@ def safe_text(value, *secrets):
     return " ".join(text.split())[:200]
 
 
-def add(products, sku, name, category, price, stock, label=None, secrets=()):
+def add(products, sku, name, category, price, stock, label=None, secrets=(), currency=None):
     sku = str(sku or "").strip().upper()
     label = safe_text(label or sku or "product", *secrets)
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku):
@@ -52,14 +54,22 @@ def add(products, sku, name, category, price, stock, label=None, secrets=()):
         raise ValueError(f"{label}: expected tracked, nonnegative stock")
     if not all(isinstance(s, str) and s.strip() for s in (name, category)):
         raise ValueError(f"{label}: name and category required")
+    ccy = "INR" if currency is None else currency
+    if not is_valid_currency(ccy):
+        raise ValueError(f"{label}: unsupported currency {safe_text(ccy, *secrets)!r}")
+    digits = currency_minor_digits(ccy)
+    scale = 10**digits
     try:
-        amount = Decimal(str(price)) * 100
+        amount = Decimal(str(price)) * scale
         if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
-            raise ValueError(f"{label}: expected positive INR with at most two decimals")
+            raise ValueError(f"{label}: expected positive {ccy} with at most {digits} decimals")
     except DecimalException:
         raise ValueError(f"{label}: invalid price") from None
-    products[sku] = dict(name=name.strip(), category=category.strip(), stock=stock,
-                         price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
+    entry = dict(name=name.strip(), category=category.strip(), stock=stock,
+                 price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
+    if currency is not None and ccy != "INR":
+        entry["currency"] = ccy
+    products[sku] = entry
 
 
 # Accepts plain digits, international 3-digit grouping (129,999), or Indian grouping (1,29,999),
@@ -95,59 +105,65 @@ def local(path, errors=None):
     if target.is_dir():
         raise ValueError(f"CSV path must be a file, but {path} is a folder")
     products = {}
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f, strict=True)
-        if not reader.fieldnames:
-            raise ValueError("CSV is empty")
-        reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
-        fieldnames = set(reader.fieldnames)
-        named = [name for name in reader.fieldnames if name]  # spreadsheets add blank columns
-        if len(set(named)) != len(named):
-            raise ValueError("CSV contains duplicate column names")
-        if "price_paise" in fieldnames and "price_inr" in fieldnames:
-            raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
-        required = {"sku", "name", "category", "stock"}
-        missing = required - fieldnames
-        if missing:
-            raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
-        if "price_paise" not in fieldnames and "price_inr" not in fieldnames:
-            raise ValueError("CSV is missing column: price_paise (or price_inr)")
-        use_inr = "price_inr" in fieldnames
-        for row in reader:
-            label = f"row {reader.line_num}"
-            try:
-                if None in row:
-                    raise ValueError(f"{label}: too many CSV cells")
-
-                raw_stock = (row["stock"] or "").strip()
-                if not re.fullmatch(r"[0-9]{1,12}", raw_stock):
-                    raise ValueError(
-                        f"{label}: stock must be a whole number, got {safe_text(raw_stock)!r}"
-                    )
-                price_column = "price_inr" if use_inr else "price_paise"
-                price_label = f"{label}: {price_column}"
-                raw_price = (row[price_column] or "").strip()
-                if use_inr:
-                    if not raw_price:
-                        raise ValueError(f"{price_label}: missing price")
-                    price = _parse_csv_price_inr(raw_price, price_label)
-                else:
-                    if not re.fullmatch(r"[0-9]{1,12}", raw_price):
-                        raise ValueError(
-                            f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
-                        )
-                    price = Decimal(raw_price) / 100
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f, strict=True)
+            if not reader.fieldnames:
+                raise ValueError("CSV is empty")
+            reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
+            fieldnames = set(reader.fieldnames)
+            named = [name for name in reader.fieldnames if name]  # spreadsheets add blank columns
+            if len(set(named)) != len(named):
+                raise ValueError("CSV contains duplicate column names")
+            if "price_paise" in fieldnames and "price_inr" in fieldnames:
+                raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
+            required = {"sku", "name", "category", "stock"}
+            missing = required - fieldnames
+            if missing:
+                raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
+            if "price_paise" not in fieldnames and "price_inr" not in fieldnames:
+                raise ValueError("CSV is missing column: price_paise (or price_inr)")
+            use_inr = "price_inr" in fieldnames
+            for row in reader:
+                label = f"row {reader.line_num}"
                 try:
-                    amount = Decimal(str(price)) * 100
-                    if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
-                        raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
-                except DecimalException:
-                    raise ValueError(f"{price_label}: invalid price") from None
-                add(products, row["sku"], row["name"], row["category"], price, int(raw_stock), label=label)
-            except ValueError as exc:
-                if errors is None:
-                    raise
-                errors.append(str(exc))
+                    if None in row:
+                        raise ValueError(f"{label}: too many CSV cells")
+
+                    raw_stock = (row["stock"] or "").strip()
+                    if not re.fullmatch(r"[0-9]{1,12}", raw_stock):
+                        raise ValueError(
+                            f"{label}: stock must be a whole number, got {safe_text(raw_stock)!r}"
+                        )
+                    price_column = "price_inr" if use_inr else "price_paise"
+                    price_label = f"{label}: {price_column}"
+                    raw_price = (row[price_column] or "").strip()
+                    if use_inr:
+                        if not raw_price:
+                            raise ValueError(f"{price_label}: missing price")
+                        price = _parse_csv_price_inr(raw_price, price_label)
+                    else:
+                        if not re.fullmatch(r"[0-9]{1,12}", raw_price):
+                            raise ValueError(
+                                f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
+                            )
+                        price = Decimal(raw_price) / 100
+                    try:
+                        amount = Decimal(str(price)) * 100
+                        if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
+                            raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
+                    except DecimalException:
+                        raise ValueError(f"{price_label}: invalid price") from None
+                    add(products, row["sku"], row["name"], row["category"], price, int(raw_stock), label=label)
+                except ValueError as exc:
+                    if errors is None:
+                        raise
+                    errors.append(str(exc))
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            "CSV file is not saved as UTF-8. Save the file again as UTF-8 "
+            '(for example, choose "CSV UTF-8" when exporting) and try again.'
+        ) from exc
     return products
 
 
@@ -206,8 +222,11 @@ def shopify(domain, token=None, fetch=request, errors=None):
             raise ValueError(f"Shopify GraphQL error: {detail or 'check scopes and API version'}")
         data = result["data"]
         shop = data["shop"]
-        if shop["currencyCode"] != "INR" or not shop["plan"]["partnerDevelopment"]:
-            raise ValueError("Requires an INR Shopify development store")
+        shop_currency = shop.get("currencyCode")
+        if not shop["plan"]["partnerDevelopment"]:
+            raise ValueError("Requires a Shopify development store")
+        if not is_valid_currency(shop_currency):
+            raise ValueError(f"Unsupported Shopify store currency: {safe_text(shop_currency, token)!r}")
         page = data["productVariants"]
         for v in page["nodes"]:
             if v["product"]["status"] != "ACTIVE":
@@ -221,7 +240,8 @@ def shopify(domain, token=None, fetch=request, errors=None):
                 continue
             _add_or_collect(
                 errors, products, v["sku"], v["displayName"], v["product"]["productType"],
-                v["price"], v["inventoryQuantity"], label=label, secrets=(token,))
+                v["price"], v["inventoryQuantity"], label=label, secrets=(token,),
+                currency=shop_currency)
         if not page["pageInfo"]["hasNextPage"]:
             return products
         cursor = page["pageInfo"]["endCursor"]
@@ -237,9 +257,10 @@ def woo(site, key, secret, fetch=request, errors=None):
     base = site.rstrip("/") + "/wp-json/wc/v3/"
     auth = base64.b64encode(f"{key}:{secret}".encode()).decode()
     headers = {"Authorization": "Basic " + auth}
-    currency, _ = fetch(base + "settings/general/woocommerce_currency", headers)
-    if currency["value"] != "INR":
-        raise ValueError("Requires INR")
+    currency_resp, _ = fetch(base + "settings/general/woocommerce_currency", headers)
+    store_currency = currency_resp.get("value") if isinstance(currency_resp, dict) else None
+    if not is_valid_currency(store_currency):
+        raise ValueError(f"Unsupported WooCommerce store currency: {safe_text(store_currency, key, secret)!r}")
     products = {}
     page = 1
     while True:
@@ -261,7 +282,7 @@ def woo(site, key, secret, fetch=request, errors=None):
                 continue
             _add_or_collect(errors, products, row["sku"], row["name"], row["categories"][0]["slug"],
                             row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0,
-                            label=label, secrets=(key, secret))
+                            label=label, secrets=(key, secret), currency=store_currency)
         if page >= int(meta["X-WP-TotalPages"]):
             return products
         page += 1

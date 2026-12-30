@@ -1,0 +1,6 @@
+# Hashed pip bootstrap for ci.yml; keeps the previous pip upgrade step reproducible.
+# Regenerate from the repository root using uv 0.13.15 and Python 3.11 or newer:
+# printf "pip\n" | uv --no-config pip compile --default-index https://pypi.org/simple --universal --python-version 3.11 --generate-hashes --only-binary :all: --no-header - -o .github/requirements/ci-pip.txt
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb \
+    --hash=sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79
