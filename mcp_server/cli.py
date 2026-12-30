@@ -240,7 +240,8 @@ def _run(argv: list[str]) -> int:
     c = catalog.add_subparsers(dest="action", required=True)
     command(c, "categories", "list categories and product counts")
     cs = command(c, "search", "find products by keyword or category")
-    cs.add_argument("--query", default="", help="keywords to search for")
+    cs.add_argument("search_text", nargs="?", help="keywords to search for")
+    cs.add_argument("--query", help="keywords to search for")
     cs.add_argument("--category", help="restrict results to one product category")
     cs.add_argument("--max-price", type=_max_price, help="maximum price in rupees, inclusive")
     cs.add_argument("--limit", type=_search_limit, default=8,
@@ -580,7 +581,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
         from mcp_server.server import tool_search_catalog
         if a.max_price is not None and (not math.isfinite(a.max_price) or a.max_price < 0):
             ap.error("--max-price must be a non-negative number of rupees")
-        res = tool_search_catalog(query=a.query, category=a.category,
+        if a.search_text is not None and a.query is not None:
+            ap.error("use either the positional query or --query")
+        query = a.search_text if a.search_text is not None else a.query
+        res = tool_search_catalog(query=query if query is not None else "", category=a.category,
                                   max_price_inr=a.max_price, max_results=a.limit,
                                   cursor=a.cursor)
         _print(res)

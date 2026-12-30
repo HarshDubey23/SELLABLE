@@ -919,7 +919,21 @@ def test_cli_catalog_search_and_get(tmp_path):
     assert got.returncode == 0 and json.loads(got.stdout)["sku"] == res[0]["sku"]
     bad = cli(tmp_path, "catalog", "get", "NOPE-1")
     assert bad.returncode == 1 and "unknown sku" in json.loads(bad.stdout)["error"]
+@pytest.mark.parametrize("query", ["book", "notebook pen"])
+def test_cli_catalog_search_positional_matches_flag(tmp_path, query):
+    flagged = cli(tmp_path, "catalog", "search", "--query", query)
+    positional = cli(tmp_path, "catalog", "search", query)
 
+    assert flagged.returncode == 0, flagged.stderr
+    assert positional.returncode == 0, positional.stderr
+    assert json.loads(positional.stdout) == json.loads(flagged.stdout)
+
+
+def test_cli_catalog_search_rejects_both_query_forms(tmp_path):
+    result = cli(tmp_path, "catalog", "search", "book", "--query", "pen")
+
+    assert result.returncode == 2
+    assert "use either the positional query or --query" in result.stderr
 
 @pytest.mark.parametrize("sku", ["", "   "])
 def test_cli_catalog_get_requires_nonblank_sku(tmp_path, sku):
