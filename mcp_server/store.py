@@ -21,6 +21,7 @@ import os
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal
@@ -30,6 +31,7 @@ from typing import Any
 from apps.api.gateway.types import Mission, canonical_json, signed_fields
 
 GENESIS = "0" * 64
+home_override: ContextVar[Path | None] = ContextVar("home_override", default=None)
 database: ContextVar[sqlite3.Connection | None] = ContextVar("merchant_db", default=None)
 
 
@@ -48,8 +50,19 @@ class StoreError(ValueError):
     """A store file or folder exists but cannot be used."""
 
 
+@contextmanager
+def use_home(path: str | Path) -> Iterator[None]:
+    """Select a store in this context, restoring the caller's selection on exit."""
+    token = home_override.set(Path(path))
+    try:
+        yield
+    finally:
+        home_override.reset(token)
+
+
 def home() -> Path:
-    p = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable").expanduser()
+    p = home_override.get() or Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable")
+    p = p.expanduser()
     try:
         p.mkdir(parents=True, exist_ok=True)
     except (FileExistsError, NotADirectoryError) as exc:

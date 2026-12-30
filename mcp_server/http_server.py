@@ -25,6 +25,8 @@ import socket
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -43,10 +45,10 @@ MAX_BODY = 256 * 1024
 LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?")
 CATEGORIES = sorted({p["category"] for p in CATALOG.values()})
 
-_lock = threading.Lock()          # the store reads SELLABLE_HOME from the environment
+_lock = threading.Lock()          # session registry, timestamps and stats
 _sessions: dict[str, dict[str, Any]] = {}
 _hits: dict[str, list[float]] = {}
-_hits_lock = threading.Lock()     # handlers run on many threads; _lock is held for whole requests
+_hits_lock = threading.Lock()
 _stats = {"sessions": 0, "proposals": 0, "rejected": 0, "orders": 0, "started": int(time.time())}
 
 
@@ -90,17 +92,35 @@ def _sign_demo_mission(home: Path, q: dict[str, list[str]]) -> dict[str, Any]:
         else:
             # No supplied forbid value was recognized: restore the default restriction.
             forbid = ["electronics"]
-    os.environ["SELLABLE_HOME"] = str(home)
     intent = f"Sandbox: buy {', '.join(allowed)} items within ₹{budget_inr:,}"
-    return store.new_mission(intent=intent, budget_paise=budget_inr * 100, allowed=allowed,
-                             forbidden=forbid, hours=hours, by="sandbox-url")
+    with store.use_home(home):
+        return store.new_mission(intent=intent, budget_paise=budget_inr * 100, allowed=allowed,
+                                 forbidden=forbid, hours=hours, by="sandbox-url")
 
 
 def _gc() -> None:
     now = time.time()
-    for sid in [s for s, v in _sessions.items() if now - v["seen"] > SESSION_TTL_S]:
-        shutil.rmtree(_sessions[sid]["home"], ignore_errors=True)
-        _sessions.pop(sid, None)
+    # Called under _lock. A worker must recheck membership before using the home.
+    for sid, sess in list(_sessions.items()):
+        if now - sess["seen"] > SESSION_TTL_S and not sess["lock"].locked():
+            del _sessions[sid]
+            if sess["sandbox"]:
+                shutil.rmtree(sess["home"], ignore_errors=True)
+
+
+@contextmanager
+def _locked_session(sid: str) -> Iterator[dict[str, Any] | None]:
+    with _lock:
+        sess = _sessions.get(sid)
+    if sess is None:
+        yield None
+        return
+    # Never wait for another request while holding the registry lock. DELETE
+    # or GC may have removed this session between lookup and acquisition.
+    with sess["lock"]:
+        with _lock:
+            active = _sessions.get(sid) is sess
+        yield sess if active else None
 
 
 def _limited(ip: str, per_min: int = RATE_PER_MIN) -> bool:
@@ -309,7 +329,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self._send(200, json.dumps({"ok": True, "sandbox": self.sandbox}))
         if path == "/stats":
-            return self._send(200, json.dumps({**_stats, "active_sessions": len(_sessions)}))
+            with _lock:
+                stats = {**_stats, "active_sessions": len(_sessions)}
+            return self._send(200, json.dumps(stats))
         if path in ("/", "/index.html"):
             return self._send(200, landing(self.headers.get("Host", "localhost"), self.sandbox),
                               "text/html; charset=utf-8")
@@ -322,14 +344,15 @@ class Handler(BaseHTTPRequestHandler):
         if self._reject_protocol_version(proto, explicit):
             return
         sid = self.headers.get("Mcp-Session-Id", "")
-        with _lock:
-            existing = _sessions.get(sid)
-            if existing and self._reject_protocol_version(proto, explicit, existing):
-                return
-            s = _sessions.pop(sid, None)
-            if s and s.get("home") and self.sandbox:
-                shutil.rmtree(s["home"], ignore_errors=True)
-        self._send(204 if s else 404, b"")
+        with _locked_session(sid) as sess:
+            if sess is not None:
+                if self._reject_protocol_version(proto, explicit, sess):
+                    return
+                with _lock:
+                    del _sessions[sid]
+                if sess["sandbox"]:
+                    shutil.rmtree(sess["home"], ignore_errors=True)
+        self._send(204 if sess else 404, b"")
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
@@ -368,8 +391,7 @@ class Handler(BaseHTTPRequestHandler):
             qty = self.headers.get("X-Book-Count", "6")
             if qty not in {"1", "2", "3", "4", "5", "6"}:
                 return self._send(400, json.dumps({"error": "Expected 1–6 books"}))
-            with _lock:
-                result = check(int(qty))
+            result = check(int(qty))
             return self._send(200, json.dumps(result))
         if url.path != "/mcp":
             return self._send(404, json.dumps({"error": "not found"}))
@@ -410,29 +432,37 @@ class Handler(BaseHTTPRequestHandler):
                                       headers={"Retry-After": "60"})
                 sid = secrets.token_urlsafe(18)
                 home = Path(tempfile.mkdtemp(prefix="sbx_", dir=_root())) if self.sandbox else _private_home()
-                _sessions[sid] = {"home": str(home), "seen": time.time(), "created": time.time()}
                 if self.sandbox:
-                    _sign_demo_mission(home, parse_qs(url.query))
+                    try:
+                        _sign_demo_mission(home, parse_qs(url.query))
+                    except Exception:
+                        shutil.rmtree(home, ignore_errors=True)
+                        raise
+                _sessions[sid] = {"home": str(home), "seen": time.time(), "created": time.time(),
+                                  "sandbox": self.sandbox, "lock": threading.Lock()}
                 _stats["sessions"] += 1
                 headers["Mcp-Session-Id"] = sid
-            elif sid not in _sessions:
+
+        with _locked_session(sid) as sess:
+            if sess is None:
                 return self._send(404, json.dumps({"error": "unknown or expired session; initialize again"}))
-            sess = _sessions[sid]
             if not is_init and self._reject_protocol_version(proto, explicit, sess):
                 return
-            sess["seen"] = time.time()
-            os.environ["SELLABLE_HOME"] = sess["home"]
-            replies = []
-            for m in batch:
-                resp = core.handle_message(m, version=sess.get("protocol_version"))
-                _count(m, resp)
-                if resp is not None:
-                    parsed = json.loads(resp)
-                    replies.append(parsed)
-                    if m.get("method") == "initialize" and isinstance(parsed.get("result"), dict):
-                        negotiated = parsed["result"].get("protocolVersion")
-                        if isinstance(negotiated, str):
-                            sess["protocol_version"] = negotiated
+            with _lock:
+                sess["seen"] = time.time()
+            with store.use_home(sess["home"]):
+                replies = []
+                for m in batch:
+                    resp = core.handle_message(m, version=sess.get("protocol_version"))
+                    with _lock:
+                        _count(m, resp)
+                    if resp is not None:
+                        parsed = json.loads(resp)
+                        replies.append(parsed)
+                        if m.get("method") == "initialize" and isinstance(parsed.get("result"), dict):
+                            negotiated = parsed["result"].get("protocolVersion")
+                            if isinstance(negotiated, str):
+                                sess["protocol_version"] = negotiated
 
         if not replies:  # only notifications or responses
             return self._send(202, b"", headers=headers)

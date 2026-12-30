@@ -80,10 +80,8 @@ def stats(values):
 
 
 def benchmark(prior_orders, samples):
-    previous = os.environ.get("SELLABLE_HOME")
     with tempfile.TemporaryDirectory(prefix="sellable-bench-") as folder:
-        try:
-            os.environ["SELLABLE_HOME"] = folder
+        with store.use_home(folder):
             seed_history(prior_orders)
             product = CATALOG[SKU]
             # A fresh signed mission for each pair avoids the R6 rate limit.
@@ -97,7 +95,7 @@ def benchmark(prior_orders, samples):
             initial = store.verify_audit()
             if not initial["ok"] or len(store.orders()) != prior_orders:
                 raise RuntimeError("Invalid synthetic history")
-            env = {**os.environ, "SELLABLE_LOG_FORMAT": "", "SELLABLE_OTEL": "0"}
+            env = {**os.environ, "SELLABLE_HOME": folder, "SELLABLE_LOG_FORMAT": "", "SELLABLE_OTEL": "0"}
             timings = {name: [] for name in (
                 "propose_purchase", "place_order", "verify_audit_log"
             )}
@@ -169,11 +167,6 @@ def benchmark(prior_orders, samples):
                 "initial_audit_entries": initial["entries"], "final_audit_entries": audit["entries"],
                 "tools": {name: stats(values) for name, values in timings.items()},
             }
-        finally:
-            if previous is None:
-                os.environ.pop("SELLABLE_HOME", None)
-            else:
-                os.environ["SELLABLE_HOME"] = previous
 
 
 def main():

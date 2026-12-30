@@ -44,6 +44,13 @@ from mcp_server import store  # noqa: E402
 from mcp_server.observability import observe_tool_call  # noqa: E402
 from mcp_server.output_schemas import OUTPUT_SCHEMAS  # noqa: E402
 
+# Replay uses a fixture without replacing the catalog of other callers.
+catalog_override: ContextVar[dict[str, dict[str, Any]]] = ContextVar("catalog_override")
+
+
+def _catalog() -> dict[str, dict[str, Any]]:
+    return catalog_override.get(CATALOG)
+
 
 def _package_version() -> str:
     import tomllib
@@ -224,12 +231,12 @@ def _sold_counts() -> Counter[str]:
 def _stock_left(sku: str, sold: Counter[str] | None = None) -> int:
     if sold is None:
         sold = _sold_counts()
-    return max(0, int(CATALOG[sku].get("stock", 0)) - sold[sku])
+    return max(0, int(_catalog()[sku].get("stock", 0)) - sold[sku])
 
 
 def _find_sku(sku: str) -> str | None:
     s = (sku or "").strip().upper()
-    return s if s in CATALOG else None
+    return s if s in _catalog() else None
 
 
 def _pending_paise(mission_id: str, now: int) -> int:
@@ -270,12 +277,13 @@ def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
 
 
 def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str, Any]):
+    catalog = _catalog()
     mission = store.mission_obj(rec)
     proposal = Proposal(rec["mission_id"],
-                        tuple(ProposalItem(s, q, CATALOG[s]["price_paise"]) for s, q in items))
+                        tuple(ProposalItem(s, q, catalog[s]["price_paise"]) for s, q in items))
     st = {"proposal_ts": state.get("proposal_ts", {}),
           "aborted_missions": set(state.get("aborted_missions", []))}
-    return engine.evaluate(mission=mission, proposal=proposal, catalog=CATALOG,
+    return engine.evaluate(mission=mission, proposal=proposal, catalog=catalog,
                            verify_fn=store.verify_fn(store.key()), state=st,
                            merchant_id=MERCHANT, allowlist=frozenset({MERCHANT}))
 
@@ -364,8 +372,9 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
     word_set = frozenset(words)
     cat = (category or "").strip()
+    catalog = _catalog()
     if cat:
-        categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
+        categories = {p["category"].casefold(): p["category"] for p in catalog.values()}
         if cat.casefold() not in categories:
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
@@ -373,12 +382,12 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     if (query or "").strip() and not words:
         return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
-    for sku, p in CATALOG.items():
+    for sku, p in catalog.items():
         if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
-        # Built per call: merchant.py and replay.py replace server.CATALOG after import.
+        # Built per call: the active catalog can change after import.
         name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
         if not all(w in all_t for w in words):
             continue
@@ -410,12 +419,12 @@ def tool_get_product(sku: str) -> dict[str, Any]:
     s = _find_sku(sku)
     if s is None:
         return {"error": f"unknown sku: {sku}"}
-    return _product(s, CATALOG[s], full=True)
+    return _product(s, _catalog()[s], full=True)
 
 
 def tool_list_categories() -> dict[str, Any]:
     counts: dict[str, int] = {}
-    for p in CATALOG.values():
+    for p in _catalog().values():
         counts[p["category"]] = counts.get(p["category"], 0) + 1
     return {"categories": dict(sorted(counts.items()))}
 
@@ -481,6 +490,7 @@ def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
 
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
+    catalog = _catalog()
     store.audit_entries()  # Refuse before changing local state.
     if not isinstance(mission_id, str):
         return _reject_basket(mission_id, "mission_id must be text.")
@@ -525,9 +535,9 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     store.save_gateway_state(state)
 
     ccy = rec.get("currency")
-    total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
-    lines = [{"sku": s, "qty": q, "unit": _inr(CATALOG[s]["price_paise"], CATALOG[s].get("currency")),
-              "line": _inr(CATALOG[s]["price_paise"] * q, CATALOG[s].get("currency"))} for s, q in basket]
+    total = sum(catalog[s]["price_paise"] * q for s, q in basket)
+    lines = [{"sku": s, "qty": q, "unit": _inr(catalog[s]["price_paise"], catalog[s].get("currency")),
+              "line": _inr(catalog[s]["price_paise"] * q, catalog[s].get("currency"))} for s, q in basket]
     out = {"decision": v.decision.value, "rule_id": v.rule_id, "reason": v.reason,
            "total": _inr(total, ccy), "lines": lines, "proposal_hash": v.proposal_hash}
 
@@ -617,7 +627,8 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
     if c.shown is None:
         assert over is not None
         c.shown = shown
-        lines = [f"- {q} x {CATALOG[s]['name']} ({s}): {_inr(CATALOG[s]['price_paise'] * q, ccy)}"
+        catalog = _catalog()
+        lines = [f"- {q} x {catalog[s]['name']} ({s}): {_inr(catalog[s]['price_paise'] * q, ccy)}"
                  for s, q in basket]
         c.message = "\n".join([f"Place this order for {_inr(total, ccy)}?", *lines,
                                f"Mission {rec['mission_id']}: {rec['intent']}",
@@ -633,6 +644,7 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
 
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
+    catalog = _catalog()
     store.audit_entries()  # Refuse before changing local state.
     if isinstance(approval_id, str):
         approval_id = approval_id.strip()
@@ -652,13 +664,13 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
         return {"status": "REFUSED", "reason": "mission no longer active"}
     basket = [(s, q) for s, q in a["items"]]
     sold = _sold_counts()
-    if any(s not in CATALOG or q > _stock_left(s, sold) for s, q in basket):
+    if any(s not in catalog or q > _stock_left(s, sold) for s, q in basket):
         return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
     # This stays the final authority; the reservation in propose_purchase only keeps the agent
     # from being told APPROVE for a basket that cannot be paid.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
-    total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
+    total = sum(catalog[s]["price_paise"] * q for s, q in basket)
     if v.decision != Decision.APPROVE or total != a["amount_paise"]:
         return {"status": "REFUSED", "reason": f"re-check failed: {v.rule_id or 'amount changed'}"}
     if store.spent_paise(a["mission_id"]) + total > rec["budget_paise"]:
@@ -675,8 +687,8 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
     ccy = rec.get("currency")
     order = {"order_id": oid, "mission_id": a["mission_id"], "status": "PAID",
              "provider": "simulated", "payee": MERCHANT,
-             "items": [{"sku": s, "qty": q, "name": CATALOG[s]["name"],
-                        "unit_paise": CATALOG[s]["price_paise"]} for s, q in basket],
+             "items": [{"sku": s, "qty": q, "name": catalog[s]["name"],
+                        "unit_paise": catalog[s]["price_paise"]} for s, q in basket],
              "amount_paise": total, "amount": _inr(total, ccy),
              **({} if ccy is None else {"currency": ccy}),
              "proposal_hash": a["proposal_hash"], "created_at": now}

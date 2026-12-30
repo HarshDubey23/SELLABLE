@@ -91,6 +91,12 @@ def _snapshot_error(saved_hash, saved_config, config):
 
 
 def initialize(products, budget, allowed, forbidden, hours):
+    initialize_store(products, budget, allowed, forbidden, hours)
+    server.CATALOG = products
+
+
+def initialize_store(products, budget, allowed, forbidden, hours):
+    """Prepare the snapshot without changing the process catalog during replay."""
     categories = {p["category"] for p in products.values()}
     if not products:
         raise ValueError("catalog is empty: no products")
@@ -136,7 +142,6 @@ def initialize(products, budget, allowed, forbidden, hours):
             db.execute("INSERT INTO snapshot(hash, config) VALUES(?, ?)", (fingerprint, config))
             store.new_mission(intent="Merchant review: " + ", ".join(allowed),
                               budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
-    server.CATALOG = products
 
 
 def reviews():
@@ -269,7 +274,9 @@ class Handler(BaseHTTPRequestHandler):
                 if field not in msg:
                     return self.reply(400, {"error": f"Missing required field: {field}"})
         try:
-            with transaction():
+            # Handler threads do not inherit the startup context.
+            home = getattr(self.server, "store_home", None) or store.home()
+            with store.use_home(home), transaction():
                 if self.path == "/reviews":
                     result = reviews()
                 elif self.path == "/decide":
@@ -350,7 +357,7 @@ def main():
         if args.data.exists() and not args.data.is_dir():
             raise ValueError(f"--data must be a folder, but {args.data} is a file")
         args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.environ["SELLABLE_HOME"] = str(args.data.resolve())
+        home = args.data.resolve()
         products = sources.load(args.source, args.location)
     except (ValueError, OSError) as error:
         parser.error(str(error))
@@ -360,8 +367,10 @@ def main():
         parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:
         http.agent, http.operator = agent, operator
+        http.store_home = home
         try:
-            initialize(products, args.budget, args.allow, args.forbid, args.hours)
+            with store.use_home(home):
+                initialize(products, args.budget, args.allow, args.forbid, args.hours)
         except ValueError as error:
             parser.error(str(error))
         print(f"Review at http://127.0.0.1:{http.server_port}/ | {len(products)} products", flush=True)

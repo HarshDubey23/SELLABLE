@@ -346,8 +346,10 @@ Both stages run as the non-root `sellable` user with the Python standard library
 | `SELLABLE_AGENT_TOKEN` | Agent access to `/mcp`. Required, at least 32 ASCII characters. | Empty string | `sellable-merchant` |
 | `SELLABLE_REVIEW_TOKEN` | Operator review access. Required, at least 32 ASCII characters and different from `SELLABLE_AGENT_TOKEN`. | Empty string | `sellable-merchant` |
 
-`sellable-replay` and `python -m mcp_server.proof` save and restore `SELLABLE_HOME`
-while using temporary state. `sellable-merchant` sets it from `--data`.
+Embedded callers can use `with store.use_home(path):` from `mcp_server.store` to select
+a directory for the current context. Set it in each worker thread. Exiting the block
+restores the previous selection, including on errors. Sandbox sessions, replay and proof
+use temporary stores, and `sellable-merchant` uses `--data`, without changing `SELLABLE_HOME`.
 
 ## Give the agent a mission (you, not the agent)
 

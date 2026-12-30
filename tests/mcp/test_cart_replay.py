@@ -75,3 +75,28 @@ def test_budget_boundary(paise, decision):
     case["catalog"][0]["price_paise"] = paise
     case.update(total_paise=paise, expected=decision)
     assert replay(case)["matched"]
+
+
+def test_replay_keeps_fixture_catalog_and_database_local(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from mcp_server import replay, server, store
+
+    case = json.loads((ROOT / "examples/cart.json").read_text(encoding="utf-8"))
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    catalog = server.CATALOG
+    propose = server.tool_propose_purchase
+
+    def check_during_replay(mid, items):
+        assert store.database.get() is not None
+        assert store.home() != tmp_path
+        assert server.CATALOG is catalog
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(store.home).result() == tmp_path
+            assert pool.submit(server.tool_get_product, "XKIDS-001").result()["sku"] == "XKIDS-001"
+        return propose(mid, items)
+
+    monkeypatch.setattr(server, "tool_propose_purchase", check_during_replay)
+    assert replay.replay(case)["matched"]
+    assert store.database.get() is None and store.home() == tmp_path
+    assert server.tool_get_product("XKIDS-001")["sku"] == "XKIDS-001"
