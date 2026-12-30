@@ -1,6 +1,6 @@
 """User-side CLI. This is the only place missions are created or revoked.
 
-    sellable-mcp check <store> [--country US] [--query "..."] [--json | --markdown]   # shop a live store like an agent
+    sellable-mcp check <store> [--country US ...] [--query "..."] [--json | --markdown]   # shop a live store like an agent
     sellable-mcp mission new --budget 2000 --category books --category stationery \
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
@@ -206,7 +206,8 @@ def _run(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
     ck.add_argument("store", help="store address, for example www.allbirds.com")
-    ck.add_argument("--country", type=_country_code, default="US", help="where the buyer is (two-letter code, default US)")
+    ck.add_argument("--country", type=_country_code, action="append",
+                    help="where the buyer is (two-letter code, default US, repeatable)")
     ck.add_argument("--query", default="", help="search words (default: whatever the store lists first)")
     ck.add_argument("--browser", action="store_true",
                     help="optionally verify the cart's checkout page with Playwright")
@@ -270,16 +271,23 @@ def _run(argv: list[str]) -> int:
 
     if a.cmd == "check":
         from mcp_server.check import CannotCheck, check, report, report_markdown
-        try:
-            result = check(a.store, a.country, a.query, browser=a.browser)
-        except CannotCheck as exc:
-            print(f"Could not check: {exc}", file=sys.stderr)
-            return 2
-        if a.json:
-            _print(result)
-        else:
-            print(report_markdown(result) if a.markdown else report(result))
-        return 0 if result["ok"] else 1
+        countries = list(dict.fromkeys(a.country or ["US"]))
+        several = len(countries) > 1
+        results = []
+        for country in countries:
+            try:
+                results.append(check(a.store, country, a.query, browser=a.browser))
+            except CannotCheck as exc:
+                print(f"Could not check{f' for {country}' if several else ''}: {exc}", file=sys.stderr)
+        if a.json and several:
+            _print(results)
+        elif a.json and results:
+            _print(results[0])
+        elif results:
+            print("\n\n".join(map(report_markdown if a.markdown else report, results)))
+        if not all(r["ok"] for r in results):
+            return 1
+        return 0 if len(results) == len(countries) else 2
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()
