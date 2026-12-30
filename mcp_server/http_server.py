@@ -424,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
             os.environ["SELLABLE_HOME"] = sess["home"]
             replies = []
             for m in batch:
-                resp = core.handle_message(m)
+                resp = core.handle_message(m, version=sess.get("protocol_version"))
                 _count(m, resp)
                 if resp is not None:
                     parsed = json.loads(resp)

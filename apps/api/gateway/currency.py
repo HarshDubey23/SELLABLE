@@ -40,6 +40,37 @@ ISO_4217_CURRENCIES: frozenset[str] = frozenset(MINOR_DIGITS.keys()) | frozenset
 )
 
 
+CURRENCY_SYMBOLS: dict[str, str] = {
+    "INR": "₹",
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "JPY": "¥",
+    "CNY": "¥",
+    "KRW": "₩",
+    "CAD": "CA$",
+    "AUD": "A$",
+    "SGD": "S$",
+    "HKD": "HK$",
+    "NZD": "NZ$",
+    "CHF": "CHF ",
+    "BRL": "R$",
+    "MXN": "MX$",
+    "ZAR": "R",
+    "TRY": "₺",
+    "PLN": "zł",
+    "SEK": "kr",
+    "NOK": "kr",
+    "DKK": "kr",
+    "THB": "฿",
+    "VND": "₫",
+    "PHP": "₱",
+    "ILS": "₪",
+    "UAH": "₴",
+    "NGN": "₦",
+}
+
+
 def is_valid_currency(code: object) -> bool:
     """True iff `code` is a known uppercase ISO 4217 currency code."""
     return isinstance(code, str) and code == code.upper() and code in ISO_4217_CURRENCIES
@@ -50,3 +81,30 @@ def currency_minor_digits(code: str) -> int:
     if not is_valid_currency(code):
         raise ValueError(f"Unsupported or unknown currency: {code!r}")
     return MINOR_DIGITS.get(code, 2)
+
+
+def _group_indian(digits: str) -> str:
+    prefix, grouped = digits[:-3], digits[-3:]
+    while prefix:
+        grouped = f"{prefix[-2:]},{grouped}"
+        prefix = prefix[:-2]
+    return grouped
+
+
+def format_money(minor_units: int, currency: str | None = None) -> str:
+    """Format an integer minor-unit amount using the currency's symbol and exponent.
+
+    Defaults to INR with Indian digit grouping (e.g. ``₹1,29,999.00``).
+    Zero-decimal currencies such as JPY render without a fractional part (``¥1,500``).
+    """
+    code = "INR" if currency is None else currency
+    digits = currency_minor_digits(code)
+    sign = "-" if minor_units < 0 else ""
+    scale = 10**digits
+    major, fraction = divmod(abs(minor_units), scale)
+    grouped = _group_indian(str(major)) if code == "INR" else f"{major:,}"
+    body = grouped if digits == 0 else f"{grouped}.{fraction:0{digits}d}"
+    symbol = CURRENCY_SYMBOLS.get(code)
+    if symbol is not None:
+        return f"{symbol}{sign}{body}"
+    return f"{code} {sign}{body}"

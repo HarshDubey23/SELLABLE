@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from apps.api.gateway.currency import currency_minor_digits, is_valid_currency
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -41,7 +43,7 @@ def safe_text(value, *secrets):
     return " ".join(text.split())[:200]
 
 
-def add(products, sku, name, category, price, stock, label=None, secrets=()):
+def add(products, sku, name, category, price, stock, label=None, secrets=(), currency=None):
     sku = str(sku or "").strip().upper()
     label = safe_text(label or sku or "product", *secrets)
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku):
@@ -52,14 +54,22 @@ def add(products, sku, name, category, price, stock, label=None, secrets=()):
         raise ValueError(f"{label}: expected tracked, nonnegative stock")
     if not all(isinstance(s, str) and s.strip() for s in (name, category)):
         raise ValueError(f"{label}: name and category required")
+    ccy = "INR" if currency is None else currency
+    if not is_valid_currency(ccy):
+        raise ValueError(f"{label}: unsupported currency {safe_text(ccy, *secrets)!r}")
+    digits = currency_minor_digits(ccy)
+    scale = 10**digits
     try:
-        amount = Decimal(str(price)) * 100
+        amount = Decimal(str(price)) * scale
         if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
-            raise ValueError(f"{label}: expected positive INR with at most two decimals")
+            raise ValueError(f"{label}: expected positive {ccy} with at most {digits} decimals")
     except DecimalException:
         raise ValueError(f"{label}: invalid price") from None
-    products[sku] = dict(name=name.strip(), category=category.strip(), stock=stock,
-                         price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
+    entry = dict(name=name.strip(), category=category.strip(), stock=stock,
+                 price_paise=int(amount), floor_paise=int(amount), ceiling_paise=int(amount))
+    if currency is not None and ccy != "INR":
+        entry["currency"] = ccy
+    products[sku] = entry
 
 
 # Accepts plain digits, international 3-digit grouping (129,999), or Indian grouping (1,29,999),
@@ -206,8 +216,11 @@ def shopify(domain, token=None, fetch=request, errors=None):
             raise ValueError(f"Shopify GraphQL error: {detail or 'check scopes and API version'}")
         data = result["data"]
         shop = data["shop"]
-        if shop["currencyCode"] != "INR" or not shop["plan"]["partnerDevelopment"]:
-            raise ValueError("Requires an INR Shopify development store")
+        shop_currency = shop.get("currencyCode")
+        if not shop["plan"]["partnerDevelopment"]:
+            raise ValueError("Requires a Shopify development store")
+        if not is_valid_currency(shop_currency):
+            raise ValueError(f"Unsupported Shopify store currency: {safe_text(shop_currency, token)!r}")
         page = data["productVariants"]
         for v in page["nodes"]:
             if v["product"]["status"] != "ACTIVE":
@@ -221,7 +234,8 @@ def shopify(domain, token=None, fetch=request, errors=None):
                 continue
             _add_or_collect(
                 errors, products, v["sku"], v["displayName"], v["product"]["productType"],
-                v["price"], v["inventoryQuantity"], label=label, secrets=(token,))
+                v["price"], v["inventoryQuantity"], label=label, secrets=(token,),
+                currency=shop_currency)
         if not page["pageInfo"]["hasNextPage"]:
             return products
         cursor = page["pageInfo"]["endCursor"]
@@ -237,9 +251,10 @@ def woo(site, key, secret, fetch=request, errors=None):
     base = site.rstrip("/") + "/wp-json/wc/v3/"
     auth = base64.b64encode(f"{key}:{secret}".encode()).decode()
     headers = {"Authorization": "Basic " + auth}
-    currency, _ = fetch(base + "settings/general/woocommerce_currency", headers)
-    if currency["value"] != "INR":
-        raise ValueError("Requires INR")
+    currency_resp, _ = fetch(base + "settings/general/woocommerce_currency", headers)
+    store_currency = currency_resp.get("value") if isinstance(currency_resp, dict) else None
+    if not is_valid_currency(store_currency):
+        raise ValueError(f"Unsupported WooCommerce store currency: {safe_text(store_currency, key, secret)!r}")
     products = {}
     page = 1
     while True:
@@ -261,7 +276,7 @@ def woo(site, key, secret, fetch=request, errors=None):
                 continue
             _add_or_collect(errors, products, row["sku"], row["name"], row["categories"][0]["slug"],
                             row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0,
-                            label=label, secrets=(key, secret))
+                            label=label, secrets=(key, secret), currency=store_currency)
         if page >= int(meta["X-WP-TotalPages"]):
             return products
         page += 1
