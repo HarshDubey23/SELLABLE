@@ -1,10 +1,13 @@
 """Real Chromium and local HTTP responses. No request leaves the test machine."""
+import os
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import pytest
+from playwright.sync_api import BrowserType, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
 from mcp_server import check as sc
 
@@ -44,8 +47,38 @@ def _server():
             worker.join()
 
 
+
+def _browser_channel():
+    channel = (os.environ.get("PLAYWRIGHT_CHANNEL") or "").strip()
+    return channel or None
+
+
+def _missing_browser_message(channel, exc):
+    target = f"channel '{channel}'" if channel else "Playwright Chromium"
+    return (
+        f"No usable browser found for {target}: {exc}. "
+        "Install Chromium with `python -m playwright install chromium`, "
+        "or set PLAYWRIGHT_CHANNEL=msedge or PLAYWRIGHT_CHANNEL=chrome."
+    )
+
+
+@pytest.fixture(scope="module")
+def _require_playwright_browser():
+    channel = _browser_channel()
+    launch_kwargs = {"channel": channel} if channel else {}
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(**launch_kwargs)
+            browser.close()
+    except (PlaywrightError, OSError) as exc:
+        message = _missing_browser_message(channel, exc)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail(message)
+        pytest.skip(message)
+
+
 @pytest.fixture
-def checkout_server(monkeypatch):
+def checkout_server(monkeypatch, _require_playwright_browser):
     with _server() as (routes, hits, port):
         host = f"127.0.0.1:{port}"
         checked = []
@@ -63,6 +96,15 @@ def checkout_server(monkeypatch):
                 raise sc.CannotCheck("outside the test server")
 
         monkeypatch.setattr(sc, "_checkout_host", allow_local_checkout)
+        channel = _browser_channel()
+        if channel:
+            original_launch = BrowserType.launch
+
+            def launch_with_channel(self, *args, **kwargs):
+                kwargs.setdefault("channel", channel)
+                return original_launch(self, *args, **kwargs)
+
+            monkeypatch.setattr(BrowserType, "launch", launch_with_channel)
         monkeypatch.setattr(sc, "_require_public", only_test_server)
         yield routes, hits, checked, f"http://{host}"
 

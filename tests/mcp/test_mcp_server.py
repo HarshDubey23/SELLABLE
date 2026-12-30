@@ -439,6 +439,53 @@ def test_list_missions_and_inspect_agree_on_remaining(setup):
     assert m["pending"] == f"₹{2 * price / 100:,.2f}"
 
 
+def test_list_missions_and_inspect_agree_on_status(setup):
+    c, active, home = setup
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+
+    def spent_mission() -> str:
+        made = cli(home, "mission", "new", "--budget", str(price / 100), "--category", "books")
+        mid = json.loads(made.stdout)["mission_id"]
+        approval = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+        assert c.tool("place_order", approval_id=approval["approval_id"])["status"] == "PAID"
+        return mid
+
+    exhausted, revoked, expired = spent_mission(), spent_mission(), spent_mission()
+    assert cli(home, "mission", "revoke", revoked).returncode == 0
+    f = home / "missions.json"
+    ms = json.loads(f.read_text(encoding="utf-8"))
+    ms[expired]["expires_at"] = int(time.time()) - 1
+    f.write_text(json.dumps(ms), encoding="utf-8")
+
+    expected = {active: "active", exhausted: "exhausted", revoked: "revoked", expired: "expired"}
+    listed = json.loads(cli(home, "mission", "list").stdout)["missions"]
+    assert {m["mission_id"]: m["status"] for m in listed} == expected
+    assert c.tool("list_missions")["missions"] == listed
+    for mid, status in expected.items():
+        assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
+
+
+def test_mission_held_by_an_unused_approval_is_exhausted_until_it_is_released(setup):
+    c, _, home = setup
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    made = cli(home, "mission", "new", "--budget", str(price / 100), "--category", "books")
+    mid = json.loads(made.stdout)["mission_id"]
+
+    def status() -> str:
+        return next(m["status"] for m in c.tool("list_missions")["missions"] if m["mission_id"] == mid)
+
+    assert status() == "active"
+    approval = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    assert status() == "exhausted"
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[approval["approval_id"]]["expires_at"] = int(time.time()) - 1
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    assert status() == "active"
+
+
 def test_place_order_stays_the_final_budget_check(setup):
     # A reservation propose_purchase could not see (e.g. two server processes racing) must still
     # be refused at the money boundary.
@@ -919,7 +966,21 @@ def test_cli_catalog_search_and_get(tmp_path):
     assert got.returncode == 0 and json.loads(got.stdout)["sku"] == res[0]["sku"]
     bad = cli(tmp_path, "catalog", "get", "NOPE-1")
     assert bad.returncode == 1 and "unknown sku" in json.loads(bad.stdout)["error"]
+@pytest.mark.parametrize("query", ["book", "notebook pen"])
+def test_cli_catalog_search_positional_matches_flag(tmp_path, query):
+    flagged = cli(tmp_path, "catalog", "search", "--query", query)
+    positional = cli(tmp_path, "catalog", "search", query)
 
+    assert flagged.returncode == 0, flagged.stderr
+    assert positional.returncode == 0, positional.stderr
+    assert json.loads(positional.stdout) == json.loads(flagged.stdout)
+
+
+def test_cli_catalog_search_rejects_both_query_forms(tmp_path):
+    result = cli(tmp_path, "catalog", "search", "book", "--query", "pen")
+
+    assert result.returncode == 2
+    assert "use either the positional query or --query" in result.stderr
 
 @pytest.mark.parametrize("sku", ["", "   "])
 def test_cli_catalog_get_requires_nonblank_sku(tmp_path, sku):
@@ -1045,6 +1106,29 @@ def test_cli_audit_log(setup):
     assert json.loads(filtered.stdout) == [row for row in rows if row["mission_id"] == mid]
     last = json.loads(cli(home, "audit", "log", "--limit", "1").stdout)
     assert [x["type"] for x in last] == ["ORDER"]
+    assert rows[0]["status"] == "SIGNED" and rows[0]["amount"] == "₹2,000.00"
+    assert rows[1]["amount"] == rows[2]["amount"] == f"₹{order['amount_paise'] / 100:,.2f}"
+
+
+def test_cli_audit_log_rejected_proposals_and_revoked_mission(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "electronics")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    refused = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    c.tool("propose_purchase", mission_id=mid, items=[{"sku": "NOPE-1", "qty": 1}])
+    assert cli(home, "mission", "revoke", mid).returncode == 0
+    _, out_of_scope, unknown, revoked = json.loads(cli(home, "audit", "log").stdout)
+    assert out_of_scope["status"] == refused["rule_id"]
+    assert out_of_scope["amount"] == f"₹{price / 100:,.2f}"
+    assert unknown["status"] == "UNKNOWN_SKU" and "amount" not in unknown
+    assert revoked["status"] == "REVOKED" and "amount" not in revoked
+
+
+def test_audit_rows_leave_out_a_status_the_event_does_not_have():
+    from mcp_server.cli import _audit_rows
+
+    [row] = _audit_rows([{"body": {"type": "SOMETHING_NEW", "seq": 0, "ts": 0}}], 0, None)
+    assert row["status"] is None and "amount" not in row
 
 
 @pytest.mark.parametrize("on_path", [True, False])

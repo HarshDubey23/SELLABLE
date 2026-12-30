@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import tempfile
 from contextlib import contextmanager
@@ -41,18 +40,13 @@ def validate_items(items, products, label="items"):
 
 
 @contextmanager
-def isolated_snapshot():
-    previous, catalog = os.environ.get("SELLABLE_HOME"), server.CATALOG
-    with tempfile.TemporaryDirectory(prefix="sellable-case-") as home:
+def isolated_snapshot(products):
+    with tempfile.TemporaryDirectory(prefix="sellable-case-") as home, store.use_home(home):
+        token = server.catalog_override.set(products)
         try:
-            os.environ["SELLABLE_HOME"] = home
             yield
         finally:
-            server.CATALOG = catalog
-            if previous is None:
-                os.environ.pop("SELLABLE_HOME", None)
-            else:
-                os.environ["SELLABLE_HOME"] = previous
+            server.catalog_override.reset(token)
 
 
 def replay(case, proposal=None):
@@ -99,9 +93,8 @@ def replay(case, proposal=None):
     require(category in categories, "allowed must name a category in catalog")
     blocked = sorted(categories - {category})
     total = sum(products[i["sku"]]["price_paise"] * i["qty"] for i in items)
-    # Process-local configuration. Never call this from the concurrent HTTP server.
-    with isolated_snapshot():
-        merchant.initialize(products, budget, [category], blocked, 1)
+    with isolated_snapshot(products):
+        merchant.initialize_store(products, budget, [category], blocked, 1)
         with merchant.transaction():
             mid = next(iter(store.missions()))
             verdict = server.tool_propose_purchase(mid, items)

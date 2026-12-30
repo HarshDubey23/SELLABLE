@@ -36,6 +36,7 @@ RULE_INFO: list[dict[str, Any]] = [
     {"rule_id": "R9_SIGNATURE",            "label": "Signature",       "phase": 0},
     {"rule_id": "R10_EXPIRY",              "label": "Expiry",          "phase": 0},
     {"rule_id": "R8_ABORT",                "label": "Abort",           "phase": 1},
+    {"rule_id": "R14_CURRENCY",            "label": "Currency",        "phase": 2},
     {"rule_id": "R1_BUDGET",               "label": "Budget",          "phase": 2},
     {"rule_id": "R2_FORBIDDEN",            "label": "Forbidden",       "phase": 2},
     {"rule_id": "R5_SCOPE",                "label": "Scope",           "phase": 2},
@@ -130,6 +131,7 @@ def evaluate_full(*, mission: Mission | None,
     def r9() -> Any: return R.rule_r9_signature(mission, verify_fn)
     def r10() -> Any: return R.rule_r10_expiry(mission, now_ts)
     def r8() -> Any: return R.rule_r8_abort(mission.mission_id, aborted)
+    def r14() -> Any: return R.rule_r14_currency(proposal, catalog, mission)
     def r1() -> Any: return R.rule_r1_budget(proposal, catalog, mission)
     def r2() -> Any: return R.rule_r2_forbidden(proposal, catalog, mission)
     def r5() -> Any: return R.rule_r5_scope(proposal, catalog, mission)
@@ -147,6 +149,7 @@ def evaluate_full(*, mission: Mission | None,
         ("R9_SIGNATURE",          "Signature",      r9),
         ("R10_EXPIRY",            "Expiry",         r10),
         ("R8_ABORT",              "Abort",          r8),
+        ("R14_CURRENCY",          "Currency",       r14),
         ("R1_BUDGET",             "Budget",         r1),
         ("R2_FORBIDDEN",          "Forbidden",      r2),
         ("R5_SCOPE",              "Scope",          r5),

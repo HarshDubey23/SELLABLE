@@ -340,6 +340,11 @@ async def evaluate_proposal(req: ProposalReq, *,
             upsell_cap=float(m.get("upsell_cap", 1.3)),
             expires_at=int(m.get("expires_at", 0)),
             signature=str(m.get("signature", "")),
+            max_item_price_paise=(
+                int(m["max_item_price_paise"])
+                if m.get("max_item_price_paise") is not None else None
+            ),
+            currency=m.get("currency"),
         )
     except (TypeError, ValueError) as e:
         raise HTTPException(400, detail={
@@ -476,7 +481,7 @@ async def evaluate_proposal(req: ProposalReq, *,
             cart_hash=proposal_hash or "",
             quote_id="",
             amount_paise=bind_amount,
-            currency="INR",
+            currency=mission.currency if mission.currency is not None else "INR",
             skus=[(i.sku, i.qty) for i in items],
             mandate_version=MANDATE_VERSION,
             merchant_id=settlement.merchant_id if settlement else "",
@@ -550,6 +555,7 @@ async def tool_create_order(req: CreateOrderReq,
     """
     from . import execution as ex
     from . import execution_provider as provider_mod
+    from .approval import get as get_binding
     from .approval import verify as verify_binding
 
     idem = (x_idempotency_key or "").strip()
@@ -635,6 +641,40 @@ async def tool_create_order(req: CreateOrderReq,
     # assert a merchant either. An ordinary quote has neither, and a
     # binding with neither pinned skips the check.
     negotiated = q.get("negotiated") or {}
+
+    # Money-boundary currency guard: read the currency from the stored
+    # approval binding before checking/consuming it. Both Razorpay and
+    # Stripe providers currently execute in INR paise, so any non-INR
+    # approval is refused fail-closed even across restarts or catalog
+    # changes.
+    stored_binding = get_binding(req.approve_seq)
+    if stored_binding is not None and stored_binding.currency != "INR":
+        chain.append(
+            "executor",
+            "unsupported_payment_currency",
+            {
+                "mission_id": q["mission_id"],
+                "quote_id": req.quote_id,
+                "currency": stored_binding.currency,
+            },
+            error_code="UNSUPPORTED_PAYMENT_CURRENCY",
+            review_state="blocked",
+        )
+        raise HTTPException(
+            422,
+            detail={
+                "ok": False,
+                "error": {
+                    "error_code": "UNSUPPORTED_PAYMENT_CURRENCY",
+                    "rule_id": "R14_CURRENCY",
+                    "message": (
+                        f"payment providers currently execute INR only; "
+                        f"currency {stored_binding.currency!r} cannot be charged as INR"
+                    ),
+                    "retryable": False,
+                },
+            },
+        )
 
     # ---- STEP 2: binding gate -----------------------------------------
     # Checked here WITHOUT consuming. Every other check that can refuse a

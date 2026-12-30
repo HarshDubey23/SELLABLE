@@ -46,6 +46,42 @@ def _total(catalog: Catalog, items: Iterable[ProposalItem]) -> int:
     return total
 
 
+def rule_r14_currency(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
+    """R14: mission and every item in the basket must share one valid uppercase ISO 4217 currency.
+
+    An absent currency on a mission or catalog item defaults to INR.
+    Unknown or non-uppercase currency codes fail closed.
+    """
+    from .currency import is_valid_currency
+
+    mission_ccy = "INR" if mission.currency is None else mission.currency
+    if not is_valid_currency(mission_ccy):
+        return Violation(
+            "R14_CURRENCY",
+            f"mission currency {mission_ccy!r} is not a valid uppercase ISO 4217 code",
+            hint="use an uppercase ISO 4217 currency code such as INR, USD, EUR, or JPY",
+        )
+    for item in proposal.items:
+        prod = catalog.get(item.sku)
+        if not prod:
+            continue
+        raw_item_ccy = prod.get("currency")
+        item_ccy = "INR" if raw_item_ccy is None else raw_item_ccy
+        if not is_valid_currency(item_ccy):
+            return Violation(
+                "R14_CURRENCY",
+                f"{item.sku} has invalid or unknown currency {item_ccy!r}",
+                hint="catalog items must use a valid uppercase ISO 4217 currency code",
+            )
+        if item_ccy != mission_ccy:
+            return Violation(
+                "R14_CURRENCY",
+                f"{item.sku} is priced in {item_ccy}, but mission currency is {mission_ccy}",
+                hint=f"include only items priced in {mission_ccy}",
+            )
+    return None
+
+
 def rule_r1_budget(proposal: Proposal, catalog: Catalog, mission: Mission) -> Violation | None:
     """
     R1: Total must be within EFFECTIVE budget.

@@ -24,6 +24,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from apps.api.gateway.currency import MINOR_DIGITS
+
 # UCP stores fetch this URL to learn what the calling agent supports. Shopify hosts it for testing.
 AGENT = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json"
 # The same tools over UCP's REST transport, which is what WooCommerce offers.
@@ -34,15 +36,6 @@ _recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
 MAX_BYTES = 5_000_000
 MAX_RETRY_AFTER_S = 10
 _wait_on_429: ContextVar[bool] = ContextVar("wait_on_429", default=True)
-MINOR_DIGITS = {
-    # ISO 4217 currencies with zero minor units.
-    **dict.fromkeys(
-        ("BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"),
-        0,
-    ),
-    # ISO 4217 currencies with three minor units.
-    **dict.fromkeys(("BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"), 3),
-}
 
 
 # ISO 3166-1 alpha-2 codes assigned to a country or territory. The package has no

@@ -198,3 +198,36 @@ def test_coarse_posix_timestamps_cannot_hide_same_size_tampering(log, monkeypatc
     with pytest.raises(store.AuditError, match="sellable-mcp audit verify"):
         store.append_audit({"type": "SECOND"})
     assert log.read_bytes() == damaged
+
+
+def test_context_local_stores_keep_separate_heads_and_refuse_damage(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    homes = [tmp_path / "first", tmp_path / "second"]
+
+    def append_many(path):
+        with store.use_home(path):
+            seed(store.home() / "audit.jsonl", 5)
+            for _ in range(10):
+                with store.locked():
+                    store.append_audit({"type": path.name})
+            return store.verify_audit()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        reports = list(executor.map(append_many, homes))
+    assert all(report["ok"] and report["entries"] == 15 for report in reports)
+    assert reports[0]["head"] != reports[1]["head"]
+
+    with store.use_home(homes[0]):
+        path = store.home() / "audit.jsonl"
+        damaged = path.read_bytes().replace(b"aaaa", b"bbbb", 1)
+        path.write_bytes(damaged)
+        with pytest.raises(store.AuditError):
+            store.append_audit({"type": "REFUSE"})
+        assert path.read_bytes() == damaged
+
+    with store.use_home(homes[1]):
+        entry = store.append_audit({"type": "CONTINUE"})
+        assert entry["prev"] == reports[1]["head"]
+        assert entry["body"]["seq"] == 15
+        assert store.verify_audit() == {"ok": True, "entries": 16, "head": entry["hash"]}

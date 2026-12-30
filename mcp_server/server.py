@@ -41,6 +41,14 @@ from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E40
 from apps.api.products import CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 from mcp_server.observability import observe_tool_call  # noqa: E402
+from mcp_server.output_schemas import OUTPUT_SCHEMAS  # noqa: E402
+
+# Replay uses a fixture without replacing the catalog of other callers.
+catalog_override: ContextVar[dict[str, dict[str, Any]]] = ContextVar("catalog_override")
+
+
+def _catalog() -> dict[str, dict[str, Any]]:
+    return catalog_override.get(CATALOG)
 
 
 def _package_version() -> str:
@@ -191,22 +199,18 @@ POLICY: dict[str, Any] = {
 
 # ---- helpers ----------------------------------------------------------------------------------
 
-def _inr(paise: int) -> str:
-    rupees, fraction = divmod(abs(paise), 100)
-    # Keep the last three digits together, then group the rest in pairs.
-    digits = str(rupees)
-    prefix, grouped = digits[:-3], digits[-3:]
-    while prefix:
-        grouped = f"{prefix[-2:]},{grouped}"
-        prefix = prefix[:-2]
-    sign = "-" if paise < 0 else ""
-    return f"₹{sign}{grouped}.{fraction:02d}"
+def _inr(paise: int, currency: str | None = None) -> str:
+    from apps.api.gateway.currency import format_money
+
+    return format_money(paise, currency)
 
 
 def _product(sku: str, p: dict[str, Any], full: bool = False,
              sold: Counter[str] | None = None) -> dict[str, Any]:
+    ccy = p.get("currency")
     out = {"sku": sku, "name": p["name"], "category": p["category"],
-           "price_paise": p["price_paise"], "price": _inr(p["price_paise"]),
+           "price_paise": p["price_paise"], "price": _inr(p["price_paise"], ccy),
+           **({} if ccy is None else {"currency": ccy}),
            "rating": p.get("rating"), "stock_left": _stock_left(sku, sold)}
     if full:
         out.update({k: p[k] for k in ("description", "attributes", "compatible_with", "policies")
@@ -226,12 +230,12 @@ def _sold_counts() -> Counter[str]:
 def _stock_left(sku: str, sold: Counter[str] | None = None) -> int:
     if sold is None:
         sold = _sold_counts()
-    return max(0, int(CATALOG[sku].get("stock", 0)) - sold[sku])
+    return max(0, int(_catalog()[sku].get("stock", 0)) - sold[sku])
 
 
 def _find_sku(sku: str) -> str | None:
     s = (sku or "").strip().upper()
-    return s if s in CATALOG else None
+    return s if s in _catalog() else None
 
 
 def _pending_paise(mission_id: str, now: int) -> int:
@@ -242,33 +246,43 @@ def _pending_paise(mission_id: str, now: int) -> int:
                and a.get("review") != "DENIED")
 
 
+def _mission_status(rec: dict[str, Any], remaining_paise: int, now: int) -> str:
+    if rec.get("revoked"):
+        return "revoked"
+    if now >= rec["expires_at"]:
+        return "expired"
+    return "exhausted" if remaining_paise <= 0 else "active"
+
+
 def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
     spent = store.spent_paise(rec["mission_id"])
     now = int(time.time())
     pending = _pending_paise(rec["mission_id"], now)
     remaining = max(0, rec["budget_paise"] - spent - pending)
-    status = ("revoked" if rec.get("revoked") else "expired" if now >= rec["expires_at"]
-              else "active")
     cap = rec.get("max_item_price_paise")
     confirm_over = rec.get("confirm_over_paise")
-    return {"mission_id": rec["mission_id"], "intent": rec["intent"], "status": status,
-            "budget": _inr(rec["budget_paise"]), "spent": _inr(spent),
-            "pending": _inr(pending), "remaining": _inr(remaining),
+    ccy = rec.get("currency")
+    return {"mission_id": rec["mission_id"], "intent": rec["intent"],
+            "status": _mission_status(rec, remaining, now),
+            **({} if ccy is None else {"currency": ccy}),
+            "budget": _inr(rec["budget_paise"], ccy), "spent": _inr(spent, ccy),
+            "pending": _inr(pending, ccy), "remaining": _inr(remaining, ccy),
             "remaining_paise": remaining,
             "allowed_categories": rec["allowed_categories"],
             "forbidden_categories": rec["forbidden_categories"],
-            **({} if cap is None else {"max_item_price": _inr(cap)}),
-            **({} if confirm_over is None else {"confirm_over": _inr(confirm_over)}),
+            **({} if cap is None else {"max_item_price": _inr(cap, ccy)}),
+            **({} if confirm_over is None else {"confirm_over": _inr(confirm_over, ccy)}),
             "expires_in_minutes": max(0, (rec["expires_at"] - now) // 60)}
 
 
 def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str, Any]):
+    catalog = _catalog()
     mission = store.mission_obj(rec)
     proposal = Proposal(rec["mission_id"],
-                        tuple(ProposalItem(s, q, CATALOG[s]["price_paise"]) for s, q in items))
+                        tuple(ProposalItem(s, q, catalog[s]["price_paise"]) for s, q in items))
     st = {"proposal_ts": state.get("proposal_ts", {}),
           "aborted_missions": set(state.get("aborted_missions", []))}
-    return engine.evaluate(mission=mission, proposal=proposal, catalog=CATALOG,
+    return engine.evaluate(mission=mission, proposal=proposal, catalog=catalog,
                            verify_fn=store.verify_fn(store.key()), state=st,
                            merchant_id=MERCHANT, allowlist=frozenset({MERCHANT}))
 
@@ -357,8 +371,9 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
     word_set = frozenset(words)
     cat = (category or "").strip()
+    catalog = _catalog()
     if cat:
-        categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
+        categories = {p["category"].casefold(): p["category"] for p in catalog.values()}
         if cat.casefold() not in categories:
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
@@ -366,12 +381,12 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     if (query or "").strip() and not words:
         return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
-    for sku, p in CATALOG.items():
+    for sku, p in catalog.items():
         if cat and p["category"] != cat:
             continue
         if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
             continue
-        # Built per call: merchant.py and replay.py replace server.CATALOG after import.
+        # Built per call: the active catalog can change after import.
         name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
         if not all(w in all_t for w in words):
             continue
@@ -403,12 +418,12 @@ def tool_get_product(sku: str) -> dict[str, Any]:
     s = _find_sku(sku)
     if s is None:
         return {"error": f"unknown sku: {sku}"}
-    return _product(s, CATALOG[s], full=True)
+    return _product(s, _catalog()[s], full=True)
 
 
 def tool_list_categories() -> dict[str, Any]:
     counts: dict[str, int] = {}
-    for p in CATALOG.values():
+    for p in _catalog().values():
         counts[p["category"]] = counts.get(p["category"], 0) + 1
     return {"categories": dict(sorted(counts.items()))}
 
@@ -474,6 +489,7 @@ def _reject_basket(mission_id: Any, reason: str) -> dict[str, Any]:
 
 def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                           justification: str = "") -> dict[str, Any]:
+    catalog = _catalog()
     store.audit_entries()  # Refuse before changing local state.
     if not isinstance(mission_id, str):
         return _reject_basket(mission_id, "mission_id must be text.")
@@ -517,11 +533,12 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     state["proposal_ts"][mission_id] = [t for t in state["proposal_ts"][mission_id] if now - t < 600]
     store.save_gateway_state(state)
 
-    total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
-    lines = [{"sku": s, "qty": q, "unit": _inr(CATALOG[s]["price_paise"]),
-              "line": _inr(CATALOG[s]["price_paise"] * q)} for s, q in basket]
+    ccy = rec.get("currency")
+    total = sum(catalog[s]["price_paise"] * q for s, q in basket)
+    lines = [{"sku": s, "qty": q, "unit": _inr(catalog[s]["price_paise"], catalog[s].get("currency")),
+              "line": _inr(catalog[s]["price_paise"] * q, catalog[s].get("currency"))} for s, q in basket]
     out = {"decision": v.decision.value, "rule_id": v.rule_id, "reason": v.reason,
-                           "total": _inr(total), "lines": lines, "proposal_hash": v.proposal_hash}
+           "total": _inr(total, ccy), "lines": lines, "proposal_hash": v.proposal_hash}
 
     if v.decision == Decision.APPROVE:
         # Unused approvals reserve budget, so two of them can never add up past it.
@@ -535,10 +552,10 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                 short.append((s, q, left))
         if committed + total > rec["budget_paise"]:
             out.update(decision="REJECT", rule_id="SPEND",
-                       reason=f"{_inr(spent)} already spent and {_inr(committed - spent)} held "
+                       reason=f"{_inr(spent, ccy)} already spent and {_inr(committed - spent, ccy)} held "
                               f"by unused approvals; this basket would take the mission "
-                              f"to {_inr(committed + total)} of {_inr(rec['budget_paise'])}",
-                       hint=f"remaining budget is {_inr(rec['budget_paise'] - committed)}; "
+                              f"to {_inr(committed + total, ccy)} of {_inr(rec['budget_paise'], ccy)}",
+                       hint=f"remaining budget is {_inr(rec['budget_paise'] - committed, ccy)}; "
                             f"place or let expire the approvals you already hold")
         elif short:
             details = ", ".join(f"{s} (asked {q}, {left} left)" for s, q, left in short)
@@ -599,20 +616,22 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
     def refuse(rule_id: str, reason: str) -> dict[str, Any]:
         return {"status": "REFUSED", "rule_id": rule_id, "reason": reason}
 
+    ccy = rec.get("currency")
     if c is None:
         assert over is not None  # nothing was asked, so the threshold is why we are here
         return refuse("CONFIRM_UNAVAILABLE",
-                      f"the user must confirm baskets of {_inr(over)} or more, and this client "
+                      f"the user must confirm baskets of {_inr(over, ccy)} or more, and this client "
                       "cannot ask them (it needs MCP form elicitation over stdio)")
     shown = (approval_id, total, basket)
     if c.shown is None:
         assert over is not None
         c.shown = shown
-        lines = [f"- {q} x {CATALOG[s]['name']} ({s}): {_inr(CATALOG[s]['price_paise'] * q)}"
+        catalog = _catalog()
+        lines = [f"- {q} x {catalog[s]['name']} ({s}): {_inr(catalog[s]['price_paise'] * q, ccy)}"
                  for s, q in basket]
-        c.message = "\n".join([f"Place this order for {_inr(total)}?", *lines,
+        c.message = "\n".join([f"Place this order for {_inr(total, ccy)}?", *lines,
                                f"Mission {rec['mission_id']}: {rec['intent']}",
-                               f"You asked to confirm baskets of {_inr(over)} or more."])
+                               f"You asked to confirm baskets of {_inr(over, ccy)} or more."])
     if c.action is None:
         return refuse("CONFIRM_PENDING", "waiting for the user to confirm")
     if c.action != "accept":
@@ -624,6 +643,7 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
 
 
 def tool_place_order(approval_id: str) -> dict[str, Any]:
+    catalog = _catalog()
     store.audit_entries()  # Refuse before changing local state.
     if isinstance(approval_id, str):
         approval_id = approval_id.strip()
@@ -643,13 +663,13 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
         return {"status": "REFUSED", "reason": "mission no longer active"}
     basket = [(s, q) for s, q in a["items"]]
     sold = _sold_counts()
-    if any(s not in CATALOG or q > _stock_left(s, sold) for s, q in basket):
+    if any(s not in catalog or q > _stock_left(s, sold) for s, q in basket):
         return {"status": "REFUSED", "reason": "stock no longer available"}
     # Re-check at the money boundary: signature, budget and scope may have changed since approval.
     # This stays the final authority; the reservation in propose_purchase only keeps the agent
     # from being told APPROVE for a basket that cannot be paid.
     v = _evaluate(rec, basket, {"proposal_ts": {}, "aborted_missions": []})
-    total = sum(CATALOG[s]["price_paise"] * q for s, q in basket)
+    total = sum(catalog[s]["price_paise"] * q for s, q in basket)
     if v.decision != Decision.APPROVE or total != a["amount_paise"]:
         return {"status": "REFUSED", "reason": f"re-check failed: {v.rule_id or 'amount changed'}"}
     if store.spent_paise(a["mission_id"]) + total > rec["budget_paise"]:
@@ -663,11 +683,13 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
     approvals[approval_id] = a
     store.save_approvals(approvals)
     oid = "ord_" + secrets.token_hex(6)
+    ccy = rec.get("currency")
     order = {"order_id": oid, "mission_id": a["mission_id"], "status": "PAID",
              "provider": "simulated", "payee": MERCHANT,
-             "items": [{"sku": s, "qty": q, "name": CATALOG[s]["name"],
-                        "unit_paise": CATALOG[s]["price_paise"]} for s, q in basket],
-             "amount_paise": total, "amount": _inr(total),
+             "items": [{"sku": s, "qty": q, "name": catalog[s]["name"],
+                        "unit_paise": catalog[s]["price_paise"]} for s, q in basket],
+             "amount_paise": total, "amount": _inr(total, ccy),
+             **({} if ccy is None else {"currency": ccy}),
              "proposal_hash": a["proposal_hash"], "created_at": now}
     orders = store.orders()
     orders[oid] = order
@@ -757,10 +779,26 @@ def _validate_args(schema: dict[str, Any], arguments: dict[str, Any]) -> tuple[d
     return cleaned, None
 
 
+def negotiated_version(params: Any) -> str:
+    """The protocol version `initialize` answers with: the client's if supported, else ours."""
+    asked = params.get("protocolVersion") if isinstance(params, dict) else None
+    return asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
+
+
+def _listed_tools(version: str | None) -> list[dict[str, Any]]:
+    """`outputSchema` arrived in 2025-06-18. Versions are dates, so they compare as text.
+    A client whose version is not known gets the list without it."""
+    if version is None or version < "2025-06-18":
+        return TOOLS
+    return [{**tool, "outputSchema": OUTPUT_SCHEMAS[tool["name"]]} for tool in TOOLS]
+
+
 def handle_message(msg: dict[str, Any],
-                   ask: Callable[[Any, str], str] | None = None) -> str | None:
+                   ask: Callable[[Any, str], str] | None = None,
+                   version: str | None = None) -> str | None:
     """Answer one message. `ask(request_id, text)` returns the user's answer; a transport that
-    cannot ask leaves it out, and an order that needs an answer is then refused."""
+    cannot ask leaves it out, and an order that needs an answer is then refused. `version` is
+    the protocol version negotiated with this client, if the transport knows it."""
     if not isinstance(msg, dict):  # e.g. a batch array or a bare string on the stdio pipe
         return _error(None, -32600, "invalid request: expected a JSON object")
     method = msg.get("method")
@@ -771,9 +809,7 @@ def handle_message(msg: dict[str, Any],
     if params is not None and not isinstance(params, dict):
         return _error(req_id, -32602, "invalid params: expected an object")
     if method == "initialize":
-        asked = (params or {}).get("protocolVersion")
-        version = asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
-        return _result(req_id, {"protocolVersion": version,
+        return _result(req_id, {"protocolVersion": negotiated_version(params),
                                 "capabilities": {"tools": {}, "prompts": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if method == "ping":
@@ -799,7 +835,7 @@ def handle_message(msg: dict[str, Any],
             {"role": "user", "content": {"type": "text", "text": text}}
         ]})
     if method == "tools/list":
-        return _result(req_id, {"tools": TOOLS})
+        return _result(req_id, {"tools": _listed_tools(version)})
     if method == "tools/call":
         params = params or {}
         name = params.get("name", "")
@@ -913,6 +949,7 @@ class _StdioSession:
         self.waiting: deque[dict[str, Any]] = deque()
         self.can_ask = False
         self.asked = 0
+        self.version: str | None = None
 
     def run(self) -> None:
         while True:
@@ -931,7 +968,8 @@ class _StdioSession:
                 return  # a late reply to a question that is already closed
             if msg.get("method") == "initialize":
                 self.can_ask = _supports_form_elicitation(msg.get("params"))
-        resp = handle_message(msg, self.ask if self.can_ask else None)
+                self.version = negotiated_version(msg.get("params"))
+        resp = handle_message(msg, self.ask if self.can_ask else None, self.version)
         if resp is not None:
             _send(resp)
 

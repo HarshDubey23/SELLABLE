@@ -81,7 +81,7 @@ class SourceContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             load()
         with self.assertRaises(ValueError):
-            woo("https://example.invalid", "x", "y", lambda *_: ({"value": "USD"}, {}))
+            woo("https://example.invalid", "x", "y", lambda *_: ({"value": "ZZZ"}, {}))
 
 
 if __name__ == "__main__":

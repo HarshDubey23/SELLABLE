@@ -5,12 +5,15 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -66,23 +69,10 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-class Server:
-    def __init__(self, tmp: Path, *extra: str, env: dict | None = None):
-        self.port = _free_port()
-        self.base = f"http://127.0.0.1:{self.port}"
-        e = {**os.environ, "PYTHONPATH": str(ROOT), "SELLABLE_MCP_QUIET": "1",
-             "SELLABLE_SANDBOX_ROOT": str(tmp / "sbx"), "SELLABLE_HOME": str(tmp / "private"),
-             **(env or {})}
-        self.p = subprocess.Popen([sys.executable, "-m", "mcp_server.server", "serve", "--http",
-                                   "--port", str(self.port), *extra], cwd=ROOT, env=e,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(100):
-            try:
-                urllib.request.urlopen(self.base + "/health", timeout=1)
-                return
-            except OSError:
-                time.sleep(0.1)
-        raise RuntimeError("server did not start")
+class Client:
+    def __init__(self, port: int):
+        self.port = port
+        self.base = f"http://127.0.0.1:{port}"
 
     def post(self, body, sid: str | None = None, path: str = "/mcp", headers: dict | None = None):
         h = {"Content-Type": "application/json", **(headers or {})}
@@ -102,6 +92,24 @@ class Server:
         assert st == 200, body
         return body["result"]["structuredContent"]
 
+
+class Server(Client):
+    def __init__(self, tmp: Path, *extra: str, env: dict | None = None):
+        super().__init__(_free_port())
+        e = {**os.environ, "PYTHONPATH": str(ROOT), "SELLABLE_MCP_QUIET": "1",
+             "SELLABLE_SANDBOX_ROOT": str(tmp / "sbx"), "SELLABLE_HOME": str(tmp / "private"),
+             **(env or {})}
+        self.p = subprocess.Popen([sys.executable, "-m", "mcp_server.server", "serve", "--http",
+                                   "--port", str(self.port), *extra], cwd=ROOT, env=e,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(self.base + "/health", timeout=1)
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError("server did not start")
+
     def close(self):
         self.p.terminate()
         self.p.wait(timeout=10)
@@ -114,7 +122,7 @@ def sandbox(tmp_path):
     s.close()
 
 
-def _init(s: Server, path: str = "/mcp") -> str:
+def _init(s: Client, path: str = "/mcp") -> str:
     st, headers, body = s.post(INIT, path=path)
     assert st == 200 and body["result"]["serverInfo"]["name"] == "sellable"
     sid = headers.get("Mcp-Session-Id")
@@ -256,6 +264,190 @@ def test_sessions_are_isolated(sandbox):
     assert sandbox.tool(b, "place_order", approval_id=v["approval_id"])["status"] == "REFUSED"
 
 
+@pytest.fixture
+def embedded_sandbox(tmp_path, monkeypatch):
+    from mcp_server import http_server as hs
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "private"))
+    monkeypatch.setenv("SELLABLE_SANDBOX_ROOT", str(tmp_path / "sandbox"))
+    monkeypatch.setenv("SELLABLE_MCP_QUIET", "1")
+    monkeypatch.setattr(hs, "_sessions", {})
+    monkeypatch.setattr(hs, "_hits", {})
+    monkeypatch.setattr(hs, "_stats", dict.fromkeys(hs._stats, 0))
+
+    class Sandbox(hs.Handler):
+        sandbox = True
+
+    with hs.ThreadingHTTPServer(("127.0.0.1", 0), Sandbox) as http:
+        worker = threading.Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield Client(http.server_port)
+        finally:
+            http.shutdown()
+            worker.join(timeout=5)
+
+
+def test_sandbox_orders_overlap_in_separate_stores(embedded_sandbox, tmp_path, monkeypatch):
+    from mcp_server import http_server as hs
+    from mcp_server import store
+
+    client = embedded_sandbox
+    a, b = _init(client), _init(client)
+    homes = {sid: Path(hs._sessions[sid]["home"]) for sid in (a, b)}
+    assert homes[a] != homes[b]
+    missions, approvals = {}, {}
+    for sid in (a, b):
+        mission, = client.tool(sid, "list_missions")["missions"]
+        missions[sid] = mission["mission_id"]
+        proposal = client.tool(sid, "propose_purchase", mission_id=missions[sid],
+                               items=[{"sku": "XKIDS-001", "qty": 1}])
+        approvals[sid] = proposal["approval_id"]
+    assert missions[a] != missions[b]
+
+    entered, release = threading.Event(), threading.Event()
+    place = hs.core.TOOL_FUNCS["place_order"]
+
+    def hold_first_order(approval_id):
+        if approval_id == approvals[a]:
+            entered.set()  # Inside store.locked(), before reading the approval.
+            assert release.wait(10)
+        assert store.home() == homes[a if approval_id == approvals[a] else b]
+        return place(approval_id)
+
+    monkeypatch.setitem(hs.core.TOOL_FUNCS, "place_order", hold_first_order)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.tool, a, "place_order", approval_id=approvals[a])
+        try:
+            assert entered.wait(5)
+            second = pool.submit(client.tool, b, "place_order", approval_id=approvals[b])
+            assert second.result(timeout=5)["status"] == "PAID"
+            assert not first.done()
+            # A still holds its SQLite write lock. B has committed and released its own.
+            with closing(sqlite3.connect(homes[a] / "lock.db", timeout=0)) as db:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    db.execute("BEGIN IMMEDIATE")
+            with closing(sqlite3.connect(homes[b] / "lock.db", timeout=0)) as db:
+                db.execute("BEGIN IMMEDIATE")
+            assert not (homes[a] / "orders.json").exists()
+            assert (homes[b] / "orders.json").is_file()
+            assert os.environ["SELLABLE_HOME"] == str(tmp_path / "private")
+        finally:
+            release.set()
+        assert first.result(timeout=5)["status"] == "PAID"
+
+    for sid in (a, b):
+        mission, = client.tool(sid, "list_missions")["missions"]
+        order, = client.tool(sid, "list_orders")["orders"]
+        assert mission["mission_id"] == order["mission_id"] == missions[sid]
+        assert json.loads((homes[sid] / "orders.json").read_text(encoding="utf-8")) == {order["order_id"]: order}
+        assert client.tool(sid, "verify_audit_log")["ok"]
+    assert not (tmp_path / "private").exists()
+    assert hs._stats["orders"] == hs._stats["proposals"] == 2
+
+
+def test_gc_only_removes_sandbox_directories(embedded_sandbox, tmp_path):
+    from mcp_server import http_server as hs
+
+    sid = _init(embedded_sandbox)
+    sandbox = Path(hs._sessions[sid]["home"])
+    private = tmp_path / "private"
+    private.mkdir()
+    with hs._lock:
+        hs._sessions[sid]["seen"] = 0
+        hs._sessions["private"] = {"home": str(private), "seen": 0, "sandbox": False, "lock": threading.Lock()}
+        hs._gc()
+        assert not hs._sessions
+    assert not sandbox.exists()
+    assert private.is_dir()
+
+
+def test_gc_and_delete_protect_running_session(embedded_sandbox, monkeypatch):
+    from mcp_server import http_server as hs
+
+    client = embedded_sandbox
+    sid = _init(client)
+    home = Path(hs._sessions[sid]["home"])
+    entered, release, deleting = threading.Event(), threading.Event(), threading.Event()
+
+    def hold():
+        entered.set()
+        assert release.wait(10)
+        return {"orders": []}
+
+    delete = hs.Handler.do_DELETE
+
+    def started_delete(handler):
+        deleting.set()
+        delete(handler)
+
+    monkeypatch.setitem(hs.core.TOOL_FUNCS, "list_orders", hold)
+    monkeypatch.setattr(hs.Handler, "do_DELETE", started_delete)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        call = pool.submit(client.tool, sid, "list_orders")
+        try:
+            assert entered.wait(5)
+            with hs._lock:
+                hs._sessions[sid]["seen"] = 0
+                hs._gc()
+                assert sid in hs._sessions
+            pending = pool.submit(_method_response, client.port, "DELETE", "/mcp", {"Mcp-Session-Id": sid})
+            assert deleting.wait(5)
+            with pytest.raises(TimeoutError):
+                pending.result(timeout=0.2)
+            assert home.is_dir()
+        finally:
+            release.set()
+        assert call.result(timeout=5) == {"orders": []}
+        assert pending.result(timeout=5)[0] == 204
+    assert not home.exists()
+    assert client.post({"id": 1, "method": "ping"}, sid)[0] == 404
+
+
+def test_tool_error_restores_home_on_reused_connection(embedded_sandbox, monkeypatch):
+    from mcp_server import http_server as hs
+    from mcp_server import store
+
+    a, b = _init(embedded_sandbox), _init(embedded_sandbox)
+    expected, = embedded_sandbox.tool(b, "list_missions")["missions"]
+    before = []
+    original = hs.Handler.do_POST
+
+    def record_context(handler):
+        before.append(store.home_override.get())
+        original(handler)
+
+    def fail():
+        raise store.StoreError("test error")
+
+    monkeypatch.setattr(hs.Handler, "do_POST", record_context)
+    monkeypatch.setitem(hs.core.TOOL_FUNCS, "list_orders", fail)
+    with closing(http.client.HTTPConnection("127.0.0.1", embedded_sandbox.port, timeout=5)) as conn:
+        def call(sid, tool):
+            body = {"id": 1, "method": "tools/call", "params": {"name": tool}}
+            conn.request("POST", "/mcp", json.dumps(body), {"Mcp-Session-Id": sid})
+            return json.loads(conn.getresponse().read())["result"]
+
+        assert call(a, "list_orders")["isError"]
+        sock = conn.sock
+        assert call(b, "list_missions")["structuredContent"]["missions"][0]["mission_id"] == expected["mission_id"]
+        assert sock is not None and conn.sock is sock
+    assert before == [None, None]
+
+
+def test_home_override_restores_nested_scopes_on_error(tmp_path, monkeypatch):
+    from mcp_server import store
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    with store.use_home(tmp_path / "outer"):
+        with pytest.raises(RuntimeError):
+            with store.use_home(tmp_path / "inner"):
+                assert store.home() == tmp_path / "inner"
+                raise RuntimeError
+        assert store.home() == tmp_path / "outer"
+    assert store.home() == tmp_path
+
+
 def test_unknown_session_and_bad_requests(sandbox):
     assert sandbox.post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, "nope")[0] == 404
     st, _, _ = sandbox.post([{"jsonrpc": "2.0", "id": 9, "method": "ping"}], _init(sandbox))
@@ -366,7 +558,8 @@ def mocked_origin_server(tmp_path, monkeypatch):
     from mcp_server import http_server as hs
 
     monkeypatch.setattr(hs, "_hits", {})
-    monkeypatch.setattr(hs, "_sessions", {"fixture": {"home": str(tmp_path), "seen": time.time()}})
+    session = {"home": str(tmp_path), "seen": time.time(), "sandbox": True, "lock": threading.Lock()}
+    monkeypatch.setattr(hs, "_sessions", {"fixture": session})
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
     monkeypatch.setenv("SELLABLE_MCP_QUIET", "1")
     monkeypatch.setenv("SELLABLE_TRUSTED_PROXY_HOPS", "0")
@@ -936,3 +1129,114 @@ def test_sandbox_restored_forbidden_category_rejects_proposal(sandbox):
                          items=[{"sku": sku, "qty": 1}])
     assert result["decision"] == "REJECT"
     assert result["rule_id"] == "R2_FORBIDDEN"
+
+
+@pytest.mark.parametrize("version", ["2025-06-18", "2025-03-26", "2024-11-05"])
+def test_protocol_version_header_accepts_negotiated_version(sandbox, version):
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": version, "capabilities": {},
+                       "clientInfo": {"name": "pytest", "version": "1"}}}
+    status, headers, body = sandbox.post(init)
+    assert status == 200 and body["result"]["protocolVersion"] == version
+    sid = headers["Mcp-Session-Id"]
+
+    st, _, _ = sandbox.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid,
+                            headers={"MCP-Protocol-Version": version})
+    assert st == 202
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                headers={"mcp-protocol-version": version})
+    assert st == 200 and reply["result"] == {}
+    del_status, _, _ = _method_response(sandbox.port, "DELETE", "/mcp",
+                                        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": version})
+    assert del_status == 204
+
+
+@pytest.mark.parametrize("bad_version", ["1999-01-01", "", "   ", "2025-06-18 extra"])
+def test_unsupported_protocol_version_header_returns_400(sandbox, bad_version):
+    sid = _init(sandbox)
+    status, headers, body = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                         headers={"MCP-Protocol-Version": bad_version})
+    assert status == 400
+    assert headers["Content-Type"] == "application/json"
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+
+    # Bad header on DELETE must not destroy the active session.
+    del_status, _, del_body = _method_response(
+        sandbox.port, "DELETE", "/mcp",
+        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": bad_version})
+    assert del_status == 400 and "MCP-Protocol-Version" in json.loads(del_body)["error"]
+
+    # Session is still alive when using a missing header (treated as 2025-03-26).
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 3, "method": "ping"}, sid)
+    assert st == 200 and reply["result"] == {}
+
+
+def test_unsupported_protocol_version_on_initialize_does_not_create_session(sandbox):
+    with urllib.request.urlopen(sandbox.base + "/stats", timeout=5) as resp:
+        active_before = json.loads(resp.read())["active_sessions"]
+    status, headers, body = sandbox.post(INIT, headers={"MCP-Protocol-Version": "1999-01-01"})
+    assert status == 400
+    assert "Mcp-Session-Id" not in headers
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+    with urllib.request.urlopen(sandbox.base + "/stats", timeout=5) as resp:
+        assert json.loads(resp.read())["active_sessions"] == active_before
+
+
+@pytest.mark.parametrize("wrong_version", ["2025-03-26", "2024-11-05"])
+def test_mismatched_protocol_version_header_returns_400(sandbox, wrong_version):
+    sid = _init(sandbox)  # negotiates 2025-06-18
+    status, _, body = sandbox.post({"jsonrpc": "2.0", "id": 2, "method": "ping"}, sid,
+                                   headers={"MCP-Protocol-Version": wrong_version})
+    assert status == 400
+    assert "does not match session version" in json.loads(body)["error"]
+
+    del_status, _, del_body = _method_response(
+        sandbox.port, "DELETE", "/mcp",
+        {"Mcp-Session-Id": sid, "MCP-Protocol-Version": wrong_version})
+    assert del_status == 400 and "does not match session version" in json.loads(del_body)["error"]
+
+    # Session remains valid when called with its negotiated version.
+    st, _, reply = sandbox.post({"jsonrpc": "2.0", "id": 3, "method": "ping"}, sid,
+                                headers={"MCP-Protocol-Version": "2025-06-18"})
+    assert st == 200 and reply["result"] == {}
+
+
+def test_duplicate_protocol_version_header_returns_400(sandbox):
+    sid = _init(sandbox)
+    payload = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}).encode()
+    request = (
+        b"POST /mcp HTTP/1.1\r\n"
+        b"Host: 127.0.0.1\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Mcp-Session-Id: {sid}\r\n".encode()
+        + b"MCP-Protocol-Version: 2025-06-18\r\n"
+        + b"MCP-Protocol-Version: 1999-01-01\r\n"
+        + f"Content-Length: {len(payload)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
+        + payload
+    )
+    with socket.create_connection(("127.0.0.1", sandbox.port), timeout=5) as conn:
+        conn.sendall(request)
+        response = bytearray()
+        while chunk := conn.recv(4096):
+            response.extend(chunk)
+    head, _, body = bytes(response).partition(b"\r\n\r\n")
+    assert head.split(b" ", 2)[1] == b"400"
+    assert "MCP-Protocol-Version" in json.loads(body)["error"]
+
+
+def test_protocol_version_check_runs_after_origin_and_auth(tmp_path):
+    s = Server(tmp_path, env={"SELLABLE_MCP_TOKEN": "fixture-token",
+                              "SELLABLE_ALLOWED_ORIGINS": "https://allowed.example"})
+    try:
+        st, _, body = s.post(INIT, headers={"Origin": "https://blocked.example",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 403 and json.loads(body) == {"error": "origin not allowed"}
+        st, _, body = s.post(INIT, headers={"Authorization": "Bearer wrong",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 401 and json.loads(body) == {"error": "missing or wrong bearer token"}
+        st, _, body = s.post(INIT, headers={"Authorization": "Bearer fixture-token",
+                                            "MCP-Protocol-Version": "1999-01-01"})
+        assert st == 400 and "MCP-Protocol-Version" in json.loads(body)["error"]
+    finally:
+        s.close()

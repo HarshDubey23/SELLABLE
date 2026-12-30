@@ -286,16 +286,18 @@ def test_main_rejects_file_as_data_folder_without_modifying_it(monkeypatch, caps
 
 @pytest.fixture
 def merchant_http(tmp_path, monkeypatch):
-    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "unrelated"))
     monkeypatch.setattr(merchant.server, "CATALOG", {})
     with merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler) as http:
+        http.store_home = tmp_path
         http.agent = "a" * 32
         http.operator = "b" * 32
         worker = threading.Thread(target=http.serve_forever, daemon=True)
         worker.start()
         client = HTTPConnection("127.0.0.1", http.server_port, timeout=5)
         try:
-            yield client
+            with merchant.store.use_home(tmp_path):
+                yield client
         finally:
             client.close()
             http.shutdown()

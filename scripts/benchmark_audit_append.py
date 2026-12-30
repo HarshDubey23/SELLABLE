@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import statistics
 import sys
@@ -34,9 +33,8 @@ def seed(count: int) -> bytes:
 def measure(data: bytes, count: int) -> float:
     # Reset the log for every sample so both initial entry counts are exact.
     # Seeding, full verification, and correctness checks are outside the timer.
-    with tempfile.TemporaryDirectory(prefix="sellable-audit-bench-") as directory:
-        os.environ["SELLABLE_HOME"] = directory
-        path = Path(directory) / "audit.jsonl"
+    with tempfile.TemporaryDirectory(prefix="sellable-audit-bench-") as directory, store.use_home(directory):
+        path = store.home() / "audit.jsonl"
         path.write_bytes(data)
         before = store.verify_audit()
         if not before["ok"] or before["entries"] != count:
@@ -64,18 +62,11 @@ def main() -> int:
 
     data = {0: b"", args.entries: seed(args.entries)}
     timings: dict[int, list[float]] = {count: [] for count in data}
-    original_home = os.environ.get("SELLABLE_HOME")
-    try:
-        # Alternate starting order to reduce systematic timing bias.
-        for sample in range(args.samples):
-            counts = list(data) if sample % 2 == 0 else list(reversed(data))
-            for count in counts:
-                timings[count].append(measure(data[count], count))
-    finally:
-        if original_home is None:
-            os.environ.pop("SELLABLE_HOME", None)
-        else:
-            os.environ["SELLABLE_HOME"] = original_home
+    # Alternate starting order to reduce systematic timing bias.
+    for sample in range(args.samples):
+        counts = list(data) if sample % 2 == 0 else list(reversed(data))
+        for count in counts:
+            timings[count].append(measure(data[count], count))
 
     print(f"{platform.system()} {platform.machine()}, Python {platform.python_version()}")
     print(f"{args.samples} independent samples per size; append only, median wall-clock time.")
