@@ -595,7 +595,7 @@ def _host(store: str) -> str:
         raise CannotCheck(f"{_text(store)} is not a web address. Only http and https are supported")
     # Keep non-default ports visible to HOST for rejection.
     default_port = ":80" if address.scheme == "http" else ":443"
-    host = address.netloc.lower().removesuffix(default_port)
+    host = address.netloc.lower().removesuffix(default_port).removesuffix(".")
     if not HOST.fullmatch(host):
         raise CannotCheck(f"{_text(store)} is not a store address")
     return host

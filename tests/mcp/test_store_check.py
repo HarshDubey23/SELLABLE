@@ -401,6 +401,21 @@ def test_store_that_cannot_be_judged_is_not_reported_as_broken(shop, monkeypatch
         assert cli.main(["check", bad]) == 2
 
 
+@pytest.mark.parametrize("address", [
+    "shop.example.", " SHOP.example. ", "https://shop.example./collections/all", "shop.example.:443"])
+def test_address_may_end_in_one_dot(shop, address):
+    shop([[_variant("a")]], {"a": (2000, "USD")})
+    assert sc.check(address)["store"] == "shop.example"
+
+
+@pytest.mark.parametrize("address", [
+    "shop.example..", ".", " ", "localhost.", "127.0.0.1.", "shop.example.:8080", "user@shop.example."])
+def test_other_addresses_with_a_dot_are_still_refused(monkeypatch, address):
+    monkeypatch.setattr(sc, "_fetch", lambda *a: pytest.fail("contacted a refused address"))
+    with pytest.raises(sc.CannotCheck):
+        sc.check(address)
+
+
 @pytest.mark.parametrize("line", [
     {"item": {"id": "a"}, "totals": []},
     {"item": {"id": "a"}, "totals": [{"type": "subtotal", "amount": 10 ** 400}]},
