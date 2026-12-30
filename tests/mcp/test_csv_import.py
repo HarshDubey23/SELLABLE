@@ -176,7 +176,7 @@ def test_read_catalog_uses_shared_local_reader(tmp_path: Path, monkeypatch):
         seen.append(path)
         return {"A1": {"name": "Book"}}
 
-    monkeypatch.setattr(server.sources, "local", fake_local)
+    monkeypatch.setattr("mcp_server.sources.local", fake_local)
     assert read_catalog(csv_file) == {"A1": {"name": "Book"}}
     assert seen == [csv_file]
 
