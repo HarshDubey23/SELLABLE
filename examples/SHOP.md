@@ -4,7 +4,7 @@ Use this local adapter for **pre-checkout testing**. A purchasing assistant can 
 
 ## 1. Prepare a snapshot
 
-Clone SELLABLE and install [uv](https://docs.astral.sh/uv/). Start with [shop.csv](shop.csv), then export a UTF-8 CSV using the exact same column names and order. Include only product data you are comfortable exposing to your chosen MCP client and its model.
+Install [uv](https://docs.astral.sh/uv/). Start with [shop.csv](shop.csv), then export a UTF-8 CSV using the exact same column names and order. Include only product data you are comfortable exposing to your chosen MCP client and its model.
 
 ```csv
 sku,name,category,price_paise,stock
@@ -17,24 +17,24 @@ Prices are positive integer paise in INR. 27500 means ₹275. Stock is a nonnega
 
 ## 2. Sign a mission as the operator
 
-From the repository root, run this command under the same user account as the MCP server. Substitute your path and category names. Omit the forbidden category option if it is absent from the CSV.
+Run this command under the same user account as the MCP server. Substitute your path and category names. Omit the forbidden category option if it is absent from the CSV.
 
 ```sh
-uv run --isolated --no-project --with sellable-mcp==2.6.0 python examples/shop_mcp.py examples/shop.csv mission new --budget 1000 --category office --forbid electronics
+uvx sellable-mcp --catalog examples/shop.csv mission new --budget 1000 --category office --forbid electronics
 ```
 
 Each unique file path and content hash gets separate state under `~/.sellable/snapshots` or `SELLABLE_HOME/snapshots`. After changing the CSV, restart the server and sign a new mission. Reverting to an earlier file at the same path reopens its old state. Use one process per snapshot. This file-backed demo does not coordinate concurrent writers or reserve stock across outstanding approvals.
 
 ## 3. Connect over stdio
 
-Replace both absolute paths below. On Windows, forward slashes work in JSON paths such as `C:/projects/SELLABLE/examples/shop.csv`. Set the same home directory for both commands if you override it.
+Replace the absolute path below. On Windows, forward slashes work in JSON paths such as `C:/projects/products.csv`. Set the same home directory for both commands if you override it.
 
 ```json
 {
   "mcpServers": {
     "sellable-shop": {
-      "command": "uv",
-      "args": ["run", "--isolated", "--no-project", "--with", "sellable-mcp==2.6.0", "python", "/absolute/path/to/SELLABLE/examples/shop_mcp.py", "/absolute/path/to/SELLABLE/examples/shop.csv"]
+      "command": "uvx",
+      "args": ["sellable-mcp", "--catalog", "/absolute/path/to/products.csv"]
     }
   }
 }
