@@ -1,6 +1,7 @@
 """Read-only INR snapshots. No provider credentials are passed to MCP clients."""
 import base64
 import csv
+import io
 import json
 import os
 import re
@@ -98,15 +99,18 @@ def _add_or_collect(errors, *args, **kwargs):
         errors.append(str(exc))
 
 
-def local(path, errors=None):
+def local(path, errors=None, data=None):
     target = Path(path)
-    if not target.exists():
+    if data is None and not target.exists():
         raise ValueError(f"CSV file not found: {path}")
-    if target.is_dir():
+    if data is None and target.is_dir():
         raise ValueError(f"CSV path must be a file, but {path} is a folder")
     products = {}
     try:
-        with open(path, encoding="utf-8-sig", newline="") as f:
+        stream = io.StringIO(data.decode("utf-8-sig"), newline="") if data is not None else None
+        if stream is None:
+            stream = open(path, encoding="utf-8-sig", newline="")
+        with stream as f:
             reader = csv.DictReader(f, strict=True)
             if not reader.fieldnames:
                 raise ValueError("CSV is empty")
