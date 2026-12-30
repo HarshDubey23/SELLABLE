@@ -123,6 +123,35 @@ def test_read_catalog_import_csv_with_missing_required_column():
         read_catalog(data)
 
 
+def test_extract_catalog_scopes_state_and_catalog(tmp_path: Path, monkeypatch):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text(
+        "sku,name,category,price_paise,stock\nA1,Book,books,1500,3\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "state"))
+    original = dict(server.CATALOG)
+    try:
+        argv = ["--catalog", str(csv_file), "mission", "new"]
+        assert server._extract_catalog(argv) == ["mission", "new"]
+        assert list(server.CATALOG) == ["A1"]
+        assert Path(server.os.environ["SELLABLE_HOME"]).parent.name == "snapshots"
+    finally:
+        server.CATALOG.clear()
+        server.CATALOG.update(original)
+
+
+def test_extract_catalog_requires_a_path():
+    with pytest.raises(SystemExit, match="--catalog requires a CSV path"):
+        server._extract_catalog(["--catalog"])
+
+
+def test_extract_catalog_rejects_invalid_csv(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text("sku,name\nA1,Book\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="--catalog: CSV is missing column"):
+        server._extract_catalog(["serve", "--catalog", str(csv_file)])
+
+
 def test_read_catalog_import_empty_csv():
     with pytest.raises(ValueError, match="CSV is missing column:"):
         read_catalog(b"")
