@@ -1131,7 +1131,7 @@ def test_sandbox_restored_forbidden_category_rejects_proposal(sandbox):
     assert result["rule_id"] == "R2_FORBIDDEN"
 
 
-@pytest.mark.parametrize("version", ["2025-06-18", "2025-03-26", "2024-11-05"])
+@pytest.mark.parametrize("version", ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"])
 def test_protocol_version_header_accepts_negotiated_version(sandbox, version):
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": version, "capabilities": {},

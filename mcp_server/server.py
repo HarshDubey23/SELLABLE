@@ -70,7 +70,7 @@ def _package_version() -> str:
         return json.loads((root / "server.json").read_text(encoding="utf-8"))["version"]
 
 
-SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "sellable", "version": _package_version()}
 APPROVAL_TTL_S = 600
 MAX_WAITING = 32  # requests held while a person is being asked

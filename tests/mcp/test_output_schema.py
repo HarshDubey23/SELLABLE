@@ -66,22 +66,28 @@ def test_current_clients_get_every_output_schema():
     assert all("outputSchema" not in t for t in server.TOOLS)
 
 
-@pytest.mark.parametrize("asked, listed", [("2025-06-18", True), ("2025-03-26", False),
-                                           ("1999-01-01", True)])
-def test_stdio_uses_the_version_it_negotiated(home, asked, listed):
+@pytest.mark.parametrize("asked, expected, listed", [
+    ("2025-11-25", "2025-11-25", True),
+    ("2025-06-18", "2025-06-18", True),
+    ("2025-03-26", "2025-03-26", False),
+    ("2024-11-05", "2024-11-05", False),
+    ("1999-01-01", "2025-11-25", True),
+])
+def test_stdio_uses_the_version_it_negotiated(home, asked, expected, listed):
     client = Client(home)
     try:
-        client.call("initialize", {"protocolVersion": asked, "capabilities": {},
-                                   "clientInfo": {"name": "pytest", "version": "0"}})
+        init = client.call("initialize", {"protocolVersion": asked, "capabilities": {},
+                                          "clientInfo": {"name": "pytest", "version": "0"}})
+        assert init["result"]["protocolVersion"] == expected
         tools = client.call("tools/list", {})["result"]["tools"]
     finally:
         client.close()
     assert all(("outputSchema" in t) is listed for t in tools)
 
 
-@pytest.mark.parametrize("asked, listed", [("2025-06-18", True), ("2024-11-05", False)])
+@pytest.mark.parametrize("asked, listed", [("2025-11-25", True), ("2025-06-18", True), ("2024-11-05", False)])
 def test_http_keeps_the_version_for_each_session(sandbox, asked, listed):  # noqa: F811
-    _init(sandbox)  # another session on the newest version must not affect this one
+    _init(sandbox)  # another session on 2025-06-18 must not affect this one
     params = {**INIT["params"], "protocolVersion": asked}
     status, headers, _ = sandbox.post({**INIT, "params": params})
     assert status == 200
