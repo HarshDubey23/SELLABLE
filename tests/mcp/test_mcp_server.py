@@ -439,6 +439,53 @@ def test_list_missions_and_inspect_agree_on_remaining(setup):
     assert m["pending"] == f"₹{2 * price / 100:,.2f}"
 
 
+def test_list_missions_and_inspect_agree_on_status(setup):
+    c, active, home = setup
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+
+    def spent_mission() -> str:
+        made = cli(home, "mission", "new", "--budget", str(price / 100), "--category", "books")
+        mid = json.loads(made.stdout)["mission_id"]
+        approval = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+        assert c.tool("place_order", approval_id=approval["approval_id"])["status"] == "PAID"
+        return mid
+
+    exhausted, revoked, expired = spent_mission(), spent_mission(), spent_mission()
+    assert cli(home, "mission", "revoke", revoked).returncode == 0
+    f = home / "missions.json"
+    ms = json.loads(f.read_text(encoding="utf-8"))
+    ms[expired]["expires_at"] = int(time.time()) - 1
+    f.write_text(json.dumps(ms), encoding="utf-8")
+
+    expected = {active: "active", exhausted: "exhausted", revoked: "revoked", expired: "expired"}
+    listed = json.loads(cli(home, "mission", "list").stdout)["missions"]
+    assert {m["mission_id"]: m["status"] for m in listed} == expected
+    assert c.tool("list_missions")["missions"] == listed
+    for mid, status in expected.items():
+        assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
+
+
+def test_mission_held_by_an_unused_approval_is_exhausted_until_it_is_released(setup):
+    c, _, home = setup
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    made = cli(home, "mission", "new", "--budget", str(price / 100), "--category", "books")
+    mid = json.loads(made.stdout)["mission_id"]
+
+    def status() -> str:
+        return next(m["status"] for m in c.tool("list_missions")["missions"] if m["mission_id"] == mid)
+
+    assert status() == "active"
+    approval = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    assert status() == "exhausted"
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[approval["approval_id"]]["expires_at"] = int(time.time()) - 1
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+    assert status() == "active"
+
+
 def test_place_order_stays_the_final_budget_check(setup):
     # A reservation propose_purchase could not see (e.g. two server processes racing) must still
     # be refused at the money boundary.

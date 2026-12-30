@@ -109,7 +109,7 @@ def _print(obj) -> None:
 
 
 def _inspect(mission_id: str) -> dict | None:
-    from mcp_server.server import _inr, _pending_paise
+    from mcp_server.server import _inr, _mission_status, _pending_paise
     rec = store.missions().get(mission_id)
     if rec is None:
         return None
@@ -121,8 +121,7 @@ def _inspect(mission_id: str) -> dict | None:
     pending = _pending_paise(mission_id, now)
     budget = rec["budget_paise"]
     remaining = max(0, budget - spent - pending)  # same figure list_missions shows
-    status = ("REVOKED" if rec.get("revoked") else "EXPIRED" if now >= rec["expires_at"]
-              else "EXHAUSTED" if remaining <= 0 else "ACTIVE")
+    status = _mission_status(rec, remaining, now).upper()
     return {"mission_id": mission_id, "status": status, "budget_paise": budget,
             "budget_inr": _inr(budget), "spent_paise": spent,
             "committed_paise": spent + pending, "remaining_paise": remaining,

@@ -242,16 +242,23 @@ def _pending_paise(mission_id: str, now: int) -> int:
                and a.get("review") != "DENIED")
 
 
+def _mission_status(rec: dict[str, Any], remaining_paise: int, now: int) -> str:
+    if rec.get("revoked"):
+        return "revoked"
+    if now >= rec["expires_at"]:
+        return "expired"
+    return "exhausted" if remaining_paise <= 0 else "active"
+
+
 def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
     spent = store.spent_paise(rec["mission_id"])
     now = int(time.time())
     pending = _pending_paise(rec["mission_id"], now)
     remaining = max(0, rec["budget_paise"] - spent - pending)
-    status = ("revoked" if rec.get("revoked") else "expired" if now >= rec["expires_at"]
-              else "active")
     cap = rec.get("max_item_price_paise")
     confirm_over = rec.get("confirm_over_paise")
-    return {"mission_id": rec["mission_id"], "intent": rec["intent"], "status": status,
+    return {"mission_id": rec["mission_id"], "intent": rec["intent"],
+            "status": _mission_status(rec, remaining, now),
             "budget": _inr(rec["budget_paise"]), "spent": _inr(spent),
             "pending": _inr(pending), "remaining": _inr(remaining),
             "remaining_paise": remaining,
