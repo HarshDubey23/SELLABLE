@@ -129,18 +129,32 @@ def _inspect(mission_id: str) -> dict | None:
             "order_ids": [o["order_id"] for o in orders], "approval_ids": list(apvs)}
 
 
+def _audit_status(body: dict) -> str | None:
+    if body["type"] == "PROPOSAL":
+        return body.get("rule_id") or body.get("decision")
+    if body["type"] == "ORDER":
+        return f"PAID {body['order_id']}"
+    return {"MISSION_SIGNED": "SIGNED", "MISSION_REVOKED": "REVOKED"}.get(body["type"])
+
+
 def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[dict]:
+    from mcp_server.server import _inr
     rows = []
     for e in entries:
         b = e["body"]
         if mission and b.get("mission_id") != mission:
             continue
-        status = (b.get("rule_id") or b.get("decision") if b["type"] == "PROPOSAL"
-                  else f"PAID {b['order_id']}" if b["type"] == "ORDER" else None)
-        rows.append({"seq": b.get("seq"),
-                     "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
-                     "type": b["type"], "actor": b.get("by", "agent"),
-                     "mission_id": b.get("mission_id"), "status": status})
+        row = {"seq": b.get("seq"),
+               "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
+               "type": b["type"], "actor": b.get("by", "agent"),
+               "mission_id": b.get("mission_id")}
+        if status := _audit_status(b):
+            row["status"] = status
+        for field in ("amount_paise", "total_paise", "budget_paise"):
+            if field in b:
+                row["amount"] = _inr(b[field])
+                break
+        rows.append(row)
     return rows[-limit:] if limit > 0 else rows
 
 

@@ -1045,6 +1045,29 @@ def test_cli_audit_log(setup):
     assert json.loads(filtered.stdout) == [row for row in rows if row["mission_id"] == mid]
     last = json.loads(cli(home, "audit", "log", "--limit", "1").stdout)
     assert [x["type"] for x in last] == ["ORDER"]
+    assert rows[0]["status"] == "SIGNED" and rows[0]["amount"] == "₹2,000.00"
+    assert rows[1]["amount"] == rows[2]["amount"] == f"₹{order['amount_paise'] / 100:,.2f}"
+
+
+def test_cli_audit_log_rejected_proposals_and_revoked_mission(setup):
+    c, mid, home = setup
+    sku = cheapest(c, "electronics")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    refused = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])
+    c.tool("propose_purchase", mission_id=mid, items=[{"sku": "NOPE-1", "qty": 1}])
+    assert cli(home, "mission", "revoke", mid).returncode == 0
+    _, out_of_scope, unknown, revoked = json.loads(cli(home, "audit", "log").stdout)
+    assert out_of_scope["status"] == refused["rule_id"]
+    assert out_of_scope["amount"] == f"₹{price / 100:,.2f}"
+    assert unknown["status"] == "UNKNOWN_SKU" and "amount" not in unknown
+    assert revoked["status"] == "REVOKED" and "amount" not in revoked
+
+
+def test_audit_rows_leave_out_a_status_the_event_does_not_have():
+    from mcp_server.cli import _audit_rows
+
+    [row] = _audit_rows([{"body": {"type": "SOMETHING_NEW", "seq": 0, "ts": 0}}], 0, None)
+    assert "status" not in row and "amount" not in row
 
 
 @pytest.mark.parametrize("on_path", [True, False])
