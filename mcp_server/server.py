@@ -19,6 +19,9 @@ Payments are executed by a simulated provider and recorded locally; nothing is c
 from __future__ import annotations
 
 import base64
+import csv
+import hashlib
+import io
 import json
 import math
 import os
@@ -968,6 +971,55 @@ class _StdioSession:
         return "cancel"  # the client went away
 
 
+def read_catalog(data: bytes) -> dict:
+    rows = csv.DictReader(io.StringIO(data.decode('utf-8-sig')), strict=True)
+    products = {}
+    required = {'sku', 'name', 'category', 'price_paise', 'stock'}
+    fieldnames = set(rows.fieldnames or [])
+    missing = required - fieldnames
+    if missing:
+        raise ValueError(f'CSV is missing column: {sorted(missing)[0]}')
+    for row in rows:
+        if None in row or any(not value or not value.strip() for key, value in row.items() if key in required):
+            raise ValueError(f'missing or extra field at row {rows.line_num}')
+        sku = row['sku'].strip().upper()
+        if not re.fullmatch(r'[A-Z0-9][A-Z0-9_.-]{0,79}', sku) or sku in products:
+            raise ValueError(f'invalid or duplicate SKU at row {rows.line_num}')
+        if not all(re.fullmatch(r'[0-9]{1,12}', row[k]) for k in ('price_paise', 'stock')):
+            raise ValueError(f'expected unsigned integers at row {rows.line_num}')
+        if int(row['price_paise']) == 0:
+            raise ValueError(f'zero price at row {rows.line_num}')
+        products[sku] = dict(name=row['name'].strip(), category=row['category'].strip(), price_paise=int(row['price_paise']), stock=int(row['stock']), floor_paise=int(row['price_paise']), ceiling_paise=int(row['price_paise']))
+    if not products:
+        raise ValueError('empty catalog')
+    return products
+
+
+def _apply_catalog(path_text: str) -> None:
+    path = Path(path_text).expanduser().resolve()
+    try:
+        data = path.read_bytes()
+        products = read_catalog(data)
+    except (OSError, UnicodeDecodeError, ValueError, csv.Error) as exc:
+        raise SystemExit(f'--catalog: {exc}') from None
+    digest = hashlib.sha256(os.fsencode(path) + b'\0' + data).hexdigest()
+    base = Path(os.environ.get('SELLABLE_HOME') or Path.home() / '.sellable')
+    os.environ['SELLABLE_HOME'] = str(base / 'snapshots' / digest)
+    CATALOG.clear()
+    CATALOG.update(products)
+
+
+def _extract_catalog(argv: list[str]) -> list[str]:
+    argv = list(argv)
+    index = 1 if argv[:1] == ['serve'] else 0
+    if argv[index:index + 1] == ['--catalog']:
+        if len(argv) <= index + 1:
+            raise SystemExit('--catalog requires a CSV path')
+        _apply_catalog(argv[index + 1])
+        del argv[index:index + 2]
+    return argv
+
+
 def serve() -> None:
     _StdioSession().run()
 
@@ -977,7 +1029,7 @@ def main() -> None:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    argv = sys.argv[1:]
+    argv = _extract_catalog(sys.argv[1:])
     if len(argv) > 1 and argv[0] == "serve":
         import argparse
         ap = argparse.ArgumentParser(prog="sellable-mcp serve")
