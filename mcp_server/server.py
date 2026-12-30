@@ -363,7 +363,7 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
     word_set = frozenset(words)
     cat = (category or "").strip()
-    if cat:
+    if category is not None:
         categories = {p["category"].casefold(): p["category"] for p in CATALOG.values()}
         if cat.casefold() not in categories:
             valid = sorted(categories.values())

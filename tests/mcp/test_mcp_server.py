@@ -257,6 +257,33 @@ def test_unknown_category_lists_valid_ones(setup):
     assert "books" in r["hint"] and "books" in r["valid_categories"]
 
 
+@pytest.mark.parametrize("category", ["", "   "])
+def test_search_blank_category_returns_no_results(setup, category):
+    c, _, _ = setup
+    result = c.tool("search_catalog", category=category)
+    valid = sorted(c.tool("list_categories")["categories"])
+    assert result == {
+        "count": 0, "results": [], "valid_categories": valid, "hint": valid,
+    }
+
+
+def test_search_omitted_category_still_lists_catalog(setup):
+    from apps.api.products import CATALOG
+
+    c, _, _ = setup
+    result = c.tool("search_catalog", max_results=1)
+    assert result["count"] == len(CATALOG)
+    assert len(result["results"]) == 1
+    assert "next_cursor" in result
+
+
+def test_search_uppercase_category_matches_books(setup):
+    c, _, _ = setup
+    books = c.tool("search_catalog", category="books")
+    assert books["count"] > 0
+    assert c.tool("search_catalog", category="BOOKS") == books
+
+
 def test_search_plural_queries(setup):
     c, _, _ = setup
     for singular, plural in (("novel", "novels"), ("laptop", "laptops"),
