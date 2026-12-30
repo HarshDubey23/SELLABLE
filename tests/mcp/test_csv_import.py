@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from examples.shop_mcp import read_catalog
+from mcp_server import server
+from mcp_server.server import read_catalog
 from mcp_server.sources import local
 
 
