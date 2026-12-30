@@ -30,6 +30,7 @@ import time
 import traceback
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -1007,11 +1008,14 @@ class _StdioSession:
         return "cancel"  # the client went away
 
 
-def read_catalog(path: Path) -> dict[str, dict[str, Any]]:
+_catalog_home = ExitStack()  # keeps the snapshot home active for this command
+
+
+def read_catalog(path: Path, data: bytes | None = None) -> dict[str, dict[str, Any]]:
     """Read a custom catalog through the shared local CSV reader."""
     from mcp_server import sources
 
-    products = sources.local(path)
+    products = sources.local(path, data=data)
     if not products:
         raise ValueError("catalog is empty")
     return products
@@ -1021,12 +1025,12 @@ def _apply_catalog(path_text: str) -> None:
     path = Path(path_text).expanduser().resolve()
     try:
         data = path.read_bytes()
-        products = read_catalog(path)
+        products = read_catalog(path, data)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise SystemExit(f'--catalog: {exc}') from None
     digest = hashlib.sha256(os.fsencode(path) + b'\0' + data).hexdigest()
     base = Path(os.environ.get('SELLABLE_HOME') or Path.home() / '.sellable')
-    os.environ['SELLABLE_HOME'] = str(base / 'snapshots' / digest)
+    _catalog_home.enter_context(store.use_home(base / "snapshots" / digest))
     CATALOG.clear()
     CATALOG.update(products)
 
