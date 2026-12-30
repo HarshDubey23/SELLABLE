@@ -28,7 +28,7 @@ from tests.mcp.test_http_transport import Server  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_TOOLS = {"search_catalog", "get_product", "list_categories", "list_missions",
-                  "propose_purchase", "place_order", "get_order", "list_orders", "get_policy",
+                  "propose_purchase", "list_approvals", "place_order", "get_order", "list_orders", "get_policy",
                   "verify_audit_log"}
 BOOK = "XALGO-001"  # ₹549 book, inside a ₹2,000 books mission
 

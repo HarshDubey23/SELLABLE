@@ -56,6 +56,13 @@ _REJECTED = _object(
     {"hint": _STRING, "total": _STRING, "lines": _array(_LINE), "proposal_hash": _STRING},
 )
 
+_APPROVAL = _object(
+    {"approval_id": _STRING, "decision": {"enum": ["APPROVE", "PENDING"]},
+     "items": _array(_object({"sku": _STRING, "qty": _INTEGER})),
+     "amount_paise": _INTEGER, "amount": _STRING, "expires_in_seconds": _INTEGER},
+    {"currency": _STRING},
+)
+
 _ORDER_FIELDS = {
     "order_id": _STRING, "mission_id": _STRING, "status": {"const": "PAID"},
     "provider": _STRING, "payee": _STRING,
@@ -77,6 +84,7 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         _object({"categories": {"type": "object", "additionalProperties": _INTEGER}})),
     "list_missions": _result(_object({"missions": _array(_MISSION)}, {"note": _STRING})),
     "propose_purchase": _result(_ACCEPTED, _REJECTED),
+    "list_approvals": _result(_object({"approvals": _array(_APPROVAL)}), _ERROR),
     "place_order": _result(
         _object({**_ORDER_FIELDS, "note": _STRING}),
         _object({"status": {"const": "REFUSED"}, "reason": _STRING}, {"rule_id": _STRING})),

@@ -118,6 +118,8 @@ def test_purchase_and_order_results_match_their_schemas(home):
     assert [r["decision"] for r in refused] == ["REJECT"] * 4
     approved = _checked("propose_purchase", mission_id=mid, items=_basket())
     assert approved["decision"] == "APPROVE"
+    assert _checked("list_approvals", mission_id=mid)["approvals"]
+    assert "error" in _checked("list_approvals", mission_id="msn_missing")
     order = _checked("place_order", approval_id=approved["approval_id"])
     assert order["status"] == "PAID"
     assert _checked("place_order", approval_id=approved["approval_id"])["status"] == "REFUSED"
@@ -141,6 +143,9 @@ def test_pending_review_matches_its_schema(home):
         pending = _checked("propose_purchase", mission_id=mid, items=_basket())
         assert pending["decision"] == "PENDING"
         assert _checked("place_order", approval_id=pending["approval_id"])["status"] == "REFUSED"
+        assert _checked("list_approvals", mission_id=mid)["approvals"][0]["decision"] == "PENDING"
+        merchant.decide(pending["approval_id"], "APPROVED")
+        assert _checked("list_approvals", mission_id=mid)["approvals"][0]["decision"] == "APPROVE"
 
 
 def test_broken_audit_log_matches_its_schema(home):

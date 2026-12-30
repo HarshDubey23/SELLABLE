@@ -74,7 +74,8 @@ INSTRUCTIONS = (
     "first, search the catalog, then propose_purchase. If the gateway approves, call "
     "place_order with the approval_id. You cannot set prices, payees or budgets: amounts come "
     "from the server-side catalog and limits from the user's signed mission. If a proposal is "
-    "rejected, read the rule_id and hint and adjust the basket; don't try to work around it."
+    "rejected, read the rule_id and hint and adjust the basket; don't try to work around it. "
+    "If you lose an approval_id, call list_approvals instead of proposing the basket again."
 )
 
 SHOP_PROMPT: dict[str, Any] = {
@@ -130,6 +131,14 @@ TOOLS: list[dict[str, Any]] = [
          "mission_id": {"type": "string"}, "items": _ITEMS_SCHEMA,
          "justification": {"type": "string", "maxLength": 500}},
          "required": ["mission_id", "items"]}},
+    {"name": "list_approvals",
+     "title": "List open approvals",
+     "description": "Approvals for one mission that are not used or expired, with their basket, amount "
+                    "and time left. Call it when the reply to propose_purchase was lost, before "
+                    "proposing the same basket again.",
+     "annotations": {"readOnlyHint": True},
+     "inputSchema": {"type": "object", "properties": {"mission_id": {"type": "string"}},
+                     "required": ["mission_id"]}},
     {"name": "place_order",
      "title": "Place an approved order",
      "description": "Execute a basket the gateway approved. Takes only the approval_id; the "
@@ -231,12 +240,17 @@ def _find_sku(sku: str) -> str | None:
     return s if s in CATALOG else None
 
 
+def _open_approvals(mission_id: str, now: int) -> dict[str, dict[str, Any]]:
+    """Approvals that were minted but are not used, expired or denied yet."""
+    # A human-denied approval (merchant review) can never be placed, so it is not open.
+    return {aid: a for aid, a in store.approvals().items()
+            if a["mission_id"] == mission_id and not a["used"] and now < a["expires_at"]
+            and a.get("review") != "DENIED"}
+
+
 def _pending_paise(mission_id: str, now: int) -> int:
-    """Budget held by approvals that were minted but are not used, expired or denied yet."""
-    # A human-denied approval (merchant review) can never be placed, so it holds nothing.
-    return sum(a["amount_paise"] for a in store.approvals().values()
-               if a["mission_id"] == mission_id and not a["used"] and now < a["expires_at"]
-               and a.get("review") != "DENIED")
+    """Budget held by open approvals."""
+    return sum(a["amount_paise"] for a in _open_approvals(mission_id, now).values())
 
 
 def _mission_status(rec: dict[str, Any], remaining_paise: int, now: int) -> str:
@@ -546,7 +560,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                               f"by unused approvals; this basket would take the mission "
                               f"to {_inr(committed + total, ccy)} of {_inr(rec['budget_paise'], ccy)}",
                        hint=f"remaining budget is {_inr(rec['budget_paise'] - committed, ccy)}; "
-                            f"place or let expire the approvals you already hold")
+                            f"place or let expire the approvals you already hold "
+                            f"(list_approvals shows them)")
         elif short:
             details = ", ".join(f"{s} (asked {q}, {left} left)" for s, q, left in short)
             hint = "choose another product" if any(left == 0 for _, _, left in short) else "try a smaller quantity"
@@ -579,6 +594,28 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
                         "proposal_hash": v.proposal_hash,
                         "justification": (justification or "")[:500]})
     return out
+
+
+def tool_list_approvals(mission_id: str) -> dict[str, Any]:
+    mission_id = mission_id.strip()
+    rec = store.missions().get(mission_id)
+    if rec is None:
+        return {"error": f"unknown mission {mission_id}"}
+    now = int(time.time())
+    if rec.get("revoked") or now >= rec["expires_at"]:
+        return {"approvals": []}  # place_order refuses every approval of an inactive mission
+    ccy = rec.get("currency")
+    reviewed = store.database.get() is not None  # merchant mode: a person decides first
+    # Fields are picked one by one, so nothing added to the stored record can leak from here.
+    return {"approvals": [
+        {"approval_id": aid,
+         "decision": "PENDING" if reviewed and a.get("review") != "APPROVED" else "APPROVE",
+         "items": [{"sku": s, "qty": q} for s, q in a["items"]],
+         "amount_paise": a["amount_paise"], "amount": _inr(a["amount_paise"], ccy),
+         **({} if ccy is None else {"currency": ccy}),
+         "expires_in_seconds": a["expires_at"] - now}
+        for aid, a in sorted(_open_approvals(mission_id, now).items(),
+                             key=lambda entry: entry[1]["expires_at"])]}
 
 
 @dataclass
@@ -701,7 +738,8 @@ def tool_list_orders(mission_id: str | None = None) -> dict[str, Any]:
 TOOL_FUNCS: dict[str, Callable[..., Any]] = {
     "search_catalog": tool_search_catalog, "get_product": tool_get_product,
     "list_categories": tool_list_categories, "list_missions": tool_list_missions,
-    "propose_purchase": tool_propose_purchase, "place_order": tool_place_order,
+    "propose_purchase": tool_propose_purchase, "list_approvals": tool_list_approvals,
+    "place_order": tool_place_order,
     "get_order": tool_get_order, "list_orders": tool_list_orders,
     "get_policy": lambda: POLICY, "verify_audit_log": store.verify_audit,
 }

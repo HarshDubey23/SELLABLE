@@ -86,6 +86,7 @@ curl -s {{URL}} -H 'Content-Type: application/json' -H 'Mcp-Session-Id: SESSION'
       <tr><td>list_categories</td><td>categories with counts</td></tr>
       <tr><td>list_missions</td><td>signed missions with budget, spent, remaining, scope, expiry</td></tr>
       <tr><td>propose_purchase</td><td>{mission_id, items:[{sku, qty}]} → APPROVE with a single-use approval_id, or REJECT with the rule and a hint</td></tr>
+      <tr><td>list_approvals</td><td>{mission_id} → approvals not used or expired yet, for when a reply was lost</td></tr>
       <tr><td>place_order</td><td>{approval_id} → executes that exact basket once, at catalog prices (simulated provider)</td></tr>
       <tr><td>get_order, list_orders</td><td>order lookup</td></tr>
       <tr><td>get_policy</td><td>the rules, in plain words</td></tr>

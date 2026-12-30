@@ -427,6 +427,91 @@ def test_denied_approval_releases_its_reservation(setup):
     assert c.tool("list_missions")["missions"][0]["pending"] == f"₹{k * c.tool('get_product', sku=sku)['price_paise'] / 100:,.2f}"
 
 
+def _edit_approval(home, approval_id, **changes):
+    f = home / "approvals.json"
+    apvs = json.loads(f.read_text(encoding="utf-8"))
+    apvs[approval_id].update(changes)
+    f.write_text(json.dumps(apvs), encoding="utf-8")
+
+
+def test_a_lost_approval_id_is_found_and_placed_once(setup):
+    c, mid, home = setup
+    sku, price, k = _fill_half_plus_one(c, mid)
+    basket = [{"sku": sku, "qty": k}]
+    lost = c.tool("propose_purchase", mission_id=mid, items=basket)["approval_id"]
+    # Without the id the agent is stuck: the same basket no longer fits, and the hint says where to look.
+    again = c.tool("propose_purchase", mission_id=mid, items=basket)
+    assert again["rule_id"] == "SPEND" and "list_approvals" in again["hint"]
+    before = {p.name: p.read_bytes() for p in home.iterdir() if p.suffix in (".json", ".jsonl")}
+    found, = c.tool("list_approvals", mission_id=f" {mid} ")["approvals"]
+    assert {p.name: p.read_bytes() for p in home.iterdir() if p.suffix in (".json", ".jsonl")} == before
+    assert 0 < found.pop("expires_in_seconds") <= 600
+    # The whole record, so a hash or signature added later fails here.
+    assert found == {"approval_id": lost, "decision": "APPROVE", "items": basket,
+                     "amount_paise": k * price, "amount": f"₹{k * price / 100:,.2f}"}
+    assert c.tool("place_order", approval_id=found["approval_id"])["status"] == "PAID"
+    assert c.tool("list_approvals", mission_id=mid) == {"approvals": []}
+    assert len(c.tool("list_orders", mission_id=mid)["orders"]) == 1
+
+
+@pytest.mark.parametrize("change", [{"used": True}, {"expires_at": 0}, {"review": "DENIED"}])
+def test_list_approvals_hides_what_cannot_be_placed(setup, change):
+    c, mid, home = setup
+    items = [{"sku": cheapest(c, "books"), "qty": 1}]
+    closed, still_open = (c.tool("propose_purchase", mission_id=mid, items=items)["approval_id"]
+                          for _ in range(2))
+    _edit_approval(home, closed, **change)
+    assert [a["approval_id"] for a in c.tool("list_approvals", mission_id=mid)["approvals"]] == [still_open]
+
+
+def test_a_mission_exhausted_by_a_lost_approval_still_lists_it(setup):
+    c, _, home = setup
+    sku = cheapest(c, "books")
+    price = c.tool("get_product", sku=sku)["price_paise"]
+    made = cli(home, "mission", "new", "--budget", str(price / 100), "--category", "books")
+    mid = json.loads(made.stdout)["mission_id"]
+    lost = c.tool("propose_purchase", mission_id=mid, items=[{"sku": sku, "qty": 1}])["approval_id"]
+    assert next(m for m in c.tool("list_missions")["missions"] if m["mission_id"] == mid)["status"] == "exhausted"
+    assert [a["approval_id"] for a in c.tool("list_approvals", mission_id=mid)["approvals"]] == [lost]
+
+
+def test_list_approvals_shows_the_mission_currency(tmp_path, monkeypatch):
+    from mcp_server import server
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    book = {"name": "Imported book", "category": "books", "price_paise": 1999, "currency": "USD",
+            "floor_paise": 1999, "ceiling_paise": 1999, "stock": 5}
+    monkeypatch.setattr(server, "CATALOG", {"USD-1": book})
+    mid = server.store.new_mission(intent="Books", budget_paise=5000, allowed=["books"], forbidden=[],
+                                   hours=1, currency="USD")["mission_id"]
+    assert server.tool_propose_purchase(mid, [{"sku": "USD-1", "qty": 1}])["decision"] == "APPROVE"
+    found, = server.tool_list_approvals(mid)["approvals"]
+    assert (found["amount"], found["currency"]) == ("$19.99", "USD")
+
+
+def test_list_approvals_stays_inside_one_mission(setup):
+    c, mid, home = setup
+    items = [{"sku": cheapest(c, "books"), "qty": 1}]
+    other = json.loads(cli(home, "mission", "new", "--budget", "2000", "--category", "books").stdout)["mission_id"]
+    c.tool("propose_purchase", mission_id=mid, items=items)
+    assert c.tool("list_approvals", mission_id=other) == {"approvals": []}
+    assert c.tool("list_approvals", mission_id="m_nope") == {"error": "unknown mission m_nope"}
+
+
+@pytest.mark.parametrize("change", [{"revoked": True}, {"expires_at": 0}])
+def test_list_approvals_is_empty_once_the_mission_ended(setup, change):
+    c, mid, home = setup
+    items = [{"sku": cheapest(c, "books"), "qty": 1}]
+    approval_id = c.tool("propose_purchase", mission_id=mid, items=items)["approval_id"]
+    assert len(c.tool("list_approvals", mission_id=mid)["approvals"]) == 1
+    f = home / "missions.json"
+    missions = json.loads(f.read_text(encoding="utf-8"))
+    missions[mid].update(change)
+    f.write_text(json.dumps(missions), encoding="utf-8")
+    assert c.tool("list_approvals", mission_id=mid) == {"approvals": []}
+    assert c.tool("place_order", approval_id=approval_id)["reason"] == "mission no longer active"
+
+
 def test_list_missions_and_inspect_agree_on_remaining(setup):
     c, mid, home = setup
     sku, price, _ = _fill_half_plus_one(c, mid)
@@ -2205,6 +2290,7 @@ def _call_mcp(name, arguments=None, req_id=1) -> dict:
     ("get_product", {"sku": "BOOK-001", "extra": None}),
     ("list_categories", {"unexpected": None}),
     ("list_missions", {"extra": 1}),
+    ("list_approvals", {"mission_id": "m_1", "extra": 1}),
     ("place_order", {"approval_id": "apv_1", "extra": 1}),
     ("get_order", {"order_id": "ord_1", "extra": 1}),
     ("list_orders", {"extra": None}),
@@ -2227,6 +2313,8 @@ def test_schema_rejects_unknown_fields_including_null(tmp_path, monkeypatch, nam
     ("get_order", {}, "missing required field: order_id"),
     ("get_order", None, "missing required field: order_id"),
     ("get_product", {"sku": None}, "sku must be string"),
+    ("list_approvals", {}, "missing required field: mission_id"),
+    ("list_approvals", {"mission_id": None}, "mission_id must be string"),
     ("place_order", {"approval_id": None}, "approval_id must be string"),
     ("get_order", {"order_id": None}, "order_id must be string"),
 ])
