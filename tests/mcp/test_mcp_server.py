@@ -2418,3 +2418,22 @@ def test_confirmation_flow_passes_cleaned_arguments_to_both_invocations(tmp_path
         {"limit": 4, "limit_type": int},
         {"limit": 4, "limit_type": int},
     ]
+
+
+def test_blank_order_and_mission_ids_are_rejected(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    for blank in ("", "   "):
+        get_res = srv.tool_get_order(blank)
+        assert get_res == {"error": "order_id must not be blank."}
+
+        list_res = srv.tool_list_orders(blank)
+        assert list_res == {"error": "mission_id must not be blank."}
+
+        prop_res = srv.tool_propose_purchase(blank, [{"sku": "BOOK-001", "qty": 1}])
+        assert prop_res["decision"] == "REJECT"
+        assert "must not be blank" in prop_res["reason"]
+
+    # Omitting mission_id in list_orders still returns orders (empty list when none exist).
+    assert "orders" in srv.tool_list_orders()

@@ -478,6 +478,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
     if not isinstance(mission_id, str):
         return _reject_basket(mission_id, "mission_id must be text.")
     mission_id = mission_id.strip()
+    if not mission_id:
+        return _reject_basket(mission_id, "mission_id must not be blank.")
     if not isinstance(justification, str) or len(justification) > 500:
         return _reject_basket(
             mission_id, "justification must be text of at most 500 characters."
@@ -678,12 +680,21 @@ def tool_place_order(approval_id: str) -> dict[str, Any]:
 
 
 def tool_get_order(order_id: str) -> dict[str, Any]:
-    if isinstance(order_id, str):
-        order_id = order_id.strip()
+    if not isinstance(order_id, str):
+        return {"error": "order_id must be text."}
+    order_id = order_id.strip()
+    if not order_id:
+        return {"error": "order_id must not be blank."}
     return store.orders().get(order_id) or {"error": f"unknown order {order_id}"}
 
 
 def tool_list_orders(mission_id: str | None = None) -> dict[str, Any]:
+    if mission_id is not None:
+        if not isinstance(mission_id, str):
+            return {"error": "mission_id must be text."}
+        mission_id = mission_id.strip()
+        if not mission_id:
+            return {"error": "mission_id must not be blank."}
     os_ = [o for o in store.orders().values() if not mission_id or o["mission_id"] == mission_id]
     return {"orders": sorted(os_, key=lambda o: o["created_at"])}
 
