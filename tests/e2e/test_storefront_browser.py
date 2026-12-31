@@ -80,7 +80,7 @@ def test_store_check_shows_every_result_and_explains_a_refusal():
         page.route("**/*", respond)
         page.goto("http://localhost/?store=shop.example&country=GB")
         page.click("#runCheck")
-        pw.expect(page.locator("#checkVerdict")).to_have_text("shop.example: 1 problem an agent would hit before checkout")
+        pw.expect(page.locator("#checkVerdict")).to_have_text("shop.example: 1 problem an agent would hit before checkout (2 completed, 1 skipped)")
         pw.expect(page.locator("#checkVerdict")).to_be_focused()
         rows = page.locator("#checkList li")
         pw.expect(rows).to_have_count(3)
@@ -93,6 +93,41 @@ def test_store_check_shows_every_result_and_explains_a_refusal():
         pw.expect(page.locator("#checkNotice")).to_have_text(
             "Could not check this store: shop.example answered HTTP 429.")
         pw.expect(page.locator("#checkReport")).to_be_hidden()
+        browser.close()
+
+
+@pytest.mark.parametrize(("statuses", "verdict"), [
+    (["skip", "skip"], "no checks were run (0 completed, 2 skipped)"),
+    (["ok", "skip"], "no problems found up to the cart (1 completed, 1 skipped)"),
+    (["fail"], "1 problem an agent would hit before checkout (1 completed, 0 skipped)"),
+    ([], "no checks were run (0 completed, 0 skipped)"),
+])
+def test_store_check_names_rows_and_counts_skips(statuses, verdict):
+    checks = [{"name": f"step{i}", "status": s, "detail": "info"} for i, s in enumerate(statuses)]
+    result = {"store": "shop.example", "country": "GB", "checks": checks}
+
+    def respond(route):
+        if route.request.method == "GET":
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        route.fulfill(json=result)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.route("**/*", respond)
+        page.goto("http://localhost/?store=shop.example&country=GB")
+        page.click("#runCheck")
+        pw.expect(page.locator("#checkVerdict")).to_have_text(f"shop.example: {verdict}")
+        words = {"ok": "Works", "fail": "Problem", "skip": "Not tested"}
+        rows = page.locator("#checkList li")
+        pw.expect(rows).to_have_count(len(statuses))
+        for i, status in enumerate(statuses):
+            text = " ".join(rows.nth(i).inner_text().split())
+            assert text == f"{words[status]} step{i}: info"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if statuses:
+            print(page.locator("#checkReport").aria_snapshot())
         browser.close()
 
 
