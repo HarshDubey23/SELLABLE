@@ -473,3 +473,21 @@ def test_local_csv_utf8_with_bom_and_rupee_symbol_imports_products(tmp_path: Pat
     assert products["SKU-20"]["name"] == "Handloom Shawl"
     assert products["SKU-20"]["stock"] == 3
     assert products["SKU-20"]["price_paise"] == 129950
+
+
+def test_extract_catalog_after_mission_new(monkeypatch):
+    applied = []
+    monkeypatch.setattr(server, '_apply_catalog', applied.append)
+    argv = ['mission', 'new', '--budget', '2000', '--catalog', 'shop.csv']
+    assert server._extract_catalog(argv) == ['mission', 'new', '--budget', '2000']
+    assert applied == ['shop.csv']
+    assert server._extract_catalog(['serve', '--http', '--catalog', 'shop.csv']) == [
+        'serve',
+        '--http',
+    ]
+    assert server._extract_catalog(['demo', '--catalog', 'shop.csv']) == [
+        'demo',
+        '--catalog',
+        'shop.csv',
+    ]
+    assert applied == ['shop.csv', 'shop.csv']
