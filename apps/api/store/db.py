@@ -519,7 +519,7 @@ def approve_growth_action(action_id: str) -> bool:
     """Merchant approves and deploys a growth action."""
     import time
     now_ts = int(time.time())
-    count = execute(
+    count = execute_rowcount(
         "UPDATE growth_actions SET status = 'APPROVED', approved_at = ?, deployed_at = ? WHERE action_id = ?",
         (now_ts, now_ts, action_id),
     )

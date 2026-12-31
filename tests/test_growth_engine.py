@@ -120,6 +120,30 @@ def test_growth_closed_loop_end_to_end():
     assert "This merchant earned Rs 10,000.00 more" in res["business_outcome_statement"]
 
 
+def test_approve_growth_action_returns_rowcount():
+    """approve_growth_action returns True when updated, False for a missing ID."""
+    from apps.api.store import db as store
+
+    store.save_growth_action({
+        "action_id": "g_test_1",
+        "title": "Test bundle",
+        "base_sku": "BAT-001",
+        "bundle_skus": "BAT-001",
+        "proposed_price_paise": 149900,
+        "baseline_aov_paise": 149900,
+    })
+
+    assert store.approve_growth_action("g_test_1") is True
+    updated = store.get_growth_action("g_test_1")
+    assert updated is not None
+    assert updated["status"] == "APPROVED"
+    assert updated["approved_at"] is not None
+    assert updated["deployed_at"] is not None
+
+    assert store.approve_growth_action("does_not_exist") is False
+    assert store.get_growth_action("does_not_exist") is None
+
+
 def test_growth_engine_never_initiates_direct_payments():
     """Architecture Invariant: growth engine never imports razorpay or initiates money execution."""
     from pathlib import Path
