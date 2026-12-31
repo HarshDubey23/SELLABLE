@@ -61,8 +61,8 @@
           : 'no problems found up to the cart';
 
       get('checkVerdict').textContent =
-     `${data.store}: ${result} (${done} completed, ${skipped} skipped)`;
-      get('checkVerdict').textContent=`${data.store}: ${result} (${done} completed, ${skipped} skipped)`;
+        `${data.store}: ${result} (${done} completed, ${skipped} skipped)`;
+      
       get('checkList').replaceChildren(...data.checks.map(row));
       get('copyCheck').textContent='Copy link to this check';
       get('copyCheck').onclick=async()=>{
