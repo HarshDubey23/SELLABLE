@@ -1,0 +1,24 @@
+{
+  "name": "sellable-ai-sdk-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "check": "npm run build && node dist/check.js",
+    "start": "npm run build && node dist/ai-sdk-agent.js"
+  },
+  "dependencies": {
+    "@ai-sdk/mcp": "^2.0.122",
+    "@ai-sdk/openai": "^4.0.145",
+    "ai": "^7.1.23",
+    "zod": "^4.1.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "7.0.2"
+  }
+}
