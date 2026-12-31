@@ -147,7 +147,7 @@ def test_extract_catalog_scopes_state_and_catalog(tmp_path: Path, monkeypatch):
 def test_catalog_snapshot_uses_the_bytes_that_were_hashed(tmp_path: Path, monkeypatch):
     csv_file = tmp_path / "products.csv"
     original = "sku,name,category,price_paise,stock\nA1,Book,books,1500,3\n"
-    csv_file.write_text(original, encoding="utf-8")
+    csv_file.write_bytes(original.encode())
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "state"))
     original_catalog = dict(server.CATALOG)
     real_read_bytes = Path.read_bytes
