@@ -147,17 +147,19 @@ def run_wrap(
         bufsize=1,
     )
     assert proc.stdin is not None and proc.stdout is not None
+    proc_stdin = proc.stdin
+    proc_stdout = proc.stdout
 
     def send_client(obj: dict[str, Any]) -> None:
         out_stream.write(json.dumps(obj, ensure_ascii=False) + "\n")
         out_stream.flush()
 
     def forward_upstream(req: dict[str, Any]) -> dict[str, Any] | None:
-        proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
-        proc.stdin.flush()
+        proc_stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+        proc_stdin.flush()
         if "id" not in req:
             return None
-        line = proc.stdout.readline()
+        line = proc_stdout.readline()
         if not line:
             return _jsonrpc_error(req["id"], -32000, "Upstream MCP server closed stdout.")
         return json.loads(line)
