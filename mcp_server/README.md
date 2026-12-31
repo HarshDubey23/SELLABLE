@@ -394,6 +394,17 @@ Other commands: `mission list`, `mission revoke <id>`, `orders`, `audit verify`,
 | `get_policy` | the rules, in plain words |
 | `verify_audit_log` | recompute the hash chain |
 
+### Resources
+
+Clients that support MCP resources can show this read-only context without a model turn. Each one
+returns the same JSON as the matching tool.
+
+| Resource | Same data as |
+|---|---|
+| `sellable://policy` | `get_policy` |
+| `sellable://audit/summary` | `verify_audit_log` |
+| `sellable://missions/{mission_id}` | that mission's entry in `list_missions`, including its status |
+
 ## What is tested
 
 `tests/mcp/test_mcp_server.py` drives the server over real stdio JSON-RPC:

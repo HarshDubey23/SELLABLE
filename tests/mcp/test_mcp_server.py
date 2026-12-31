@@ -778,6 +778,87 @@ def test_shop_prompt_rejects_invalid_requests(setup):
     assert c.call("ping")["result"] == {}
 
 
+def read_resource(c: Client, uri: str) -> dict:
+    content, = c.call("resources/read", {"uri": uri})["result"]["contents"]
+    assert content["uri"] == uri
+    assert content["mimeType"] == "application/json"
+    return json.loads(content["text"])
+
+
+def test_resources_are_advertised_and_listed(setup):
+    c, mid, _ = setup
+    init = c.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                 "clientInfo": {"name": "pytest", "version": "0"}})["result"]
+    assert init["capabilities"]["resources"] == {}
+    resources = c.call("resources/list")["result"]["resources"]
+    assert [r["uri"] for r in resources] == [
+        "sellable://policy", "sellable://audit/summary", f"sellable://missions/{mid}",
+    ]
+    assert all(r["name"] and r["mimeType"] == "application/json" for r in resources)
+
+
+def test_resources_return_the_same_data_as_the_tools(setup):
+    c, mid, _ = setup
+    assert read_resource(c, "sellable://policy") == c.tool("get_policy")
+    assert read_resource(c, "sellable://audit/summary") == c.tool("verify_audit_log")
+    # The minute can tick over between the two calls, so it is compared on its own.
+    mission, (listed,) = read_resource(c, f"sellable://missions/{mid}"), c.tool("list_missions")["missions"]
+    assert abs(mission.pop("expires_in_minutes") - listed.pop("expires_in_minutes")) <= 1
+    assert mission == listed
+
+
+def test_mission_revoked_between_list_and_read_shows_its_status(setup):
+    c, mid, home = setup
+    uri = c.call("resources/list")["result"]["resources"][-1]["uri"]
+    assert read_resource(c, uri)["status"] == "active"
+    assert cli(home, "mission", "revoke", mid).returncode == 0
+    assert read_resource(c, uri)["status"] == "revoked"
+    assert uri in [r["uri"] for r in c.call("resources/list")["result"]["resources"]]
+
+
+def test_expired_mission_resource_shows_its_status(setup):
+    c, mid, home = setup
+    path = home / "missions.json"
+    missions = json.loads(path.read_text(encoding="utf-8"))
+    missions[mid]["expires_at"] = int(time.time()) - 1
+    path.write_text(json.dumps(missions), encoding="utf-8")
+    assert read_resource(c, f"sellable://missions/{mid}")["status"] == "expired"
+
+
+@pytest.mark.parametrize("uri", [
+    "sellable://nope", "sellable://missions/", "sellable://missions/m_nope", "sellable://key",
+    "sellable://missions/../key", "file:///etc/passwd", "",
+])
+def test_unknown_resource_is_an_error_and_server_keeps_serving(setup, uri):
+    c, _, _ = setup
+    assert c.call("resources/read", {"uri": uri})["error"]["code"] == -32002
+    assert c.call("ping")["result"] == {}
+
+
+@pytest.mark.parametrize("params", [{}, {"uri": None}, {"uri": 42}, {"uri": ["sellable://policy"]}])
+def test_resource_uri_must_be_a_string(setup, params):
+    c, _, _ = setup
+    assert c.call("resources/read", params)["error"]["code"] == -32602
+
+
+def test_resources_never_show_the_signing_key_or_signature(setup):
+    c, mid, home = setup
+    signature = json.loads((home / "missions.json").read_text(encoding="utf-8"))[mid]["signature"]
+    listing = c.call("resources/list")["result"]
+    shown = json.dumps([listing, *(read_resource(c, r["uri"]) for r in listing["resources"])])
+    assert (home / "key").read_bytes().hex() not in shown
+    assert signature not in shown
+
+
+def test_damaged_store_is_a_resource_error_not_a_crash(setup):
+    c, mid, home = setup
+    (home / "missions.json").write_text("{broken", encoding="utf-8")
+    for method, params in (("resources/list", {}), ("resources/read", {"uri": f"sellable://missions/{mid}"})):
+        error = c.call(method, params)["error"]
+        assert error["code"] == -32603 and "missions.json" in error["message"]
+    assert c.call("ping")["result"] == {}
+
+
 def test_audit_chain_detects_tampering(setup):
     c, mid, home = setup
     ok = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
@@ -814,7 +895,7 @@ def test_no_tool_accepts_price_or_payee(setup):
 def test_protocol_errors(setup):
     c, _, _ = setup
     assert c.call("tools/call", {"name": "nope", "arguments": {}})["error"]["code"] == -32602
-    assert c.call("resources/list")["error"]["code"] == -32601
+    assert c.call("resources/subscribe")["error"]["code"] == -32601
     assert c.call("ping")["result"] == {}
 
 

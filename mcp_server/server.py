@@ -720,6 +720,38 @@ TOOL_FUNCS: dict[str, Callable[..., Any]] = {
 
 _TOOL_SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
 
+# ---- resources ----------------------------------------------------------------------------------
+
+# Read-only context a client can show the person without a model turn. Each one returns what the
+# matching tool returns, so nothing is visible here that a tool does not already show.
+POLICY_URI = "sellable://policy"
+AUDIT_URI = "sellable://audit/summary"
+MISSION_URI = "sellable://missions/"
+
+
+def _list_resources() -> list[dict[str, Any]]:
+    fixed = [
+        {"uri": POLICY_URI, "name": "policy", "title": "Purchase rules",
+         "description": "The deterministic rules that gate every purchase."},
+        {"uri": AUDIT_URI, "name": "audit-summary", "title": "Audit log summary",
+         "description": "Whether the hash chain verifies, and how many entries it has."},
+    ]
+    missions = [{"uri": MISSION_URI + mission_id, "name": mission_id, "title": f"Mission {mission_id}",
+                 "description": rec["intent"]} for mission_id, rec in store.missions().items()]
+    return [{**resource, "mimeType": "application/json"} for resource in fixed + missions]
+
+
+def _read_resource(uri: str) -> dict[str, Any] | None:
+    """The data behind a resource, or None if there is no such resource."""
+    if uri == POLICY_URI:
+        return TOOL_FUNCS["get_policy"]()
+    if uri == AUDIT_URI:
+        return TOOL_FUNCS["verify_audit_log"]()
+    if uri.startswith(MISSION_URI):
+        rec = store.missions().get(uri.removeprefix(MISSION_URI))
+        return None if rec is None else _mission_view(rec)
+    return None
+
 
 # ---- JSON-RPC over stdio --------------------------------------------------------------------------
 
@@ -793,6 +825,27 @@ def _listed_tools(version: str | None) -> list[dict[str, Any]]:
     return [{**tool, "outputSchema": OUTPUT_SCHEMAS[tool["name"]]} for tool in TOOLS]
 
 
+def _handle_resources(req_id: Any, method: str, params: dict[str, Any]) -> str:
+    """Answer resources/list or resources/read. Neither one changes the store."""
+    uri = params.get("uri")
+    if method == "resources/read" and not isinstance(uri, str):
+        return _error(req_id, -32602, "invalid params: uri must be a string")
+    try:
+        with store.locked():
+            if method == "resources/list":
+                return _result(req_id, {"resources": _list_resources()})
+            data = _read_resource(str(uri))
+    except store.StoreError as exc:
+        return _error(req_id, -32603, f"resource error: {exc}")
+    except Exception:  # same rule as tools/call: details go to stderr, not to the client
+        traceback.print_exc(file=sys.stderr)
+        return _error(req_id, -32603, "internal error")
+    if data is None:
+        return _error(req_id, -32002, "resource not found")
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    return _result(req_id, {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]})
+
+
 def handle_message(msg: dict[str, Any],
                    ask: Callable[[Any, str], str] | None = None,
                    version: str | None = None) -> str | None:
@@ -810,7 +863,7 @@ def handle_message(msg: dict[str, Any],
         return _error(req_id, -32602, "invalid params: expected an object")
     if method == "initialize":
         return _result(req_id, {"protocolVersion": negotiated_version(params),
-                                "capabilities": {"tools": {}, "prompts": {}},
+                                "capabilities": {"tools": {}, "prompts": {}, "resources": {}},
                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if method == "ping":
         return _result(req_id, {})
@@ -834,6 +887,8 @@ def handle_message(msg: dict[str, Any],
         return _result(req_id, {"messages": [
             {"role": "user", "content": {"type": "text", "text": text}}
         ]})
+    if method in ("resources/list", "resources/read"):
+        return _handle_resources(req_id, method, params or {})
     if method == "tools/list":
         return _result(req_id, {"tools": _listed_tools(version)})
     if method == "tools/call":
