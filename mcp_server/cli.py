@@ -133,6 +133,8 @@ def _audit_status(body: dict) -> str | None:
         return body.get("rule_id") or body.get("decision")
     if body["type"] == "ORDER":
         return f"PAID {body['order_id']}"
+    if body["type"] == "WRAP_CALL":
+        return f"{body.get('decision', '')} {body.get('tool', '')}".strip()
     return {"MISSION_SIGNED": "SIGNED", "MISSION_REVOKED": "REVOKED"}.get(body["type"])
 
 
@@ -281,6 +283,15 @@ def _run(argv: list[str]) -> int:
     command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
             "one approved and one rejected, audit verified")
     command(sub, "doctor", "diagnose the local MCP installation")
+    mandates = command(sub, "mandate", "create and sign tool-allowlist mandates for wrap")
+    mn = mandates.add_subparsers(dest="action", required=True)
+    mnew = command(mn, "new", "sign a new tool-allowlist mandate JSON file")
+    mnew.add_argument("--allow", action="append", required=True, help="allowed tool name (repeatable)")
+    mnew.add_argument("--hours", type=float, default=24.0, help="mandate lifetime in hours (default 24)")
+    mnew.add_argument("--out", required=True, help="output path for signed mandate JSON")
+    wr = command(sub, "wrap", "run an upstream stdio MCP server behind a signed mandate")
+    wr.add_argument("--mandate", required=True, help="path to signed mandate JSON file")
+    wr.add_argument("upstream", nargs=argparse.REMAINDER, help="upstream command after --")
     a = ap.parse_args(argv)
 
     if a.cmd == "check":
@@ -307,6 +318,21 @@ def _run(argv: list[str]) -> int:
         return demo_main()
     if a.cmd == "doctor":
         return _doctor()
+    if a.cmd == "mandate" and a.action == "new":
+        from mcp_server.wrap import MandateError, create_mandate
+        try:
+            mandate = create_mandate(a.allow, hours=a.hours)
+        except MandateError as exc:
+            print(f"Mandate error: {exc}", file=sys.stderr)
+            return 2
+        out_path = Path(a.out)
+        out_path.write_text(json.dumps(mandate, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        _print({"mandate_id": mandate["mandate_id"], "path": str(out_path), "allowed_tools": mandate["allowed_tools"]})
+        return 0
+    if a.cmd == "wrap":
+        from mcp_server.wrap import run_wrap
+        upstream = a.upstream[1:] if a.upstream and a.upstream[0] == "--" else a.upstream
+        return run_wrap(Path(a.mandate), upstream)
     if a.cmd == "mission" and a.action == "new":
         _mission_arguments(ap, a)
         return _new_mission(ap, a)
