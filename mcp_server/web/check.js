@@ -17,7 +17,7 @@
     const li=document.createElement('li'), state=document.createElement('b'), text=document.createElement('span');
     li.className='is-'+check.status;
     state.textContent=words[check.status];
-    text.textContent=check.detail;
+    text.textContent=`${check.name}: ${check.detail}`;
     li.append(state,text);
     return li;
   }
@@ -48,11 +48,21 @@
         return;
        }
       if(!r.ok){notice.textContent='Could not check this store: '+data.error;return}
-      const failed=data.checks.filter(c=>c.status==='fail').length;
-      notice.textContent='';
-      get('checkVerdict').textContent=failed
-        ?`${data.store}: ${failed} problem${failed>1?'s':''} an agent would hit before checkout`
-        :`${data.store}: no problems found up to the cart`;
+      const failed = data.checks.filter(c => c.status === 'fail').length;
+      const skipped = data.checks.filter(c => c.status === 'skip').length;
+      const done = data.checks.length - skipped;
+
+      notice.textContent = '';
+
+      const result = !done
+        ? 'no checks were run'
+        : failed
+          ? `${failed} problem${failed > 1 ? 's' : ''} an agent would hit before checkout`
+          : 'no problems found up to the cart';
+
+      get('checkVerdict').textContent =
+     `${data.store}: ${result} (${done} completed, ${skipped} skipped)`;
+      get('checkVerdict').textContent=`${data.store}: ${result} (${done} completed, ${skipped} skipped)`;
       get('checkList').replaceChildren(...data.checks.map(row));
       get('copyCheck').textContent='Copy link to this check';
       get('copyCheck').onclick=async()=>{
