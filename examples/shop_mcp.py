@@ -33,7 +33,7 @@ def read_catalog(data: bytes) -> dict:
         if int(row["price_paise"]) == 0:
             raise ValueError(f"zero price at row {rows.line_num}")
         products[sku] = dict(name=row["name"].strip(), category=row["category"].strip(),
-                              price_paise=int(row["price_paise"]), stock=int(row["stock"]),
+                            price_paise=int(row["price_paise"]), stock=int(row["stock"]),
                              floor_paise=int(row["price_paise"]), ceiling_paise=int(row["price_paise"]))
     if not products:
         raise ValueError("empty catalog")
