@@ -47,6 +47,7 @@ See the [changelog](CHANGELOG.md) for differences between PyPI and the developme
 - A tool-use loop on the Anthropic Messages API: [examples/anthropic_tools_agent.py](examples/anthropic_tools_agent.py) (`pip install anthropic`)
 - LangChain, through its MCP adapter: [examples/langchain_agent.py](examples/langchain_agent.py) (`pip install "langchain[mcp]>=1.4" langchain-openai`)
 - A LlamaIndex `FunctionAgent`: [examples/llamaindex_agent.py](examples/llamaindex_agent.py) (`pip install llama-index-tools-mcp llama-index-llms-openai-like`)
+- A Pydantic AI `Agent`, through its `MCPToolset`: [examples/pydantic_ai_agent.py](examples/pydantic_ai_agent.py) (`pip install "pydantic-ai-slim[mcp,openai]>=2"`)
 - A LangGraph agent that pauses with `interrupt()` while a proposal is PENDING and resumes with the decision the merchant recorded: [examples/langgraph_agent.py](examples/langgraph_agent.py). It runs offline by default, with a local merchant and a scripted model (`pip install langgraph`); `--live` uses a real model (`pip install langgraph "langchain[openai]"`)
 - [Google ADK](examples/adk_agent.py) uses `McpToolset` over stdio for one simulated purchase.
 
