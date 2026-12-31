@@ -14,8 +14,10 @@ def read_catalog(data: bytes) -> dict:
     required = {"sku", "name", "category", "price_paise", "stock"}
     fieldnames = set(rows.fieldnames or [])
     missing = required - fieldnames
+
     if missing:
         raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
+    
     for row in rows:
         if None in row or any(
             not value or not value.strip()
@@ -31,8 +33,8 @@ def read_catalog(data: bytes) -> dict:
         if int(row["price_paise"]) == 0:
             raise ValueError(f"zero price at row {rows.line_num}")
         products[sku] = dict(name=row["name"].strip(), category=row["category"].strip(),
-                            price_paise=int(row["price_paise"]), stock=int(row["stock"]),
-                            floor_paise=int(row["price_paise"]), ceiling_paise=int(row["price_paise"]))
+                               price_paise=int(row["price_paise"]), stock=int(row["stock"]),
+                               floor_paise=int(row["price_paise"]), ceiling_paise=int(row["price_paise"]))
     if not products:
         raise ValueError("empty catalog")
     return products
@@ -49,10 +51,12 @@ def main():
     base = Path(os.environ.get("SELLABLE_HOME") or Path.home() / ".sellable")
     os.environ["SELLABLE_HOME"] = str(base / "snapshots" / digest)
     from apps.api import products as source
+
     # Both the CLI and the stdio server import this object in this dedicated process.
     source.CATALOG.clear()
     source.CATALOG.update(products)
     from mcp_server.server import main as start
+
     start()
 
 
