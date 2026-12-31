@@ -188,6 +188,21 @@ def test_search_pages_cover_catalog_once(setup):
     assert sorted(seen) == sorted(CATALOG)
 
 
+@pytest.mark.parametrize("limit", [-3, 0, 26, 100_000])
+def test_search_rejects_out_of_range_limits(setup, limit):
+    c, _, _ = setup
+    params = {"name": "search_catalog", "arguments": {"max_results": limit}}
+    result = c.call("tools/call", params)["result"]
+    assert result["isError"]
+    assert "max_results" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("limit", [1, 8, 25])
+def test_search_accepts_in_range_limits(setup, limit):
+    c, _, _ = setup
+    assert len(c.tool("search_catalog", max_results=limit)["results"]) == limit
+
+
 @pytest.mark.parametrize("cursor", ["not-base64!", "YWJj", "LTE="])
 def test_search_rejects_invalid_cursor(setup, cursor):
     c, _, _ = setup
@@ -2198,7 +2213,7 @@ def test_schema_rejects_non_dict_arguments(tmp_path, monkeypatch, bad_args):
     assert result["content"][0]["text"] == "arguments must be an object"
 
 
-def test_schema_normalizes_integer_floats_and_preserves_clamping(tmp_path, monkeypatch):
+def test_schema_normalizes_integer_floats(tmp_path, monkeypatch):
     import mcp_server.server as srv
 
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
@@ -2222,13 +2237,6 @@ def test_schema_normalizes_integer_floats_and_preserves_clamping(tmp_path, monke
     assert len(res_float["structuredContent"]["results"]) == 5
     assert captured[-1] == {"max_results": 5}
     assert type(captured[-1]["max_results"]) is int
-
-    low = _call_mcp("search_catalog", {"max_results": 0})["result"]
-    assert low["isError"] is False and len(low["structuredContent"]["results"]) == 1
-
-    high = _call_mcp("search_catalog", {"max_results": 100})["result"]
-    assert high["isError"] is False and len(high["structuredContent"]["results"]) == 25
-
 
 @pytest.mark.parametrize(("name", "arguments", "fragment"), [
     ("search_catalog", {"max_results": True}, "integer"),
@@ -2258,12 +2266,16 @@ def test_schema_rejects_invalid_types_and_non_finite_numbers(tmp_path, monkeypat
     assert fragment in result["content"][0]["text"]
 
 
-def test_schema_accepts_huge_integers_without_overflow(tmp_path, monkeypatch):
+def test_schema_handles_huge_integers_without_overflow(tmp_path, monkeypatch):
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
-    resp = _call_mcp("search_catalog", {"max_price_inr": 10**400, "max_results": 10**400})
+    resp = _call_mcp("search_catalog", {"max_price_inr": 10**400, "max_results": 25})
     result = resp["result"]
     assert result["isError"] is False
     assert len(result["structuredContent"]["results"]) == 25
+
+    result = _call_mcp("search_catalog", {"max_results": 10**400})["result"]
+    assert result["isError"]
+    assert "max_results" in result["content"][0]["text"]
 
 
 @pytest.mark.parametrize("bad_name", ["no_such_tool", 123, ["bad"], None])

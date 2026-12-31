@@ -755,6 +755,12 @@ def _validate_args(schema: dict[str, Any], arguments: dict[str, Any]) -> tuple[d
                 return {}, f"{key} must be integer"
         else:
             cleaned[key] = val
+        if expected in ("integer", "number"):
+            field = props[key]
+            if "minimum" in field and val < field["minimum"]:
+                return {}, f"{key} must be at least {field['minimum']}"
+            if "maximum" in field and val > field["maximum"]:
+                return {}, f"{key} must be at most {field['maximum']}"
     return cleaned, None
 
 
