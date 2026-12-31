@@ -123,7 +123,7 @@
     controls.forEach(b=>b.disabled=true);
     stage.textContent='Running';
     notes.textContent='Opening an isolated MCP session…';
-    let session,seq=0,attempts=0;
+    let session,seq=0,attempts=0,active=0;
     const headers={'Content-Type':'application/json'};
     async function request(method,params) {
       const response=await fetch('/mcp',{method:'POST',headers,
@@ -155,13 +155,16 @@
       const accepted=result.decision==='APPROVE';
       if (accepted) {
         step(0,'Basket approved',result.total+' within '+mission.budget+'.','pass');
+        active=1;
         const args={approval_id:result.approval_id};
         const order=await invoke('place_order',args);
         if (order.status!=='PAID') throw Error('Simulated order did not complete');
         step(1,'Order recorded',order.amount+' · simulated payment','pass');
+        active=2;
         const retry=await invoke('place_order',args);
         if (retry.status!=='REFUSED') throw Error('Replay protection check failed');
         step(2,'Duplicate refused','The approval has already been used.','pass');
+        active=3;
       } else {
         if (result.decision!=='REJECT') throw Error('Unexpected decision');
         const reasons={
@@ -171,6 +174,7 @@
         step(0,'Basket blocked',reasons[result.rule_id]||result.reason,'stop');
         step(1,'No order submitted','The agent received no approval.','skip');
         step(2,'Retry skipped','There is no approval to reuse.','skip');
+        active=3;
       }
       const orders=(await invoke('list_orders',{mission_id})).orders;
       const audit=await invoke('verify_audit_log');
@@ -191,7 +195,18 @@
     } catch (error) {
       stage.textContent='Incomplete';
       notes.className='stop';
-      notes.textContent=error.message+'. Retry with a fresh sandbox session.';
+      const failed=[
+        ['Basket check incomplete','No decision was received.'],
+        ['Order outcome unknown','The order may or may not have been placed.'],
+        ['Retry outcome unknown','The first order was recorded. The retry was not confirmed.']
+      ];
+      if (active<3) {
+        step(active,...failed[active],'stop');
+        const unrun=['Place one order','Retry the same approval'];
+        for (let i=active+1;i<3;i++) step(i,unrun[i-1]+': not run','An earlier step stopped.','skip');
+      }
+      const stopped=['checking the basket','placing the order','retrying the approval','verifying orders and audit'][active];
+      notes.textContent='Stopped while '+stopped+': '+error.message+'. Nothing was retried automatically.';
     } finally {
       if (session) fetch('/mcp',{method:'DELETE',headers}).catch(()=>{});
       controls.forEach(b=>b.disabled=false);
