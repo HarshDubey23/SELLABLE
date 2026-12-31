@@ -65,3 +65,46 @@ def test_checkout_studio(tmp_path):
         finally:
             server.shutdown()
             worker.join()
+
+
+@pytest.mark.parametrize(("tool", "nth", "titles"), [
+    ("initialize", 1, ["Basket check incomplete", "Place one order: not run",
+                       "Retry the same approval: not run"]),
+    ("place_order", 1, ["Basket approved", "Order outcome unknown",
+                        "Retry the same approval: not run"]),
+    ("place_order", 2, ["Basket approved", "Order recorded", "Retry outcome unknown"]),
+    ("list_orders", 1, ["Basket approved", "Order recorded", "Duplicate refused"]),
+])
+def test_checkout_studio_names_the_step_that_stopped(tool, nth, titles):
+    class Sandbox(Handler):
+        sandbox = True
+        token = ""
+        origins = ("*",)
+
+    seen = []
+
+    def respond(route):
+        body = route.request.post_data_json or {}
+        name = body.get("params", {}).get("name", body.get("method"))
+        seen.append(name)
+        if name == tool and seen.count(tool) == nth:
+            return route.abort()
+        route.continue_()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Sandbox) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with pw.sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+                page = browser.new_page()
+                page.route("**/mcp", respond)
+                page.goto(f"http://127.0.0.1:{server.server_port}/#studio")
+                page.locator("#runOrder").click()
+                pw.expect(page.locator("#stage")).to_have_text("Incomplete")
+                pw.expect(page.locator("#steps strong")).to_have_text(titles)
+                pw.expect(page.locator("#conclusion")).to_contain_text("Stopped while")
+                pw.expect(page.locator("#saveResult")).to_be_hidden()
+                assert seen.count(tool) == nth
+                browser.close()
+        finally:
+            server.shutdown()
