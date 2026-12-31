@@ -1354,6 +1354,18 @@ def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise)
     assert json.loads(r.stdout)["budget_paise"] == paise
 
 
+@pytest.mark.parametrize(("budget", "paise", "expected_intent"), [
+    ("999.99", 99_999, "Buy books items within ₹999.99"),
+    ("1000", 100_000, "Buy books items within ₹1,000"),
+])
+def test_cli_mission_new_intent_matches_signed_budget(tmp_path, budget, paise, expected_intent):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 0, r.stderr
+    mission = json.loads(r.stdout)
+    assert mission["budget_paise"] == paise
+    assert mission["intent"] == expected_intent
+
+
 @pytest.mark.parametrize("budget", [
     "2,00", "0,500", "1,2", "₹-500", "abc",
     "2000.555", "2000.554", "1e3", "1E2", "0.001", "10_000", "9" * 27,
