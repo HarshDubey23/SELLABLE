@@ -1037,8 +1037,9 @@ def _apply_catalog(path_text: str) -> None:
 
 def _extract_catalog(argv: list[str]) -> list[str]:
     argv = list(argv)
-    index = 1 if argv[:1] == ['serve'] else 0
-    if argv[index:index + 1] == ['--catalog']:
+    start = 2 if argv[:2] == ['mission', 'new'] else 1 if argv[:1] == ['serve'] else 0
+    if (start or argv[:1] == ['--catalog']) and '--catalog' in argv[start:]:
+        index = argv.index('--catalog', start)
         if len(argv) <= index + 1:
             raise SystemExit('--catalog requires a CSV path')
         _apply_catalog(argv[index + 1])
