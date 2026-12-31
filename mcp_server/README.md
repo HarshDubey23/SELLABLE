@@ -269,6 +269,67 @@ The HTTP server uses Streamable HTTP, JSON responses, one `Mcp-Session-Id` per c
 `sellable-mcp config --client vscode` (or `claude`, `cursor`, `windsurf`, `gemini`, `codex`, `goose`, `zed`, `cline`) prints the local block
 for those clients.
 
+## Run with Docker
+
+`Dockerfile.mcp` defines two targets: `stdio` (no HTTP port or health check) and `http` (the default stage for local and hosted HTTP builds). On `v*` release tags, the `stdio` target is published for `linux/amd64` and `linux/arm64` to GitHub Container Registry as `ghcr.io/harshdubey23/sellable` with normal version tags (`:<version>`, `:<major>.<minor>`, and `:latest` for stable releases). HTTP mode remains available from the same image via command override.
+
+### STDIO in Docker
+
+Use the published image (replace `latest` with a specific version tag such as `2.6.0` to pin it), and mount a volume at `/home/sellable/.sellable` so missions, approvals, orders, and the audit log persist across runs:
+
+```bash
+# Build locally (optional)
+docker build -f Dockerfile.mcp --target stdio -t sellable-stdio .
+
+# Sign a mission in the persistent volume
+docker run --rm -v sellable-home:/home/sellable/.sellable \
+  ghcr.io/harshdubey23/sellable:latest \
+  python -m mcp_server.server mission new --budget 2000 --category books --category stationery --forbid electronics --hours 24
+```
+
+MCP client configuration (STDIO):
+
+```json
+{
+  "mcpServers": {
+    "sellable": {
+      "command": "docker",
+      "args": [
+        "run", "--rm", "-i",
+        "-v", "sellable-home:/home/sellable/.sellable",
+        "ghcr.io/harshdubey23/sellable:latest"
+      ]
+    }
+  }
+}
+```
+
+### HTTP in Docker
+
+Override the command on the published image to run Streamable HTTP, or build the default `http` stage of `Dockerfile.mcp` locally:
+
+```bash
+# Public sandbox on port 8765 (command override on the published image)
+docker run --rm -p 8765:8765 \
+  ghcr.io/harshdubey23/sellable:latest \
+  python -m mcp_server.server serve --http --sandbox --host 0.0.0.0 --port 8765
+curl -sf http://127.0.0.1:8765/health
+
+# Private server (requires a token with at least 32 ASCII characters)
+SELLABLE_MCP_TOKEN=$(openssl rand -hex 24)
+docker run --rm -p 8765:8765 \
+  -e SELLABLE_MCP_TOKEN="$SELLABLE_MCP_TOKEN" \
+  -v sellable-home:/home/sellable/.sellable \
+  ghcr.io/harshdubey23/sellable:latest \
+  python -m mcp_server.server serve --http --host 0.0.0.0 --port 8765
+
+# Or build the default http stage locally (includes the /health HEALTHCHECK)
+docker build -f Dockerfile.mcp -t sellable-http .
+docker run --rm -p 8765:8765 sellable-http
+```
+
+Both stages run as the non-root `sellable` user with the Python standard library only and simulated payments.
+
 ## Environment variables
 
 | Variable | Purpose | Default | Command or mode that reads it |
@@ -285,8 +346,10 @@ for those clients.
 | `SELLABLE_AGENT_TOKEN` | Agent access to `/mcp`. Required, at least 32 ASCII characters. | Empty string | `sellable-merchant` |
 | `SELLABLE_REVIEW_TOKEN` | Operator review access. Required, at least 32 ASCII characters and different from `SELLABLE_AGENT_TOKEN`. | Empty string | `sellable-merchant` |
 
-`sellable-replay` and `python -m mcp_server.proof` save and restore `SELLABLE_HOME`
-while using temporary state. `sellable-merchant` sets it from `--data`.
+Embedded callers can use `with store.use_home(path):` from `mcp_server.store` to select
+a directory for the current context. Set it in each worker thread. Exiting the block
+restores the previous selection, including on errors. Sandbox sessions, replay and proof
+use temporary stores, and `sellable-merchant` uses `--data`, without changing `SELLABLE_HOME`.
 
 ## Give the agent a mission (you, not the agent)
 

@@ -260,39 +260,13 @@ async def _replay(row: dict[str, Any], verdict: policy_mod.PolicyVerdict,
     }
 
 
-async def settle(negotiation_id: str, *,
-                 idempotency_key: str | None = None) -> dict[str, Any]:
-    """Take an accepted negotiation all the way to an order.
+async def approve_and_quote(row: dict[str, Any], verdict: policy_mod.PolicyVerdict,
+                            now_ts: int) -> tuple[dict, dict, dict]:
+    """Use recompute()'s result to approve and quote, before signing any mandates."""
+    from ..tools import ProposalReq, evaluate_proposal
 
-    Returns the outcome the rest of the system already speaks, with the
-    negotiation's own facts attached. Raises SettlementRefused before any
-    money path is touched if the negotiation cannot be trusted.
-    """
-    from ..mandates import CartMandate, IntentMandate, sign_cart, sign_intent
-    from ..tools import CreateOrderReq, ProposalReq, evaluate_proposal, tool_create_order
-
-    row, verdict = recompute(negotiation_id)
+    negotiation_id = row["negotiation_id"]
     total = int(verdict.total_paise or 0)
-    now_ts = int(time.time())
-
-    # ---- already settled? replay the original authorization -----------
-    #
-    # Not "return the cached answer" -- re-run the money path with the
-    # SAME approve_seq, quote and proposal hash. The execution machine
-    # recognises that authorization, finds its durable row, and hands
-    # back the original order. Re-deriving a fresh authorization here
-    # instead would look to that machine like a second, different
-    # authorized purchase, and it would dutifully open a second payment.
-    if row["settlement_approve_seq"] is not None:
-        return await _replay(row, verdict, negotiation_id, total)
-
-    mandate_key = os.environ.get("USER_MANDATE_KEY", "")
-    if not mandate_key:
-        raise SettlementRefused(
-            "MANDATE_KEY_UNAVAILABLE",
-            "USER_MANDATE_KEY is not configured; the user mandates that "
-            "authorize a payment cannot be signed")
-
     # ---- gateway: the same R1-R12 every other purchase goes through ---
     mission_blob = _signed_mission(row, verdict, now_ts)
     settlement = NegotiatedSettlement(
@@ -320,14 +294,51 @@ async def settle(negotiation_id: str, *,
              "reason": verdict_resp["data"].get("reason")})
 
     approve_seq = int(verdict_resp["seq"])
-    proposal_hash = verdict_resp["data"]["proposal_hash"] or ""
 
-    # ---- price lock, mandates, money boundary -------------------------
     quote_id = f"qn_{negotiation_id[-12:]}_{approve_seq}"
-    _negotiated_quote(quote_id=quote_id, mission_id=row["mission_id"],
-                      verdict=verdict,
-                      transcript_hash=row["transcript_hash"] or "",
-                      now_ts=now_ts)
+    quote = _negotiated_quote(
+        quote_id=quote_id, mission_id=row["mission_id"], verdict=verdict,
+        transcript_hash=row["transcript_hash"] or "", now_ts=now_ts)
+    return mission_blob, verdict_resp, quote
+
+
+async def settle(negotiation_id: str, *,
+                 idempotency_key: str | None = None) -> dict[str, Any]:
+    """Take an accepted negotiation all the way to an order.
+
+    Returns the outcome the rest of the system already speaks, with the
+    negotiation's own facts attached. Raises SettlementRefused before any
+    money path is touched if the negotiation cannot be trusted.
+    """
+    from ..mandates import CartMandate, IntentMandate, sign_cart, sign_intent
+    from ..tools import CreateOrderReq, tool_create_order
+
+    row, verdict = recompute(negotiation_id)
+    total = int(verdict.total_paise or 0)
+    now_ts = int(time.time())
+
+    # ---- already settled? replay the original authorization -----------
+    #
+    # Not "return the cached answer" -- re-run the money path with the
+    # SAME approve_seq, quote and proposal hash. The execution machine
+    # recognises that authorization, finds its durable row, and hands
+    # back the original order. Re-deriving a fresh authorization here
+    # instead would look to that machine like a second, different
+    # authorized purchase, and it would dutifully open a second payment.
+    if row["settlement_approve_seq"] is not None:
+        return await _replay(row, verdict, negotiation_id, total)
+
+    mandate_key = os.environ.get("USER_MANDATE_KEY", "")
+    if not mandate_key:
+        raise SettlementRefused(
+            "MANDATE_KEY_UNAVAILABLE",
+            "USER_MANDATE_KEY is not configured; the user mandates that "
+            "authorize a payment cannot be signed")
+
+    _, response, quote = await approve_and_quote(row, verdict, now_ts)
+    approve_seq = int(response["seq"])
+    proposal_hash = response["data"]["proposal_hash"] or ""
+    quote_id = quote["quote_id"]
 
     # Read the clock again here rather than reusing now_ts from the top
     # of this function. The approval binding was registered a moment ago

@@ -45,6 +45,7 @@ Some refusals are deliberate, such as a gift that needs a minimum spend. The age
 
 ```sh
 sellable-mcp check www.your-store.com --country GB     # where the buyer is, default US
+sellable-mcp check www.your-store.com --country US --country GB   # several countries, one report each
 sellable-mcp check www.your-store.com --query "mug"    # check specific products
 sellable-mcp check www.your-store.com --json           # for scripts
 sellable-mcp check www.your-store.com --markdown       # a table, for GitHub Actions
@@ -55,7 +56,9 @@ sellable-mcp check www.your-store.com --browser        # also inspect the cart's
 
 The browser check reads the cart without filling forms or clicking buttons. It permits only GET requests to public HTTPS destinations and checks each redirect before connecting. A missing link, blocked destination, browser error, bot challenge or unreadable cart produces a skip. A readable cart missing the expected product fails the check. The remaining products still get the usual price and availability checks.
 
-Check every country you sell to. A store can pass for one and fail for another.
+Check every country you sell to. A store can pass for one and fail for another. With several countries, `--json` prints a list instead of one object.
+
+The exit code is 0 when everything passed, 1 when an agent would hit a problem in any country, and 2 when there was no problem but a country could not be checked.
 
 On 24 December 2026 we ran the check on 69 well-known stores for buyers in the US, the UK and India. In 11 of them the cart refused something that search had listed as in stock: 5 for a US buyer, 9 for a UK buyer and 8 for an Indian buyer. Abroad, the usual answer was "already sold out". We found no price or currency mismatch. We picked the stores by hand, so this is not a market estimate.
 

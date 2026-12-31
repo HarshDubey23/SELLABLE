@@ -73,6 +73,9 @@ def evaluate(*, mission: Mission | None,
         return reject(v.rule_id, v.message)
 
     # ---- Phase 2 commerce (revisable) ----
+    v = R.rule_r14_currency(proposal, catalog, mission)
+    if v:
+        return reject(v.rule_id, v.message)
     v = R.rule_r1_budget(proposal, catalog, mission)
     if v:
         return reject(v.rule_id, v.message)

@@ -9,6 +9,7 @@ Every piece of state that must survive a restart lives here:
 - orders          : real Razorpay orders with their APPROVE bindings
 - quotes          : signed price locks
 - verdicts        : gateway verdicts, incl. the reason string
+- acp_sessions    : ACP checkout sessions and the approval each one holds
 
 One connection per call keeps this dead simple and safe; WAL mode gives
 concurrent readers while the single writer holds the lock.
@@ -239,6 +240,20 @@ def init_schema() -> None:
                 );
                 CREATE INDEX IF NOT EXISTS idx_proposal_events_mission
                     ON proposal_events(mission_id, ts);
+                -- One ACP checkout session. approve_seq and the two JSON
+                -- answers always belong to the latest basket: an update
+                -- replaces all of them together.
+                CREATE TABLE IF NOT EXISTS acp_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    mission_json TEXT NOT NULL,
+                    protocol_scope_json TEXT NOT NULL,
+                    approve_seq INTEGER NOT NULL,
+                    executor_json TEXT NOT NULL,
+                    quote_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
             """)
             conn.commit()
         finally:

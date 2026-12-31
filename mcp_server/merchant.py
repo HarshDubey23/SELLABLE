@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import sqlite3
+import sys
 import time
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler
@@ -90,6 +91,12 @@ def _snapshot_error(saved_hash, saved_config, config):
 
 
 def initialize(products, budget, allowed, forbidden, hours):
+    initialize_store(products, budget, allowed, forbidden, hours)
+    server.CATALOG = products
+
+
+def initialize_store(products, budget, allowed, forbidden, hours):
+    """Prepare the snapshot without changing the process catalog during replay."""
     categories = {p["category"] for p in products.values()}
     if not products:
         raise ValueError("catalog is empty: no products")
@@ -135,7 +142,6 @@ def initialize(products, budget, allowed, forbidden, hours):
             db.execute("INSERT INTO snapshot(hash, config) VALUES(?, ?)", (fingerprint, config))
             store.new_mission(intent="Merchant review: " + ", ".join(allowed),
                               budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
-    server.CATALOG = products
 
 
 def reviews():
@@ -268,13 +274,16 @@ class Handler(BaseHTTPRequestHandler):
                 if field not in msg:
                     return self.reply(400, {"error": f"Missing required field: {field}"})
         try:
-            with transaction():
+            # Handler threads do not inherit the startup context.
+            home = getattr(self.server, "store_home", None) or store.home()
+            with store.use_home(home), transaction():
                 if self.path == "/reviews":
                     result = reviews()
                 elif self.path == "/decide":
                     result = decide(msg["id"], msg["decision"])
                 else:
-                    raw = server.handle_message(msg)
+                    # No sessions here: the client names its version on each request.
+                    raw = server.handle_message(msg, version=self.headers.get("MCP-Protocol-Version"))
                     result = json.loads(raw) if raw else None
                     if result and result.get("result", {}).get("isError"):
                         store.database.get().rollback()
@@ -296,7 +305,31 @@ def _budget(value: str) -> int:
             f"--budget must be a whole amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
 
 
+def _run_check(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="sellable-merchant check",
+        description="Validate a store import and list every problem without starting.",
+    )
+    parser.add_argument("source", choices=["csv", "shopify", "woo"], help="Catalog source to import.")
+    parser.add_argument("location", help="CSV file path, Shopify shop domain, or WooCommerce site URL.")
+    args = parser.parse_args(argv)
+    errors: list[str] = []
+    try:
+        products = sources.load(args.source, args.location, errors=errors)
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    categories = sorted({p["category"] for p in products.values()})
+    cat_str = ", ".join(categories) if categories else "none"
+    print(f"{len(products)} usable products; categories: {cat_str}")
+    return 1 if errors else 0
+
+
 def main():
+    if sys.argv[1:2] == ["check"]:
+        raise SystemExit(_run_check(sys.argv[2:]))
     parser = argparse.ArgumentParser(
         prog="sellable-merchant",
         description="Start the local merchant service with a catalog and mission policy.",
@@ -324,7 +357,7 @@ def main():
         if args.data.exists() and not args.data.is_dir():
             raise ValueError(f"--data must be a folder, but {args.data} is a file")
         args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.environ["SELLABLE_HOME"] = str(args.data.resolve())
+        home = args.data.resolve()
         products = sources.load(args.source, args.location)
     except (ValueError, OSError) as error:
         parser.error(str(error))
@@ -334,8 +367,10 @@ def main():
         parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:
         http.agent, http.operator = agent, operator
+        http.store_home = home
         try:
-            initialize(products, args.budget, args.allow, args.forbid, args.hours)
+            with store.use_home(home):
+                initialize(products, args.budget, args.allow, args.forbid, args.hours)
         except ValueError as error:
             parser.error(str(error))
         print(f"Review at http://127.0.0.1:{http.server_port}/ | {len(products)} products", flush=True)

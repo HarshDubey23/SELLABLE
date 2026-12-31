@@ -1,7 +1,7 @@
 """
 tests/gateway/test_attack_lab.py
 
-Proves all 9 adversarial scenarios are blocked with 0 Razorpay calls.
+Proves all adversarial scenarios are blocked with 0 Razorpay calls.
 This is the central security invariant test for SELLABLE.
 """
 import pytest
@@ -24,6 +24,8 @@ SCENARIO_IDS = [
     "A7_STALE_MANDATE",
     "A8_CART_MUTATION",
     "A9_CROSS_MISSION_REPLAY",
+    "A10_CURRENCY_SWAP",
+    "A11_MERCHANT_MISMATCH",
 ]
 
 
@@ -48,8 +50,8 @@ def test_attack_is_blocked(scenario_id):
     )
 
 
-def test_all_8_attacks_blocked():
-    """run_all must show 9/9 scenarios blocked."""
+def test_all_attacks_blocked():
+    """run_all must show all scenarios blocked."""
     from apps.api.attack import attack_run_all
     result = attack_run_all()
     assert result["scenarios_blocked"] == result["scenarios_total"], (
@@ -83,6 +85,8 @@ def test_each_scenario_is_blocked_by_the_layer_it_claims_to_test():
         "A7_STALE_MANDATE": "approval_binding/BINDING_EXPIRED",
         "A8_CART_MUTATION": "approval_binding/SKU_SET_MISMATCH",
         "A9_CROSS_MISSION_REPLAY": "approval_binding/MISSION_MISMATCH",
+        "A10_CURRENCY_SWAP": "approval_binding/CURRENCY_MISMATCH",
+        "A11_MERCHANT_MISMATCH": "approval_binding/MERCHANT_MISMATCH",
     }
     actual = {r["id"]: r["blocked_by"] for r in attack_run_all()["results"]}
     assert actual == expected
@@ -114,6 +118,19 @@ def test_cross_mission_replay_passes_the_gateway_before_the_binding_refuses_it()
     assert result["money_calls"]["boundary_calls"] == 0
 
 
+def test_currency_swap_passes_the_gateway_before_the_binding_refuses_it():
+    from apps.api.attack import attack_run, attack_scenarios
+
+    ids = [s["id"] for s in attack_scenarios()["scenarios"]]
+    assert "A10_CURRENCY_SWAP" in ids
+
+    result = attack_run("A10_CURRENCY_SWAP")
+    assert result["gateway"]["decision"] == "APPROVE"
+    assert result["binding_check"]["blocked"] is True
+    assert result["binding_check"]["reason"] == "CURRENCY_MISMATCH"
+    assert result["money_calls"]["boundary_calls"] == 0
+
+
 def test_owasp_mapping_lists_every_attack_scenario():
     from pathlib import Path
 
@@ -122,3 +139,38 @@ def test_owasp_mapping_lists_every_attack_scenario():
     doc = (Path(__file__).resolve().parents[2] / "docs" / "owasp-agentic-top10.md").read_text(encoding="utf-8")
     missing = [s["id"] for s in SCENARIOS if f"`{s['id']}`" not in doc]
     assert not missing, f"add these scenarios to docs/owasp-agentic-top10.md: {missing}"
+
+
+def test_negotiated_merchant_via_api(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from apps.api import approval, tools
+    from apps.api.main import app
+
+    verify = approval.verify
+    attempts = []
+
+    def observe(**kwargs):
+        attempts.append(kwargs)
+        return verify(**kwargs)
+
+    async def unexpected_order(*args, **kwargs):
+        pytest.fail("The lab must stop before order creation")
+
+    monkeypatch.setattr(tools, "tool_create_order", unexpected_order)
+    monkeypatch.setattr(approval, "verify", observe)
+    response = TestClient(app).post("/attack/run/A11_MERCHANT_MISMATCH")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["gateway"]["decision"] == "APPROVE"
+    assert result["binding_check"] == {
+        "checked": True, "blocked": True, "reason": "MERCHANT_MISMATCH"}
+    assert result["money_calls"]["boundary_calls"] == 0
+    assert result["verdict"]["safe"]
+
+    attempt, = attempts
+    negotiated = tools.quotes[attempt["quote_id"]]["negotiated"]
+    assert attempt["negotiation_transcript_hash"] == negotiated["transcript_hash"]
+    assert negotiated["transcript_hash"]
+    attempt["merchant_id"] = negotiated["merchant_id"]
+    assert verify(**attempt)[:2] == (True, "OK")

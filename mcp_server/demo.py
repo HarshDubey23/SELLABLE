@@ -297,7 +297,7 @@ def _scenario(out: Callable[[str], None], srv: _Server, cli: Callable[..., Any],
     for k, want in (("A", "APPROVE"), ("B", EXPECTED_REJECT)):
         mine = [r for r in rows if r["mission_id"] == mids[k]]
         got = [(r["type"], r["status"]) for r in mine]
-        _check(got == [("MISSION_SIGNED", None), ("PROPOSAL", want)], st,
+        _check(got == [("MISSION_SIGNED", "SIGNED"), ("PROPOSAL", want)], st,
                f"audit rows for mission {k}: {got}")
     _check(not any(r["type"] == "ORDER" for r in rows), st, "audit log records an order")
     out(f"Audit   hash chain verified over {chain['entries']} entries; mission A: PROPOSAL "

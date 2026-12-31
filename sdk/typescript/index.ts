@@ -36,9 +36,19 @@ export class Sellable {
       body:JSON.stringify({jsonrpc:"2.0", id, method, params})});
     if (!response.ok) throw new Error("HTTP "+response.status);
     if (notify) return;
-    const msg = await response.json();
+    let msg: any;
+
+    try {
+      msg = await response.json();
+    } catch {
+      throw new Error("Invalid merchant response");
+    }
+
     const fallback = "Merchant request failed";
-    if (msg?.id !== id) throw new Error(fallback);
+
+    if (!msg || typeof msg !== "object" || Array.isArray(msg) || msg.id !== id) {
+      throw new Error("Invalid merchant response");
+    }
     if (msg.error) {
       const message = msg.error.message;
       throw new Error(typeof message === "string" && message.trim() ? message : fallback);
@@ -58,7 +68,20 @@ export class Sellable {
     return msg.result;
   }
   async call<T>(name: string, args: object = {}): Promise<T> {
-    return (await this.send("tools/call", {name, arguments:args})).structuredContent;
+    const result = await this.send("tools/call", {name, arguments:args});
+
+    if (
+      !result ||
+      typeof result !== "object" ||
+      Array.isArray(result) ||
+      !result.structuredContent ||
+      typeof result.structuredContent !== "object" ||
+      Array.isArray(result.structuredContent)
+    ) {
+      throw new Error("Invalid merchant response");
+    }
+
+    return result.structuredContent as T;
   }
   async missions() { return (await this.call<{missions:Mission[]}>("list_missions")).missions; }
   searchPage(query = "", cursor?: string, options: SearchOptions = {}) {

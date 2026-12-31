@@ -1,6 +1,7 @@
 # The remote MCP server on its own: standard library only, nothing to install.
-#   docker build -f Dockerfile.mcp -t sellable-mcp . && docker run -p 8765:8765 sellable-mcp
-FROM python:3.15-slim
+#   HTTP (default): docker build -f Dockerfile.mcp -t sellable-mcp . && docker run -p 8765:8765 sellable-mcp
+#   STDIO:          docker build -f Dockerfile.mcp --target stdio -t sellable-mcp-stdio . && docker run -i --rm sellable-mcp-stdio
+FROM python:3.15-slim AS base
 
 RUN useradd --create-home --user-group --shell /usr/sbin/nologin sellable
 
@@ -9,8 +10,21 @@ COPY apps /app/apps
 COPY mcp_server /app/mcp_server
 COPY server.json /app/server.json
 
-ENV PYTHONUNBUFFERED=1 \
-    SELLABLE_MCP_QUIET=1 \
+ENV PYTHONUNBUFFERED=1
+
+FROM base AS stdio
+
+ENV SELLABLE_HOME=/home/sellable/.sellable
+
+RUN install -d -m 0700 -o sellable -g sellable /home/sellable/.sellable
+USER sellable
+HEALTHCHECK NONE
+
+CMD ["python", "-m", "mcp_server.server"]
+
+FROM base AS http
+
+ENV SELLABLE_MCP_QUIET=1 \
     SELLABLE_SANDBOX_ROOT=/tmp/sellable-sandbox \
     PORT=8765
 EXPOSE 8765

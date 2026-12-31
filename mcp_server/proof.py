@@ -1,6 +1,5 @@
-"""Run one self-contained shopping scenario. HTTP callers hold the server lock."""
+"""Run one self-contained shopping scenario."""
 import json
-import os
 import tempfile
 
 from mcp_server import server, store
@@ -9,10 +8,8 @@ from mcp_server import server, store
 def check(qty: int = 6) -> dict:
     if type(qty) is not int or not 1 <= qty <= 6:
         raise ValueError("Expected 1–6 books")
-    previous = os.environ.get("SELLABLE_HOME")
     with tempfile.TemporaryDirectory(prefix="sellable-proof-") as folder:
-        try:
-            os.environ["SELLABLE_HOME"] = folder
+        with store.use_home(folder):
             def new_mission():
                 return store.new_mission(intent="Books only", budget_paise=200000, allowed=["books"],
                                          forbidden=["electronics"], hours=1, by="proof")
@@ -46,11 +43,6 @@ def check(qty: int = 6) -> dict:
                     "overspend": over, "forbidden": forbidden, "order": order.get("status"),
                     "replay": replay.get("status"), "orders": orders, "remaining_paise": remaining,
                     "audit": audit}
-        finally:
-            if previous is None:
-                os.environ.pop("SELLABLE_HOME", None)
-            else:
-                os.environ["SELLABLE_HOME"] = previous
 
 
 if __name__ == "__main__":
