@@ -598,6 +598,8 @@ def tool_propose_purchase(mission_id: str, items: list[dict[str, Any]],
 
 def tool_list_approvals(mission_id: str) -> dict[str, Any]:
     mission_id = mission_id.strip()
+    if not mission_id:
+        return {"error": "mission_id must not be blank."}
     rec = store.missions().get(mission_id)
     if rec is None:
         return {"error": f"unknown mission {mission_id}"}

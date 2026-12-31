@@ -475,6 +475,23 @@ def test_a_mission_exhausted_by_a_lost_approval_still_lists_it(setup):
     assert [a["approval_id"] for a in c.tool("list_approvals", mission_id=mid)["approvals"]] == [lost]
 
 
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_list_approvals_names_a_blank_mission_id(setup, blank):
+    c, mid, _ = setup
+    items = [{"sku": cheapest(c, "books"), "qty": 1}]
+    approval_id = c.tool("propose_purchase", mission_id=mid, items=items)["approval_id"]
+
+    def call(mission_id):
+        return c.call("tools/call", {"name": "list_approvals", "arguments": {"mission_id": mission_id}})["result"]
+
+    refused = call(blank)
+    assert refused["isError"] is True
+    assert refused["structuredContent"] == {"error": "mission_id must not be blank."}
+    padded = call(f"  {mid}  ")
+    assert padded["isError"] is False
+    assert [a["approval_id"] for a in padded["structuredContent"]["approvals"]] == [approval_id]
+
+
 def test_list_approvals_shows_the_mission_currency(tmp_path, monkeypatch):
     from mcp_server import server
 
