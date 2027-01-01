@@ -66,7 +66,7 @@ def find_upgrade_candidates(
         other_price = other["price_paise"]
 
         # Must be higher rated
-        if other_rating - base_rating < 0.3:
+        if round(other_rating - base_rating, 9) < 0.3:
             continue
 
         # Must be more expensive (upsell, not downgrade)
