@@ -651,6 +651,66 @@ def test_catalog_csv_names_the_wrong_value():
         browser.close()
 
 
+def test_product_picker_shows_stock_and_in_stock_only_filter():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#file").set_input_files({
+            "name": "shop.csv", "mimeType": "text/csv",
+            "buffer": (
+                b"sku,name,category,price_inr,stock\n"
+                b"BASE,Base item,office,100,0\n"
+                b"ZERO,Zero item,office,100,0\n"
+                b"ONE,One item,office,100,1\n"
+                b"MANY,Many item,office,100,7\n"
+            ),
+        })
+
+        options = page.locator("#pick option")
+        basket = page.locator("#basket")
+        state = page.locator("#state")
+        # Zero-stock products stay selectable by default, with units shown.
+        pw.expect(page.locator("#inStockOnly")).not_to_be_checked()
+        pw.expect(options).to_have_text([
+            "ZERO · Zero item · 0 in stock",
+            "ONE · One item · 1 in stock",
+            "MANY · Many item · 7 in stock",
+        ])
+        pw.expect(basket).to_contain_text("BASE / office")
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        saved_basket = basket.text_content()
+        saved_total = page.locator("#gross").inner_text()
+
+        # Toggling during a search only filters the picker.
+        page.locator("#lookup").fill("item")
+        page.locator("#inStockOnly").check()
+        pw.expect(options).to_have_text([
+            "ONE · One item · 1 in stock",
+            "MANY · Many item · 7 in stock",
+        ])
+        pw.expect(basket).to_have_text(saved_basket)
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        pw.expect(page.locator("#gross")).to_have_text(saved_total)
+
+        # A search with only zero-stock matches has nothing to add while filtered.
+        page.locator("#lookup").fill("zero")
+        pw.expect(options).to_have_text(["No more matches"])
+        pw.expect(page.locator("#add")).to_be_disabled()
+        pw.expect(basket).to_have_text(saved_basket)
+        pw.expect(state).to_have_text("Blocked / STOCK")
+
+        # Unchecking brings the zero-stock product back for refusal fixtures.
+        page.locator("#inStockOnly").uncheck()
+        pw.expect(options).to_have_text(["ZERO · Zero item · 0 in stock"])
+        page.locator("#add").click()
+        pw.expect(basket).to_contain_text("ZERO / office")
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        browser.close()
+
+
 def test_fixture_round_trip_mismatch_and_refusal(tmp_path):
     import json
 
@@ -773,64 +833,4 @@ def test_fixture_round_trip_mismatch_and_refusal(tmp_path):
 
         pw.expect(error.locator("b")).to_have_count(0)
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
-        browser.close()
-
-
-def test_product_picker_shows_stock_and_in_stock_only_filter():
-    with pw.sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
-        page = browser.new_page()
-        page.route("**/*", lambda route: route.abort())
-        page.set_content(landing("localhost:8765", True))
-        page.locator('nav a[href="#cart"]').click()
-        page.locator("#file").set_input_files({
-            "name": "shop.csv", "mimeType": "text/csv",
-            "buffer": (
-                b"sku,name,category,price_inr,stock\n"
-                b"BASE,Base item,office,100,0\n"
-                b"ZERO,Zero item,office,100,0\n"
-                b"ONE,One item,office,100,1\n"
-                b"MANY,Many item,office,100,7\n"
-            ),
-        })
-
-        options = page.locator("#pick option")
-        basket = page.locator("#basket")
-        state = page.locator("#state")
-        # Zero-stock products stay selectable by default, with units shown.
-        pw.expect(page.locator("#inStockOnly")).not_to_be_checked()
-        pw.expect(options).to_have_text([
-            "ZERO · Zero item · 0 in stock",
-            "ONE · One item · 1 in stock",
-            "MANY · Many item · 7 in stock",
-        ])
-        pw.expect(basket).to_contain_text("BASE / office")
-        pw.expect(state).to_have_text("Blocked / STOCK")
-        saved_basket = basket.text_content()
-        saved_total = page.locator("#gross").inner_text()
-
-        # Toggling during a search only filters the picker.
-        page.locator("#lookup").fill("item")
-        page.locator("#inStockOnly").check()
-        pw.expect(options).to_have_text([
-            "ONE · One item · 1 in stock",
-            "MANY · Many item · 7 in stock",
-        ])
-        pw.expect(basket).to_have_text(saved_basket)
-        pw.expect(state).to_have_text("Blocked / STOCK")
-        pw.expect(page.locator("#gross")).to_have_text(saved_total)
-
-        # A search with only zero-stock matches has nothing to add while filtered.
-        page.locator("#lookup").fill("zero")
-        pw.expect(options).to_have_text(["No more matches"])
-        pw.expect(page.locator("#add")).to_be_disabled()
-        pw.expect(basket).to_have_text(saved_basket)
-        pw.expect(state).to_have_text("Blocked / STOCK")
-
-        # Unchecking brings the zero-stock product back for refusal fixtures.
-        page.locator("#inStockOnly").uncheck()
-        pw.expect(options).to_have_text(["ZERO · Zero item · 0 in stock"])
-        page.locator("#add").click()
-        pw.expect(basket).to_contain_text("ZERO / office")
-        pw.expect(state).to_have_text("Blocked / STOCK")
         browser.close()
