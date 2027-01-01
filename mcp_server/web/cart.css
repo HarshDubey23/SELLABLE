@@ -49,6 +49,7 @@
 .stamp{display:inline-block;color:var(--tone);font-size:15px;border:2px solid;padding:4px 9px;transform:rotate(-2deg);text-transform:uppercase;margin:24px 0 12px;font-weight:bold;letter-spacing:.04em}
 #reason{font-size:16px}
 #repair{color:var(--sun);margin-top:10px;font-size:15px}
+#fixtureNotice{margin-top:12px;padding:10px 12px;border:1.5px solid var(--sun);color:var(--sun);font:13px/1.45 DM,sans-serif}
 #exportCase{display:flex;width:100%;margin:26px 0 14px;background:var(--sun);color:var(--ink);border:0}
 .disclaimer{font:13px/1.45 DM,sans-serif;color:#ddd9cf}
 .replay{margin-top:50px;border-block:var(--rule)}

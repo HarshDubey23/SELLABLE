@@ -581,3 +581,128 @@ def test_catalog_csv_names_the_wrong_value():
 
         pw.expect(errors.locator("b")).to_have_count(0)
         browser.close()
+
+
+def test_fixture_round_trip_mismatch_and_refusal(tmp_path):
+    import json
+
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        requests = []
+
+        # 1. Export a customized fixture from the first tab.
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.on("request", lambda req: requests.append(req.url))
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#cap").fill("1500")
+        page.locator("#repair").wait_for(state="hidden")
+        page.get_by_role("button", name="Increase INK-11").click()
+        with page.expect_download() as saved:
+            page.locator("#exportCase").click()
+        fixture_path = tmp_path / "cart.json"
+        saved.value.save_as(fixture_path)
+        exported = json.loads(fixture_path.read_text(encoding="utf-8"))
+        expected_total = page.locator("#gross").inner_text()
+        expected_state = page.locator("#state").inner_text()
+        page.close()
+
+        # 2. Round-trip the exported fixture into a fresh tab.
+        fresh = browser.new_page()
+        fresh.set_default_timeout(4500)
+        fresh.on("request", lambda req: requests.append(req.url))
+        fresh.route("**/*", lambda route: route.abort())
+        fresh.set_content(landing("localhost:8765", True))
+        fresh.locator('nav a[href="#cart"]').click()
+        fresh.locator("#fixtureFile").set_input_files(fixture_path)
+
+        pw.expect(fresh.locator("#source")).to_have_text("Local fixture · 2 SKUs")
+        pw.expect(fresh.locator("#cap")).to_have_value("1500")
+        pw.expect(fresh.locator("#scope")).to_have_value("office")
+        pw.expect(fresh.locator("#basket .identity")).to_have_count(2)
+        pw.expect(fresh.locator("#gross")).to_have_text(expected_total)
+        pw.expect(fresh.locator("#state")).to_have_text(expected_state)
+        pw.expect(fresh.locator("#fixtureNotice")).to_be_hidden()
+        pw.expect(fresh.locator("#csvError")).to_have_text("")
+
+        # 3. Expectation mismatches are flagged while showing the recomputed verdict.
+        edited_total = {**exported, "total_paise": exported["total_paise"] + 5000}
+        fresh.locator("#fixtureFile").set_input_files({
+            "name": "edited-total.json", "mimeType": "application/json",
+            "buffer": json.dumps(edited_total).encode("utf-8"),
+        })
+        notice = fresh.locator("#fixtureNotice")
+        pw.expect(notice).to_be_visible()
+        pw.expect(notice).to_contain_text("expected total")
+        pw.expect(notice).to_contain_text("Showing recomputed result.")
+        pw.expect(fresh.locator("#gross")).to_have_text(expected_total)
+
+        edited_verdict = {**exported, "expected": "PENDING"}
+        fresh.locator("#fixtureFile").set_input_files({
+            "name": "edited-verdict.json", "mimeType": "application/json",
+            "buffer": json.dumps(edited_verdict).encode("utf-8"),
+        })
+        pw.expect(notice).to_be_visible()
+        pw.expect(notice).to_contain_text("expected verdict PENDING")
+        pw.expect(notice).to_contain_text("recomputed STOCK")
+        pw.expect(fresh.locator("#state")).to_have_text(expected_state)
+
+        # Editing the cart clears the mismatch notice.
+        fresh.get_by_role("button", name="Increase PAD-21").click()
+        pw.expect(notice).to_be_hidden()
+
+        # 4. Refused files leave the current custom catalog and basket untouched.
+        fresh.locator("#file").set_input_files({
+            "name": "shop.csv", "mimeType": "text/csv",
+            "buffer": "sku,name,category,price_inr,stock\nTEA,Café,drinks,110,3\nMUG,Mug,drinks,250,5\n".encode(),
+        })
+        pw.expect(fresh.locator("#source")).to_have_text("Local CSV · 2 SKUs")
+        pw.expect(fresh.locator("#basket .identity")).to_contain_text(["Café"])
+        saved_source = fresh.locator("#source").inner_text()
+        saved_pick = fresh.locator("#pick option").all_text_contents()
+        saved_basket = fresh.locator("#basket").text_content()
+        saved_total = fresh.locator("#gross").inner_text()
+
+        error = fresh.locator("#csvError")
+        bad_cases = [
+            ({**exported, "schema": "sellable/cart-v2"}, "Unsupported schema"),
+            (
+                {**exported, "items": [{"sku": "MISSING-9", "qty": 1}]},
+                'Unknown SKU "MISSING-9" in items.',
+            ),
+            (
+                {**exported, "items": [{"sku": "<b>x</b>", "qty": 1}]},
+                'Unknown SKU "<b>x</b>" in items.',
+            ),
+        ]
+        for payload, message in bad_cases:
+            fresh.locator("#fixtureFile").set_input_files({
+                "name": "bad.json", "mimeType": "application/json",
+                "buffer": json.dumps(payload).encode("utf-8"),
+            })
+            pw.expect(error).to_contain_text(message)
+            pw.expect(error).to_contain_text("Previous workspace retained.")
+            pw.expect(fresh.locator("#source")).to_have_text(saved_source)
+            assert fresh.locator("#pick option").all_text_contents() == saved_pick
+            pw.expect(fresh.locator("#basket")).to_have_text(saved_basket)
+            pw.expect(fresh.locator("#gross")).to_have_text(saved_total)
+
+        for raw, message in [
+            (b"{not-json", "Fixture is not valid JSON."),
+            (b"\xff\xfe", "This fixture is not valid UTF-8."),
+        ]:
+            fresh.locator("#fixtureFile").set_input_files({
+                "name": "bad.json", "mimeType": "application/json", "buffer": raw,
+            })
+            pw.expect(error).to_contain_text(message)
+            pw.expect(error).to_contain_text("Previous workspace retained.")
+            pw.expect(fresh.locator("#source")).to_have_text(saved_source)
+            assert fresh.locator("#pick option").all_text_contents() == saved_pick
+            pw.expect(fresh.locator("#basket")).to_have_text(saved_basket)
+            pw.expect(fresh.locator("#gross")).to_have_text(saved_total)
+
+        pw.expect(error.locator("b")).to_have_count(0)
+        assert not [url for url in requests if url.startswith(("http:", "https:"))]
+        browser.close()

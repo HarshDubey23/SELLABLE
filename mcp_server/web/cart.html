@@ -5,8 +5,9 @@
 <div class="workbench">
 <div class="builder">
 <div class="between source"><strong id="source">Sample store</strong>
-<div class="row"><button id="resetCart" class="under">Reset</button><button id="importCsv" class="pill">↑ Open catalog CSV</button></div></div>
+<div class="row"><button id="resetCart" class="under">Reset</button><button id="importFixture" class="under">Open fixture ↑</button><button id="importCsv" class="pill">↑ Open catalog CSV</button></div></div>
 <input type="file" id="file" accept=".csv,text/csv" hidden>
+<input type="file" id="fixtureFile" accept=".json,application/json" hidden>
 <p id="csvError" role="alert"></p>
 <div class="fields"><label>Per-order limit in ₹<input id="cap" inputmode="numeric" type="number" min="1" max="1000000000" step="1" value="1000"></label>
 <label>Allowed category<select id="scope"></select></label></div>
@@ -51,6 +52,7 @@
 <div class="between balance"><span id="balanceText"></span><span id="limit"></span></div>
 <div class="stamp" id="state" role="status"></div>
 <p id="reason"></p><button id="repair" class="under"></button>
+<p id="fixtureNotice" role="status" hidden></p>
 <button id="updateOrder" hidden>Save to draft</button>
 <button id="exportCase" class="btn">Download test case <span>↓</span></button>
 <p class="disclaimer">Local estimate only. The JSON contains SKUs, categories, prices and stock, including one allowed item if needed. Keep real data private.</p>

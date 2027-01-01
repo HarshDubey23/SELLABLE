@@ -103,8 +103,95 @@
     link.href=URL.createObjectURL(new Blob([content],{type:mime}));link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
+  function clearFixtureNotice(){
+    const notice=$('#fixtureNotice');
+    notice.hidden=true;notice.textContent='';
+  }
+  async function readFixture(file){
+    if(file.size>131072)throw Error('Fixture exceeds 128 KB.');
+    const bytes=await file.arrayBuffer();
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    try{
+      return decoder.decode(bytes);
+    }catch(err){
+      if(!(err instanceof TypeError))throw err;
+      throw Error('This fixture is not valid UTF-8.');
+    }
+  }
+  function parseFixture(text){
+    const clip=v=>{const s=String(v??'').replace(/\s+/g,' ').trim();return s.length>40?s.slice(0,40)+'…':s};
+    let raw;
+    try{
+      raw=JSON.parse(text);
+    }catch{
+      throw Error('Fixture is not valid JSON.');
+    }
+    const requireFields=(value,fields,label)=>{
+      if(!value||typeof value!=='object'||Array.isArray(value))
+        throw Error(label+' must be an object.');
+      const keys=Object.keys(value);
+      const missing=fields.filter(k=>!keys.includes(k));
+      if(missing.length)throw Error(label+': missing field '+missing.sort().join(', ')+'.');
+      const extra=keys.filter(k=>!fields.includes(k));
+      if(extra.length)throw Error(label+': unexpected field "'+clip(extra[0])+'".');
+    };
+    requireFields(raw,['schema','budget_inr','allowed','catalog','items','expected','total_paise'],'Fixture');
+    if(raw.schema!=='sellable/cart-v1')
+      throw Error('Unsupported schema "'+clip(raw.schema)+'". Expected sellable/cart-v1.');
+    const {budget_inr,allowed,expected,total_paise}=raw;
+    if(!Number.isInteger(budget_inr)||budget_inr<1||budget_inr>1e9)
+      throw Error('budget_inr must be a whole number from 1 to 1,000,000,000.');
+    if(typeof allowed!=='string'||!allowed||allowed.trim()!==allowed)
+      throw Error('allowed must be a nonempty category without surrounding whitespace.');
+    if(!['PENDING','STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(expected))
+      throw Error('expected must be PENDING, STOCK, R1_BUDGET or R2_FORBIDDEN.');
+    if(!Number.isInteger(total_paise)||total_paise<=0)
+      throw Error('total_paise must be a positive whole number.');
+    if(!Array.isArray(raw.catalog)||raw.catalog.length<1||raw.catalog.length>21)
+      throw Error('catalog must contain 1 to 21 entries.');
+    const data=new Map();
+    const categories=new Set();
+    for(let i=0;i<raw.catalog.length;i++){
+      const row=raw.catalog[i];
+      const label='Catalog row '+(i+1);
+      requireFields(row,['sku','category','price_paise','stock'],label);
+      if(typeof row.sku!=='string')throw Error(label+': sku must be a string.');
+      const key=row.sku.trim().toUpperCase();
+      if(!/^[A-Z0-9][A-Z0-9_.-]{0,79}$/.test(key))
+        throw Error(label+': invalid SKU "'+clip(row.sku)+'".');
+      if(data.has(key))throw Error(label+': duplicate SKU "'+clip(key)+'".');
+      if(typeof row.category!=='string'||!row.category.trim()||row.category.length>100)
+        throw Error(label+': category must be a nonempty string.');
+      if(!Number.isInteger(row.price_paise)||row.price_paise<=0||row.price_paise>=1e12)
+        throw Error(label+': price_paise must be a positive whole number below 1,000,000,000,000.');
+      if(!Number.isInteger(row.stock)||row.stock<0||row.stock>=1e12)
+        throw Error(label+': stock must be a nonnegative whole number.');
+      const category=row.category.trim();
+      categories.add(category);
+      data.set(key,{sku:key,name:key,category,price_paise:row.price_paise,stock:row.stock});
+    }
+    if(!categories.has(allowed))
+      throw Error('allowed category "'+clip(allowed)+'" is not present in catalog.');
+    if(!Array.isArray(raw.items)||raw.items.length<1||raw.items.length>20)
+      throw Error('items must contain 1 to 20 entries.');
+    const itemMap=new Map();
+    for(let i=0;i<raw.items.length;i++){
+      const item=raw.items[i];
+      const label='Item '+(i+1);
+      requireFields(item,['sku','qty'],label);
+      if(typeof item.sku!=='string')throw Error(label+': sku must be a string.');
+      const key=item.sku.trim().toUpperCase();
+      if(!data.has(key))throw Error('Unknown SKU "'+clip(item.sku)+'" in items.');
+      if(!Number.isInteger(item.qty)||item.qty<1||item.qty>50)
+        throw Error(label+': qty must be a whole number from 1 to 50.');
+      if(itemMap.has(key))throw Error(label+': duplicate SKU "'+clip(item.sku)+'".');
+      itemMap.set(key,item.qty);
+    }
+    return {data,budget_inr,allowed,cart:itemMap,expected,total_paise};
+  }
   function load(data,isSample){
     clearOrders();
+    clearFixtureNotice();
     $('#demoOrders').hidden=!isSample;
     catalog=data;
     $('#proposed').value='';$('#proposalFeedback').textContent='';
@@ -115,6 +202,32 @@
     $('#lookup').value='';$('#csvError').textContent='';
     cart=isSample?new Map([['PAD-21',4],['INK-11',1]]):new Map([[data.keys().next().value,1]]);
     render();
+  }
+  function loadFixture(parsed){
+    clearOrders();
+    clearFixtureNotice();
+    $('#demoOrders').hidden=true;
+    catalog=parsed.data;
+    $('#proposed').value='';$('#proposalFeedback').textContent='';
+    const categories=[...new Set([...parsed.data.values()].map(p=>p.category))];
+    $('#scope').replaceChildren(...categories.map(c=>new Option(c,c)));
+    $('#scope').value=parsed.allowed;
+    $('#cap').value=parsed.budget_inr;
+    $('#replay').open=false;
+    $('#source').textContent='Local fixture · '+parsed.data.size+' SKUs';
+    $('#lookup').value='';$('#csvError').textContent='';
+    cart=parsed.cart;
+    render();
+    const diffs=[];
+    if(fixture?.expected!==parsed.expected)
+      diffs.push('expected verdict '+parsed.expected+' (recomputed '+(fixture?.expected||'none')+')');
+    if(fixture?.total_paise!==parsed.total_paise)
+      diffs.push('expected total '+price(parsed.total_paise)+' (recomputed '+price(fixture?.total_paise??0)+')');
+    if(diffs.length){
+      const notice=$('#fixtureNotice');
+      notice.textContent='Fixture mismatch: '+diffs.join('; ')+'. Showing recomputed result.';
+      notice.hidden=false;
+    }
   }
   function search(){
     const query=$('#lookup').value.trim().toLowerCase();
@@ -138,13 +251,14 @@
       const val=el('output',qty);
       const minus=control('−','Decrease',()=>adjust(-1)), plus=control('+','Increase',()=>adjust(1));
       function adjust(by){
+        clearFixtureNotice();
         feedback.textContent='';
         const q=cart.get(sku)+by;
         cart.set(sku,q);val.textContent=q;minus.disabled=q<=1;plus.disabled=q>=50;check();
       }
       minus.disabled=qty===1;plus.disabled=qty===50;
       step.append(minus,val,plus);
-      const remove=control('×','Remove',()=>{cart.delete(sku);render()});
+      const remove=control('×','Remove',()=>{clearFixtureNotice();cart.delete(sku);render()});
       remove.className='remove';
       row.append(name,step,remove);basket.append(row);
     }
@@ -393,7 +507,7 @@
     $('.cartjump').classList.toggle('blocked',rule!=='PENDING');
     $('.cartjump').textContent=price(total)+' · '+$('#state').textContent+' ↓';
     $('#repair').hidden=!fix;$('#repair').textContent=label||'';
-    $('#repair').onclick=()=>{fix();render()};
+    $('#repair').onclick=()=>{clearFixtureNotice();fix();render()};
     $('#updateOrder').hidden=!editing;
     $('#updateOrder').disabled=rule!=='PENDING';
     $('#updateOrder').textContent=editing?'Save '+editing.id+' to draft →':'Save to draft';
@@ -509,6 +623,7 @@
     }
 
     cart=next;
+    clearFixtureNotice();
     stopEditing();
     render();
     feedback.textContent='Proposal loaded. See the receipt below.';
@@ -518,14 +633,24 @@
     }
   };
   $('#lookup').oninput=search;
-  $('#cap').oninput=$('#scope').onchange=()=>{check();evaluateOrders()};
+  $('#cap').oninput=$('#scope').onchange=()=>{clearFixtureNotice();check();evaluateOrders()};
   $('#add').onclick=()=>{
     const sku=$('#pick').value;
     if(!catalog.has(sku)||cart.size>=20)return;
+    clearFixtureNotice();
     cart.set(sku,1);$('#lookup').value='';render();
   };
   $('#template').onclick=()=>download('shop.csv',sample,'text/csv');
   $('#resetCart').onclick=()=>{generation++;$('#cap').value=1000;load(parse(sample),true)};
+  $('#importFixture').onclick=()=>$('#fixtureFile').click();
+  $('#fixtureFile').onchange=async e=>{
+    const file=e.target.files[0];if(!file)return;e.target.value='';
+    const version=++generation;
+    try{
+      const parsed=parseFixture(await readFixture(file));
+      if(version===generation)loadFixture(parsed);
+    }catch(err){if(version===generation)$('#csvError').textContent='Fixture not imported. '+err.message+' Previous workspace retained.'}
+  };
   $('#importCsv').onclick=()=>$('#file').click();
   $('#file').onchange=async e=>{
     const file=e.target.files[0];if(!file)return;e.target.value='';
