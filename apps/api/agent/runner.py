@@ -1,6 +1,8 @@
 """
 HTTP endpoints for running buyer agent missions.
 """
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -169,7 +171,7 @@ async def run_full_mission_ui(payload: dict | None = None,
     allowed_categories = req.allowed_categories
 
     now_ts = int(time.time())
-    mission_id = f"MSN-UI-{now_ts}"
+    mission_id = f"MSN-UI-{now_ts}-{secrets.token_hex(4)}"
     mission_dict = issue_mission(
         mission_id=mission_id,
         intent=intent,

@@ -14,6 +14,7 @@ No vague "AI insights". The demo produces an exact, auditable business outcome:
 from __future__ import annotations
 
 import datetime as _dt
+import secrets
 import time
 from typing import Any
 
@@ -219,7 +220,7 @@ async def execute_and_measure_growth_loop(action_id: str, sample_batch_size: int
     from ..gateway.mission_verify import sign_mission
     now_ts = int(time.time())
     mission_dict = {
-        "mission_id": f"LOOP-{now_ts}",
+        "mission_id": f"LOOP-{now_ts}-{secrets.token_hex(4)}",
         "intent": "Buy match-ready cricket bundle",
         "budget_paise": proposed_bundle_price + 10000,  # Budget headroom
         "allowed_categories": ["cricket"],

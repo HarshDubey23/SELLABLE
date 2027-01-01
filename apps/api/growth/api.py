@@ -5,6 +5,7 @@ and bounded high-AOV checkout through the deterministic Policy Gateway.
 """
 from __future__ import annotations
 
+import secrets
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -69,7 +70,7 @@ async def execute_growth_transaction(req: GrowthTransactReq):
     here and none is claimed to. Anything that says otherwise is wrong.
     """
     now_ts = int(time.time())
-    mission_id = f"GRW-{now_ts}"
+    mission_id = f"GRW-{now_ts}-{secrets.token_hex(4)}"
 
     mission_dict = {
         "mission_id": mission_id,
