@@ -199,7 +199,7 @@
     $('#scope').replaceChildren(...categories.map(c=>new Option(c,c)));
     $('#replay').open=false;
     $('#source').textContent=(isSample?'Sample store':'Local CSV')+' · '+data.size+' SKUs';
-    $('#lookup').value='';$('#csvError').textContent='';
+    $('#lookup').value='';$('#inStockOnly').checked=false;$('#csvError').textContent='';
     cart=isSample?new Map([['PAD-21',4],['INK-11',1]]):new Map([[data.keys().next().value,1]]);
     render();
   }
@@ -215,7 +215,7 @@
     $('#cap').value=parsed.budget_inr;
     $('#replay').open=false;
     $('#source').textContent='Local fixture · '+parsed.data.size+' SKUs';
-    $('#lookup').value='';$('#csvError').textContent='';
+    $('#lookup').value='';$('#inStockOnly').checked=false;$('#csvError').textContent='';
     cart=parsed.cart;
     render();
     const diffs=[];
@@ -231,8 +231,9 @@
   }
   function search(){
     const query=$('#lookup').value.trim().toLowerCase();
-    const found=[...catalog.values()].filter(p=>!cart.has(p.sku)&&(p.sku+' '+p.name).toLowerCase().includes(query));
-    $('#pick').replaceChildren(...found.slice(0,100).map(p=>new Option(p.sku+' · '+p.name,p.sku)));
+    const inStockOnly=$('#inStockOnly').checked;
+    const found=[...catalog.values()].filter(p=>!cart.has(p.sku)&&(!inStockOnly||p.stock>0)&&(p.sku+' '+p.name).toLowerCase().includes(query));
+    $('#pick').replaceChildren(...found.slice(0,100).map(p=>new Option(p.sku+' · '+p.name+' · '+p.stock+' in stock',p.sku)));
     if(!found.length)$('#pick').add(new Option('No more matches',''));
     $('#add').disabled=!found.length||cart.size>=20;
     $('#pick').disabled=!found.length;
@@ -657,6 +658,7 @@
     }
   };
   $('#lookup').oninput=search;
+  $('#inStockOnly').onchange=search;
   $('#cap').oninput=$('#scope').onchange=()=>{clearFixtureNotice();check();evaluateOrders()};
   $('#add').onclick=()=>{
     const sku=$('#pick').value;
