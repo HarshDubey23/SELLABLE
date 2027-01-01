@@ -81,6 +81,41 @@ fixtures are errors. JSON lines and normal exit codes are unchanged. If
 the report cannot be written, the command exits with 2. Use a separate XML
 file, never a source fixture.
 
+## Validate fixtures in your editor
+
+A JSON Schema (Draft 2020-12) describing the `sellable/cart-v1` structure lives
+at [cart-v1.schema.json](cart-v1.schema.json). Associate it at the editor level
+instead of adding a `"$schema"` key inside a fixture file, because
+`mcp_server/replay.py` rejects unexpected top-level fields.
+
+Example `.vscode/settings.json` snippet:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["examples/cart.json", "examples/cart-*.json", "examples/cart-cases/*.json"],
+      "url": "./docs/cart-v1.schema.json"
+    }
+  ]
+}
+```
+
+### Rules that remain enforced in Python
+
+The schema catches missing fields, unexpected keys, invalid enums, boolean
+quantities, and out-of-range numbers before replay. `mcp_server/replay.py` still
+enforces the rules that cannot be expressed cleanly in Draft 2020-12 alone:
+
+- `catalog` SKU uniqueness after `.strip().upper()` normalization.
+- `items` SKU existence in `catalog` (exact match today; item SKU normalization is tracked in [#630](https://github.com/HarshDubey23/SELLABLE/issues/630)).
+- `items` SKU uniqueness across rows.
+- `allowed` must match at least one trimmed `category` present in `catalog`.
+- `total_paise` must equal the sum of `price_paise * qty` across all items.
+- `expected` must match the actual decision returned by the merchant engine.
+- Strict integer typing: JSON Schema Draft 2020-12 treats `1.0` as an integer, while Python rejects floats via `type(x) is int`.
+- Runtime checks: 128 KiB file size cap, strict JSON parsing, and audit verification (`store.verify_audit()["ok"] and not store.orders()`).
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.

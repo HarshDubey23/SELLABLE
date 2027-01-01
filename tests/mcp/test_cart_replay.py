@@ -100,3 +100,69 @@ def test_replay_keeps_fixture_catalog_and_database_local(tmp_path, monkeypatch):
     assert replay.replay(case)["matched"]
     assert store.database.get() is None and store.home() == tmp_path
     assert server.tool_get_product("XKIDS-001")["sku"] == "XKIDS-001"
+
+
+SCHEMA_PATH = ROOT / "docs" / "cart-v1.schema.json"
+FIXTURE_PATHS = (
+    ROOT / "examples" / "cart.json",
+    ROOT / "examples" / "cart-substitution.json",
+    ROOT / "examples" / "cart-cases" / "at-limit.json",
+    ROOT / "examples" / "cart-cases" / "over-budget.json",
+)
+
+
+def _cart_validator():
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+@pytest.mark.parametrize("fixture_path", FIXTURE_PATHS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_cart_schema_accepts_example_fixtures(fixture_path):
+    validator = _cart_validator()
+    case = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert list(validator.iter_errors(case)) == []
+
+
+@pytest.mark.parametrize("qty", [1, 50])
+def test_cart_schema_accepts_boundary_quantities(qty):
+    validator = _cart_validator()
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["items"][0]["qty"] = qty
+    assert list(validator.iter_errors(case)) == []
+
+
+def _mutate(case, fn):
+    import copy
+
+    updated = copy.deepcopy(case)
+    fn(updated)
+    return updated
+
+
+@pytest.mark.parametrize(("name", "mutator"), [
+    ("missing_required_field", lambda c: c.pop("expected")),
+    ("extra_top_level_key", lambda c: c.update(extra=True)),
+    ("extra_item_key", lambda c: c["items"][0].update(price=0)),
+    ("boolean_qty_true", lambda c: c["items"][0].update(qty=True)),
+    ("boolean_qty_false", lambda c: c["items"][0].update(qty=False)),
+    ("qty_zero", lambda c: c["items"][0].update(qty=0)),
+    ("qty_fifty_one", lambda c: c["items"][0].update(qty=51)),
+    ("allowed_leading_space", lambda c: c.update(allowed=" office")),
+    ("allowed_trailing_space", lambda c: c.update(allowed="office ")),
+    ("invalid_expected_enum", lambda c: c.update(expected="APPROVED")),
+    ("catalog_zero_price", lambda c: c["catalog"][0].update(price_paise=0)),
+    ("catalog_negative_stock", lambda c: c["catalog"][0].update(stock=-1)),
+])
+def test_cart_schema_rejects_malformed_fixtures(name, mutator):
+    from mcp_server.replay import InputError, replay
+
+    validator = _cart_validator()
+    base = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    invalid = _mutate(base, mutator)
+    assert list(validator.iter_errors(invalid)), f"schema accepted invalid case: {name}"
+    with pytest.raises(InputError):
+        replay(invalid)
+
