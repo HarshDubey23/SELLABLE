@@ -345,6 +345,7 @@
     $('#batchResults').hidden=false;
     const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
     $('#saveReport').disabled=!valid;
+    $('#saveFilteredReport').disabled=!valid;
     $('#saveDraft').disabled=!valid||invalid>0;
     $('#undoEdit').hidden=!changes.length;
     $('#draftInfo').textContent=invalid?'Fix invalid rows in the original CSV before exporting a draft.':
@@ -365,8 +366,13 @@
     if(!valid)results=[];
     showOrders();
   }
-  function showOrders(){
+  function filteredOrders(){
     const filter=$('#filter').value,query=$('#findOrder').value.trim().toUpperCase();
+    return results.filter(r=>(!filter||(filter==='blocked'?['STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(r.rule):r.rule===filter))
+      &&[r.id,...r.basket.keys()].some(word=>word.toUpperCase().includes(query)));
+  }
+  function showOrders(){
+    const filter=$('#filter').value;
     const breakdown=$('#breakdown');
     breakdown.replaceChildren();
     for(const rule of ['R1_BUDGET','STOCK','R2_FORBIDDEN','INVALID','PENDING']){
@@ -385,8 +391,7 @@
       item.style.setProperty('--share',100*count/(results.length||1)+'%');
       breakdown.append(item);
     }
-    const list=results.filter(r=>(!filter||(filter==='blocked'?['STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(r.rule):r.rule===filter))
-      &&[r.id,...r.basket.keys()].some(word=>word.toUpperCase().includes(query)));
+    const list=filteredOrders();
     const table=$('#reviewRows');table.replaceChildren();
     for(const {id,basket,total,rule,reason} of list.slice(0,pageSize)){
       const row=el('div','','orderRow');
@@ -464,11 +469,13 @@
       if(id===batchId&&version===generation)accept(body);
     }catch(err){if(id===batchId&&version===generation)$('#orderError').textContent=err.message+' Previous orders retained.'}
   };
-  $('#saveReport').onclick=()=>{
+  function exportReport(rows,filename){
     const lines=['order_id,total_paise,decision,reason'];
-    for(const r of results)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
-    download('order-review.csv',lines.join('\r\n')+'\r\n','text/csv');
-  };
+    for(const r of rows)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
+    download(filename,lines.join('\r\n')+'\r\n','text/csv');
+  }
+  $('#saveReport').onclick=()=>exportReport(results,'order-review.csv');
+  $('#saveFilteredReport').onclick=()=>exportReport(filteredOrders(),'order-review-filtered.csv');
 
   function check(){
     const budget=Number($('#cap').value), allowed=$('#scope').value, limit=budget*100;

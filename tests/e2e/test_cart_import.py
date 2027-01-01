@@ -1,4 +1,6 @@
 """Run with Playwright and Chromium installed, or set PLAYWRIGHT_CHANNEL=chrome."""
+import csv
+import io
 import os
 from pathlib import Path
 
@@ -705,4 +707,56 @@ def test_fixture_round_trip_mismatch_and_refusal(tmp_path):
 
         pw.expect(error.locator("b")).to_have_count(0)
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
+        browser.close()
+
+
+def test_filtered_order_review_export(tmp_path):
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        rows = ["order_id,sku,qty"]
+        expected_matches = [f"MATCH-{i:02d}" for i in range(1, 46)]
+        rows.extend(f"{oid},PAD-21,4" for oid in expected_matches)
+        rows.extend(f"OTHER-{i:02d},PAD-21,4" for i in range(1, 4))
+        rows.extend(["MATCH-46,INK-11,1", "MATCH-47,INK-11,1", 'BAD-1,"BAD""SKU",1'])
+        page.locator("#ordersFile").set_input_files({
+            "name": "orders.csv",
+            "mimeType": "text/csv",
+            "buffer": "\n".join(rows).encode("utf-8"),
+        })
+
+        def read_export(button_id, filename):
+            with page.expect_download() as saved:
+                page.locator(button_id).click()
+            target = tmp_path / filename
+            saved.value.save_as(target)
+            return list(csv.DictReader(io.StringIO(target.read_text(encoding="utf-8"))))
+
+        page.locator("#filter").select_option("R1_BUDGET")
+        page.locator("#findOrder").fill("MATCH-")
+        pw.expect(page.locator(".orderRow")).to_have_count(40)
+        pw.expect(page.locator("#showMore")).to_be_visible()
+
+        filtered = read_export("#saveFilteredReport", "filtered.csv")
+        assert [row["order_id"] for row in filtered] == expected_matches
+
+        full = read_export("#saveReport", "full.csv")
+        assert len(full) == 51
+
+        page.locator("#filter").select_option("INVALID")
+        page.locator("#findOrder").fill("BAD")
+        quoted = read_export("#saveFilteredReport", "quoted.csv")
+        assert [row["order_id"] for row in quoted] == ["BAD-1"]
+        assert 'BAD"SKU' in quoted[0]["reason"]
+
+        page.locator("#findOrder").fill("NO-SUCH-ORDER")
+        pw.expect(page.locator("#reviewRows")).to_contain_text("No matching orders.")
+        empty = read_export("#saveFilteredReport", "empty.csv")
+        assert empty == []
         browser.close()
