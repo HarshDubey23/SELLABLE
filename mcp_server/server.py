@@ -29,11 +29,11 @@ import sys
 import time
 import traceback
 from collections import Counter, deque
-from decimal import Decimal
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from contextvars import ContextVar
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
