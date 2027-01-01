@@ -367,7 +367,6 @@
     $('#batchResults').hidden=false;
     const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
     $('#saveReport').disabled=!valid;
-    $('#saveFilteredReport').disabled=!valid;
     $('#saveDraft').disabled=!valid||invalid>0;
     $('#undoEdit').hidden=!changes.length;
     $('#draftInfo').textContent=invalid?'Fix invalid rows in the original CSV before exporting a draft.':
@@ -378,18 +377,10 @@
       for(const [sku,qty] of r.basket)demand.set(sku,(demand.get(sku)||0)+qty);
     }
     const shortages=[...demand].filter(([sku,qty])=>qty>catalog.get(sku).stock);
-    const hasShortages=shortages.length>0;
-    $('#stockWarningBox').hidden=!hasShortages;
-    $('#stockDetails').hidden=!hasShortages;
+    $('#stockWarning').hidden=!shortages.length;
     $('#stockWarning').textContent='Combined stock warning · '+shortages.slice(0,4)
       .map(([sku,qty])=>sku+' needs '+qty+', only '+catalog.get(sku).stock+' available').join(' / ')+
       (shortages.length>4?' and '+(shortages.length-4)+' more':'')+'. Individual reviews share this stock.';
-    $('#stockDetails summary').textContent=shortages.length===1?'Show 1 shortage':'Show all '+shortages.length+' shortages';
-    $('#shortageRows').replaceChildren(...shortages.map(([sku,qty])=>{
-      const stock=catalog.get(sku).stock, row=el('tr','');
-      for(const value of [sku,qty,stock,qty-stock])row.append(el('td',value));
-      return row;
-    }));
     $('#batchCount').textContent=valid?
       results.length+' orders  /  '+(results.length-invalid-ready)+' blocked  /  '+ready+' ready for review  /  '+invalid+' invalid':
       'Enter a valid whole rupee limit to review orders.';
@@ -397,13 +388,8 @@
     showChanges();
     showOrders();
   }
-  function filteredOrders(){
-    const filter=$('#filter').value,query=$('#findOrder').value.trim().toUpperCase();
-    return results.filter(r=>(!filter||(filter==='blocked'?['STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(r.rule):r.rule===filter))
-      &&[r.id,...r.basket.keys()].some(word=>word.toUpperCase().includes(query)));
-  }
   function showOrders(){
-    const filter=$('#filter').value;
+    const filter=$('#filter').value,query=$('#findOrder').value.trim().toUpperCase();
     const breakdown=$('#breakdown');
     breakdown.replaceChildren();
     for(const rule of ['R1_BUDGET','STOCK','R2_FORBIDDEN','INVALID','PENDING']){
@@ -422,7 +408,8 @@
       item.style.setProperty('--share',100*count/(results.length||1)+'%');
       breakdown.append(item);
     }
-    const list=filteredOrders();
+    const list=results.filter(r=>(!filter||(filter==='blocked'?['STOCK','R1_BUDGET','R2_FORBIDDEN'].includes(r.rule):r.rule===filter))
+      &&[r.id,...r.basket.keys()].some(word=>word.toUpperCase().includes(query)));
     const table=$('#reviewRows');table.replaceChildren();
     for(const {id,basket,total,rule,reason} of list.slice(0,pageSize)){
       const row=el('div','','orderRow');
@@ -502,13 +489,11 @@
       if(id===batchId&&version===generation)accept(body);
     }catch(err){if(id===batchId&&version===generation)$('#orderError').textContent=err.message+' Previous orders retained.'}
   };
-  function exportReport(rows,filename){
+  $('#saveReport').onclick=()=>{
     const lines=['order_id,total_paise,decision,reason'];
-    for(const r of rows)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
-    download(filename,lines.join('\r\n')+'\r\n','text/csv');
-  }
-  $('#saveReport').onclick=()=>exportReport(results,'order-review.csv');
-  $('#saveFilteredReport').onclick=()=>exportReport(filteredOrders(),'order-review-filtered.csv');
+    for(const r of results)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
+    download('order-review.csv',lines.join('\r\n')+'\r\n','text/csv');
+  };
 
   function check(){
     const budget=Number($('#cap').value), allowed=$('#scope').value, limit=budget*100;
