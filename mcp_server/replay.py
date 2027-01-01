@@ -8,6 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from xml.etree import ElementTree
 
 from mcp_server import merchant, server, sources, store
 
@@ -136,13 +137,21 @@ def run_case(path, proposal=None):
         raise InputError("cannot access temporary replay storage") from exc
 
 
-def run_folder(folder):
+def run_folder(folder, junit=None):
     try:
         cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
     except OSError as exc:
         raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
     if not cases:
         raise InputError("no .json fixtures in directory")
+    suite = None
+    if junit is not None:
+        try:
+            if junit.exists() and any(junit.samefile(path) for path in cases):
+                raise InputError("JUnit report cannot overwrite a fixture")
+        except OSError as exc:
+            raise InputError("cannot access JUnit report path") from exc
+        suite = ElementTree.Element("testsuite", name="sellable-replay")
     matched = 0
     for path in cases:
         try:
@@ -151,8 +160,23 @@ def run_folder(folder):
             result = {"matched": False, "error": str(exc)}
         matched += int(result["matched"])
         print(json.dumps({"file": path.name, **result}))
+        if suite is not None:
+            name = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "\ufffd", path.name)
+            case = ElementTree.SubElement(suite, "testcase", name=name)
+            if "error" in result:
+                ElementTree.SubElement(case, "error", message="invalid cart fixture")
+            elif not result["matched"]:
+                ElementTree.SubElement(case, "failure", message="cart replay mismatch")
     failed = len(cases) - matched
     print(json.dumps({"summary": {"matched": matched, "failed": failed}}))
+    if suite is not None:
+        suite.attrib.update(tests=str(len(cases)),
+                            failures=str(len(suite.findall("testcase/failure"))),
+                            errors=str(len(suite.findall("testcase/error"))))
+        try:
+            ElementTree.ElementTree(suite).write(junit, encoding="utf-8", xml_declaration=True)
+        except OSError as exc:
+            raise InputError("cannot write JUnit report") from exc
     return int(failed > 0)
 
 
@@ -162,12 +186,15 @@ def main():
     parser.add_argument("--proposal", type=Path, help="Compare an agent's SKU/quantity array with this baseline")
     parser.add_argument("--version", action="version", help="print the installed version and exit",
                         version=f"%(prog)s {server.SERVER_INFO['version']}")
+    parser.add_argument("--junit", type=Path, metavar="PATH", help="Write a JUnit XML report for a directory of fixtures")
     args = parser.parse_args()
     try:
         if args.fixture.is_dir():
             if args.proposal:
                 parser.error("--proposal requires a single fixture file")
-            return run_folder(args.fixture)
+            return run_folder(args.fixture, args.junit)
+        if args.junit is not None:
+            parser.error("--junit requires a fixture directory")
         proposal = read_json(args.proposal) if args.proposal else None
         if args.proposal and not isinstance(proposal, list):
             parser.error("invalid proposal: expected a JSON array of SKU and quantity objects")

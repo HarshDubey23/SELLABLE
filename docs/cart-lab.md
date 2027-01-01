@@ -69,6 +69,18 @@ means at least one failed and 2 means a command error such as an empty folder.
 Use non-sensitive filenames because they appear in the output. Keep proposal
 arrays outside this folder. The `--proposal` option takes a single baseline.
 
+For CI, optionally write a JUnit XML report with:
+
+~~~sh
+python -m mcp_server.replay examples/cart-cases --junit report.xml
+~~~
+
+The report contains one test case per fixture, using filenames and generic
+failure messages rather than cart contents. Mismatches are failures; invalid
+fixtures are errors. JSON lines and normal exit codes are unchanged. If
+the report cannot be written, the command exits with 2. Use a separate XML
+file, never a source fixture.
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
