@@ -578,7 +578,9 @@ def test_list_missions_and_inspect_agree_on_status(setup):
     expected = {active: "active", exhausted: "exhausted", revoked: "revoked", expired: "expired"}
     listed = json.loads(cli(home, "mission", "list").stdout)["missions"]
     assert {m["mission_id"]: m["status"] for m in listed} == expected
-    assert c.tool("list_missions")["missions"] == listed
+    # The two calls can fall in different minutes, so the countdown may differ.
+    assert ([m | {"expires_in_minutes": 0} for m in c.tool("list_missions")["missions"]]
+            == [m | {"expires_in_minutes": 0} for m in listed])
     for mid, status in expected.items():
         assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
 
