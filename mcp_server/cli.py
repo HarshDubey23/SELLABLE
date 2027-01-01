@@ -29,6 +29,7 @@ import platform
 import re
 import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
@@ -358,14 +359,29 @@ def _doctor() -> int:
         home_ok = home is not None and home.exists() and home.is_dir()
     if home_ok and home is not None:
         print(f"[PASS] SELLABLE_HOME: {home}")
-        probe = home / ".doctor-write-probe"
+        probe_path: Path | None = None
         writable = False
         try:
-            probe.write_text("probe", encoding="utf-8")
-            probe.unlink()
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                prefix=".doctor-write-probe-",
+                dir=home,
+                delete=False,
+            ) as probe:
+                probe_path = Path(probe.name)
+                probe.write("probe")
+            probe_path.unlink()
+            probe_path = None
             writable = True
         except OSError:
             writable = False
+        finally:
+            if probe_path is not None:
+                try:
+                    probe_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if writable:
             print("[PASS] SELLABLE_HOME is writable")
         else:

@@ -2130,6 +2130,59 @@ def test_doctor_writable_home_reports_writable(tmp_path):
     assert "[PASS] SELLABLE_HOME is writable" in r.stdout
 
 
+def test_doctor_preserves_existing_probe_sentinel_and_cleans_up(tmp_path):
+    sentinel = tmp_path / ".doctor-write-probe"
+    sentinel_bytes = b"pre-existing sentinel\n"
+    sentinel.write_bytes(sentinel_bytes)
+
+    for _ in range(2):
+        r = cli(tmp_path, "doctor")
+        assert r.returncode == 0, r.stderr
+        assert "[PASS] SELLABLE_HOME is writable" in r.stdout
+        assert sentinel.read_bytes() == sentinel_bytes
+        assert list(tmp_path.glob(".doctor-write-probe-*")) == []
+
+
+def test_doctor_cleans_up_probe_on_write_failure(tmp_path, monkeypatch, capsys):
+    import tempfile
+
+    from mcp_server import cli as cli_mod
+
+    sentinel = tmp_path / ".doctor-write-probe"
+    sentinel_bytes = b"pre-existing sentinel\n"
+    sentinel.write_bytes(sentinel_bytes)
+    real_named_temp = tempfile.NamedTemporaryFile
+    created: list[Path] = []
+
+    class _FailingTempFile:
+        def __init__(self, *args, **kwargs):
+            self._inner = real_named_temp(*args, **kwargs)
+            self.name = self._inner.name
+            created.append(Path(self.name))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._inner.close()
+
+        def write(self, _data):
+            raise OSError("simulated write failure")
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setattr(cli_mod.tempfile, "NamedTemporaryFile", _FailingTempFile)
+
+    rc = cli_mod._doctor()
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[FAIL] SELLABLE_HOME is not writable" in out
+    assert "Overall status: UNHEALTHY" in out
+    assert len(created) == 1
+    assert not created[0].exists()
+    assert sentinel.read_bytes() == sentinel_bytes
+    assert list(tmp_path.glob(".doctor-write-probe-*")) == []
+
+
 def test_doctor_unwritable_home_reports_failure(tmp_path):
     home_file = tmp_path / "notadir"
     home_file.write_text("x", encoding="utf-8")
