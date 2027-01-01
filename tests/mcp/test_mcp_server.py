@@ -2738,3 +2738,12 @@ def test_invalid_ids_through_tools_call(tmp_path):
         unknown = _call_mcp("get_order", {"order_id": "ord_missing"})["result"]
         assert unknown["structuredContent"] == {"error": "unknown order ord_missing"}
         assert _call_mcp("list_orders", {})["result"]["structuredContent"] == {"orders": []}
+
+
+def test_place_order_rejects_blank_or_non_text_approval_id(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    assert srv.tool_place_order("") == {"status": "REFUSED", "reason": "approval_id must not be blank."}
+    assert srv.tool_place_order("   ") == {"status": "REFUSED", "reason": "approval_id must not be blank."}
+    assert srv.tool_place_order(None) == {"status": "REFUSED", "reason": "approval_id must be text."}
