@@ -22,7 +22,16 @@
 <div class="bar"><strong id="batchCount" role="status"></strong><div class="reportActions"><button id="undoEdit" hidden>Undo edit</button>
 <button id="saveReport">Report CSV ↓</button><button id="saveDraft" class="secondary">Draft orders ↓</button></div></div>
 <div id="breakdown" role="group" aria-label="Filter by reason"></div>
-<p id="stockWarning" hidden role="status"></p>
+<div id="stockWarningBox" hidden>
+<p id="stockWarning" role="status"></p>
+<details id="stockDetails" hidden>
+<summary></summary>
+<table>
+<thead><tr><th scope="col">SKU</th><th scope="col">Requested</th><th scope="col">Available</th><th scope="col">Shortfall</th></tr></thead>
+<tbody id="shortageRows"></tbody>
+</table>
+</details>
+</div>
 <p id="draftInfo"></p>
 <details id="changedOrders" hidden><summary></summary>
 <table><thead><tr><th>Order</th><th>SKU</th><th>Imported</th><th>Draft</th></tr></thead><tbody></tbody></table></details>

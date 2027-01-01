@@ -191,7 +191,11 @@ nav{height:auto;padding:14px 0;gap:10px}
 #changedOrders table{width:100%;border-collapse:collapse;margin-bottom:12px}
 #changedOrders :is(th,td){padding:8px 6px;text-align:right;border-top:1px solid var(--line)}
 #changedOrders :is(th,td):nth-child(-n+2){text-align:left;overflow-wrap:anywhere}
-#stockWarning{background:#fff0d7;padding:12px 16px;border-radius:8px;margin:12px 0}
+#stockWarningBox{background:#fff0d7;padding:12px 16px;border-radius:8px;margin:12px 0}
+#stockWarning{margin:0}
+#stockDetails{margin-top:8px}
+#stockDetails summary{cursor:pointer;font-weight:600}
+#stockDetails table{margin-top:8px}
 #batchResults .bar{flex-wrap:wrap}
 #undoEdit{text-decoration:underline}
 #batchCount{font-size:clamp(16px,1.5vw,20px)}

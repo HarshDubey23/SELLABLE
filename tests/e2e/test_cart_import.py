@@ -384,6 +384,95 @@ def test_order_review_shows_only_net_changes():
         browser.close()
 
 
+def test_order_review_lists_every_shared_stock_shortage():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        catalog = ["sku,name,category,price_paise,stock"] + [
+            "S1,One,office,1000,3",
+            "S2,Two,office,1000,3",
+            "S3,Three,office,1000,2",
+            "S4,Four,office,1000,4",
+            "S5,Five,office,1000,5",
+            "S6,Six,office,1000,2",
+            "BIG,Big,office,500000,10",
+        ]
+        orders = [
+            "order_id,sku,qty",
+            "O1,S1,2", "O1,S2,3", "O1,S3,1", "O1,S4,3", "O1,S5,4", "O1,S6,2",
+            "O2,S1,2", "O2,S2,2", "O2,S3,2", "O2,S4,3", "O2,S5,2", "O2,S6,1",
+            "BLOCK,BIG,2", "BLOCK,S1,2",
+        ]
+        put("#file", "\n".join(catalog) + "\n")
+        pw.expect(page.locator("#source")).to_contain_text("7 SKUs")
+        put("#ordersFile", "\n".join(orders) + "\n")
+
+        count = page.locator("#batchCount")
+        warning = page.locator("#stockWarning")
+        details = page.locator("#stockDetails")
+        rows = page.locator("#shortageRows tr")
+
+        pw.expect(count).to_contain_text("1 blocked")
+        pw.expect(count).to_contain_text("2 ready for review")
+        pw.expect(warning).to_be_visible()
+        pw.expect(warning).to_contain_text("S1 needs 4, only 3 available")
+        pw.expect(warning).to_contain_text("and 2 more")
+        pw.expect(details).to_be_visible()
+        pw.expect(details.locator("summary")).to_have_text("Show all 6 shortages")
+        pw.expect(rows).to_have_count(6)
+
+        expected = {
+            "S1": ["S1", "4", "3", "1"],
+            "S2": ["S2", "5", "3", "2"],
+            "S3": ["S3", "3", "2", "1"],
+            "S4": ["S4", "6", "4", "2"],
+            "S5": ["S5", "6", "5", "1"],
+            "S6": ["S6", "3", "2", "1"],
+        }
+
+        def assert_shortages():
+            for sku, cells in expected.items():
+                row = page.locator("#shortageRows tr", has=page.locator("td:first-child", has_text=sku))
+                pw.expect(row.locator("td")).to_have_text(cells)
+
+        details.locator("summary").click()
+        pw.expect(rows).to_have_count(6)
+        assert_shortages()
+
+        page.get_by_role("button", name="Inspect O2").click()
+        page.get_by_role("button", name="Decrease S1").click()
+        page.locator("#updateOrder").click()
+        pw.expect(details.locator("summary")).to_have_text("Show all 5 shortages")
+        pw.expect(rows).to_have_count(5)
+        pw.expect(page.locator("#shortageRows tr", has=page.locator("td:first-child", has_text="S1"))).to_have_count(0)
+        pw.expect(details).to_be_visible()
+
+        page.locator("#undoEdit").click()
+        pw.expect(details.locator("summary")).to_have_text("Show all 6 shortages")
+        pw.expect(rows).to_have_count(6)
+        pw.expect(details).to_be_visible()
+        assert_shortages()
+
+        put("#ordersFile", "order_id,sku,qty\nFIT,S1,3\n")
+        pw.expect(page.locator("#stockWarningBox")).to_be_hidden()
+        pw.expect(warning).to_be_hidden()
+        pw.expect(details).to_be_hidden()
+        pw.expect(rows).to_have_count(0)
+        browser.close()
+        browser.close()
+
+
 def test_csv_errors_name_the_row_of_the_file():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))

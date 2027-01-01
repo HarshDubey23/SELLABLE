@@ -376,10 +376,18 @@
       for(const [sku,qty] of r.basket)demand.set(sku,(demand.get(sku)||0)+qty);
     }
     const shortages=[...demand].filter(([sku,qty])=>qty>catalog.get(sku).stock);
-    $('#stockWarning').hidden=!shortages.length;
+    const hasShortages=shortages.length>0;
+    $('#stockWarningBox').hidden=!hasShortages;
+    $('#stockDetails').hidden=!hasShortages;
     $('#stockWarning').textContent='Combined stock warning · '+shortages.slice(0,4)
       .map(([sku,qty])=>sku+' needs '+qty+', only '+catalog.get(sku).stock+' available').join(' / ')+
       (shortages.length>4?' and '+(shortages.length-4)+' more':'')+'. Individual reviews share this stock.';
+    $('#stockDetails summary').textContent=shortages.length===1?'Show 1 shortage':'Show all '+shortages.length+' shortages';
+    $('#shortageRows').replaceChildren(...shortages.map(([sku,qty])=>{
+      const stock=catalog.get(sku).stock, row=el('tr','');
+      for(const value of [sku,qty,stock,qty-stock])row.append(el('td',value));
+      return row;
+    }));
     $('#batchCount').textContent=valid?
       results.length+' orders  /  '+(results.length-invalid-ready)+' blocked  /  '+ready+' ready for review  /  '+invalid+' invalid':
       'Enter a valid whole rupee limit to review orders.';
