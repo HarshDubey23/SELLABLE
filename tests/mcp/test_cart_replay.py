@@ -100,3 +100,17 @@ def test_replay_keeps_fixture_catalog_and_database_local(tmp_path, monkeypatch):
     assert replay.replay(case)["matched"]
     assert store.database.get() is None and store.home() == tmp_path
     assert server.tool_get_product("XKIDS-001")["sku"] == "XKIDS-001"
+
+
+@pytest.mark.parametrize("text", [
+    '{"schema": "a", "schema": "b"}',
+    '{"items": [{"sku": "PAD-21", "qty": 50, "qty": 4}]}',
+    '[{"sku": "PAD-21", "qty": 50, "qty": 4}]',
+])
+def test_duplicate_keys_are_rejected(tmp_path, text):
+    from mcp_server.replay import InputError, read_json
+
+    path = tmp_path / "duplicate.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(InputError, match="duplicate key"):
+        read_json(path)
