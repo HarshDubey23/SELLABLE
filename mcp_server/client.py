@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import itertools
 import json
 from asyncio import StreamReader, open_connection
@@ -169,6 +170,35 @@ class AsyncClient:
                                       max_price_inr=max_price_inr, max_results=max_results)
         return page["results"]
 
+    async def iter_products(self, query: str = "", *,
+                            category: str | None = None, max_price_inr: float | None = None,
+                            max_results: int | None = None) -> collections.abc.AsyncIterator[dict]:
+        """Yield every matching product, fetching each page only as it is needed.
+
+        The same query and filters are sent with every page. Iteration stops
+        after the last page, and breaking out early makes no further request:
+
+            async for product in client.iter_products("notebook", max_results=2):
+                print(product["sku"])
+
+        Raises RuntimeError if the merchant repeats a cursor, rather than
+        looping over the same page forever.
+        """
+        cursor: str | None = None
+        seen: set[str] = set()
+        while True:
+            page = await self.search_page(query, cursor, category=category,
+                                          max_price_inr=max_price_inr, max_results=max_results)
+            for product in page["results"]:
+                yield product
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return
+            if cursor in seen:
+                raise RuntimeError("Merchant returned a repeated search cursor; "
+                                   "stopping instead of looping over the same page")
+            seen.add(cursor)
+
     async def get_product(self, sku: str):
         return await self.call("get_product", sku=sku)
 
@@ -267,6 +297,34 @@ class Client:
         page = self.search_page(query, cursor, category=category,
                                 max_price_inr=max_price_inr, max_results=max_results)
         return page["results"]
+
+    def iter_products(self, query: str = "", *,
+                      category: str | None = None, max_price_inr: float | None = None,
+                      max_results: int | None = None) -> collections.abc.Iterator[dict]:
+        """Yield every matching product, fetching each page only as it is needed.
+
+        The same query and filters are sent with every page. Iteration stops
+        after the last page, and breaking out early makes no further request:
+
+            for product in client.iter_products("notebook", max_results=2):
+                print(product["sku"])
+
+        Raises RuntimeError if the merchant repeats a cursor, rather than
+        looping over the same page forever.
+        """
+        cursor: str | None = None
+        seen: set[str] = set()
+        while True:
+            page = self.search_page(query, cursor, category=category,
+                                    max_price_inr=max_price_inr, max_results=max_results)
+            yield from page["results"]
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return
+            if cursor in seen:
+                raise RuntimeError("Merchant returned a repeated search cursor; "
+                                   "stopping instead of looping over the same page")
+            seen.add(cursor)
 
     def get_product(self, sku: str):
         return self.call("get_product", sku=sku)
