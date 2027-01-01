@@ -1,5 +1,7 @@
 """Exercise the shopping UI without sending traffic to a real shop."""
+import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -157,4 +159,51 @@ def test_shared_check_link_selects_country_code():
             pw.expect(page.locator("#checkStore")).to_have_value("shop.example")
             pw.expect(country).to_have_value(expected_code)
             pw.expect(country.locator("option:checked")).to_have_text(expected_name)
+        browser.close()
+
+
+def test_store_check_downloads_the_completed_result_as_json():
+    rows = [
+        {"name": "profile", "status": "ok", "detail": "agents can connect"},
+        {"name": "cart", "status": "fail", "detail": "Caf\u00e9 \u20b9499 \u6771\u4eac <b>refused</b>"},
+        {"name": "sold-out", "status": "skip", "detail": "Search listed nothing sold out"},
+    ]
+    result = {"store": "shop.example", "country": "GB", "ok": False, "extra": "private",
+              "checks": [{**row, "extra": "private"} for row in rows]}
+    skipped = {**result, "checks": [rows[2]]}
+    replies = [(200, result), (422, {"error": "shop.example answered HTTP 429."}), (200, skipped)]
+    posts = []
+
+    def respond(route):
+        if route.request.method == "GET":
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        posts.append(route.request.url)
+        status, body = replies.pop(0)
+        route.fulfill(status=status, json=body)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.route("**/*", respond)
+        page.goto("http://localhost/?store=shop.example&country=GB#check")
+        button = page.locator("#downloadCheck")
+        pw.expect(button).to_be_hidden()
+        page.click("#runCheck")
+        with page.expect_download() as info:
+            button.click()
+        assert info.value.suggested_filename == "sellable-check-shop.example-GB.json"
+        report = json.loads(Path(info.value.path()).read_text(encoding="utf-8"))
+        assert report == {"store": "shop.example", "country": "GB", "checks": rows}
+        assert len(posts) == 1
+
+        page.click("#runCheck")
+        pw.expect(page.locator("#checkNotice")).to_contain_text("HTTP 429")
+        pw.expect(button).to_be_hidden()
+        assert button.evaluate("b => b.onclick === null")
+
+        page.click("#runCheck")
+        pw.expect(page.locator("#checkVerdict")).to_contain_text("no checks were run")
+        pw.expect(button).to_be_hidden()
+        assert len(posts) == 3
         browser.close()

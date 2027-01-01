@@ -26,6 +26,8 @@
     if(button.disabled)return;
     button.disabled=true;
     get('checkReport').hidden=true;
+    get('downloadCheck').hidden=true;
+    get('downloadCheck').onclick=null;
     notice.textContent='Shopping '+store.value.trim()+' like an agent. This takes about 10 seconds.';
     try{
       let r;
@@ -70,6 +72,19 @@
         try{await navigator.clipboard.writeText(link);get('copyCheck').textContent='Link copied'}
         catch{get('copyCheck').textContent=link}
       };
+      if(done){
+        get('downloadCheck').onclick=()=>{
+          const report={store:data.store,country:data.country,
+            checks:data.checks.map(({name,status,detail})=>({name,status,detail}))};
+          const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');
+          link.href=url;
+          link.download=`sellable-check-${data.store}-${data.country}.json`;
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),0);
+        };
+        get('downloadCheck').hidden=false;
+      }
       get('checkReport').hidden=false;
       get('checkVerdict').focus();
     }finally{button.disabled=false}
