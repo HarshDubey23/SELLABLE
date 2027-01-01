@@ -221,7 +221,9 @@ def verify(db_path: str | None = None) -> bool:
     if genesis["prev_hash"] != "0" * 64:
         return False
     expected_genesis_hash = _hash(genesis)
-    if not genesis.get("hash") or not hmac.compare_digest(genesis["hash"], expected_genesis_hash):
+    if not genesis.get("hash") or not hmac.compare_digest(
+        genesis["hash"].encode("utf-8"), expected_genesis_hash.encode("utf-8")
+    ):
         return False
 
     prev = genesis["hash"]
@@ -229,7 +231,9 @@ def verify(db_path: str | None = None) -> bool:
         if e["seq"] == 0:
             return False  # duplicate genesis — tampered
         expected = _hash(e)
-        if not e.get("hash") or not hmac.compare_digest(e["hash"], expected):
+        if not e.get("hash") or not hmac.compare_digest(
+            e["hash"].encode("utf-8"), expected.encode("utf-8")
+        ):
             return False
         if e["prev_hash"] != prev:
             return False
@@ -249,12 +253,16 @@ def verify_strict(db_path: str | None = None) -> tuple[bool, str]:
         return False, f"first entry action={genesis['action']!r}, expected GENESIS"
     if genesis["prev_hash"] != "0" * 64:
         return False, "genesis prev_hash is not all-zeros"
-    if not genesis.get("hash") or not hmac.compare_digest(genesis["hash"], _hash(genesis)):
+    if not genesis.get("hash") or not hmac.compare_digest(
+        genesis["hash"].encode("utf-8"), _hash(genesis).encode("utf-8")
+    ):
         return False, "genesis hash mismatch"
     prev = genesis["hash"]
     for e in entries_to_check[1:]:
         expected = _hash(e)
-        if not e.get("hash") or not hmac.compare_digest(e["hash"], expected):
+        if not e.get("hash") or not hmac.compare_digest(
+            e["hash"].encode("utf-8"), expected.encode("utf-8")
+        ):
             return False, f"seq {e['seq']}: hash mismatch"
         if e["prev_hash"] != prev:
             return False, f"seq {e['seq']}: prev_hash mismatch (chain broken)"

@@ -159,7 +159,9 @@ async def webhook(
         webhook_secret.encode("utf-8"), body, hashlib.sha256
     ).hexdigest()
 
-    if not hmac.compare_digest(expected, x_razorpay_signature):
+    if not hmac.compare_digest(
+        expected.encode("utf-8"), x_razorpay_signature.encode("utf-8")
+    ):
         log_line(f"[SECURITY] BAD SIGNATURE rejected. len={len(body)}")
         raise HTTPException(
             status_code=400,
