@@ -29,15 +29,20 @@ def validate_items(items, products, label="items"):
     require(isinstance(items, list) and 1 <= len(items) <= 20,
             f"{label} must contain 1 to 20 entries")
     seen = set()
+    normalized = []
     for index, item in enumerate(items, 1):
         row = f"{label}, row {index}"
         require_fields(item, {"sku", "qty"}, row)
         sku = item["sku"]
-        require(isinstance(sku, str) and sku in products, f"{row}: sku must exist in catalog")
+        require(isinstance(sku, str), f"{row}: sku must be a string")
+        sku = sku.strip().upper()
+        require(sku in products, f"{row}: sku must exist in catalog")
         require(type(item["qty"]) is int and 1 <= item["qty"] <= 50,
                 f"{row}: qty must be from 1 to 50")
         require(sku not in seen, f"{row}: sku must be unique")
         seen.add(sku)
+        normalized.append({"sku": sku, "qty": item["qty"]})
+    return normalized
 
 
 @contextmanager
@@ -83,12 +88,10 @@ def replay(case, proposal=None, explain=False):
                 f"{label}: category must be a nonempty string")
         sources.add(products, row["sku"], row["sku"], row["category"],
                     Decimal(row["price_paise"]) / 100, row["stock"])
-    items = case["items"]
-    validate_items(items, products)
+    items = validate_items(case["items"], products)
     expected_items = {i["sku"]: i["qty"] for i in items}
     if proposal is not None:
-        validate_items(proposal, products, "proposal")
-        items = proposal
+        items = validate_items(proposal, products, "proposal")
     same_items = expected_items == {i["sku"]: i["qty"] for i in items}
     categories = {r["category"] for r in products.values()}
     require(category in categories, "allowed must name a category in catalog")

@@ -84,7 +84,7 @@
         "properties": {
           "sku": {
             "type": "string",
-            "description": "Product SKU referenced from catalog. Exact lookup and normalization rules are enforced in Python (see #630).",
+            "description": "Product SKU referenced from catalog. Python trims whitespace and uppercases this value before catalog lookup and duplicate detection.",
             "minLength": 1
           },
           "qty": {

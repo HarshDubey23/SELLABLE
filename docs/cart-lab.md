@@ -108,8 +108,8 @@ quantities, and out-of-range numbers before replay. `mcp_server/replay.py` still
 enforces the rules that cannot be expressed cleanly in Draft 2020-12 alone:
 
 - `catalog` SKU uniqueness after `.strip().upper()` normalization.
-- `items` SKU existence in `catalog` (exact match today; item SKU normalization is tracked in [#630](https://github.com/HarshDubey23/SELLABLE/issues/630)).
-- `items` SKU uniqueness across rows.
+- `items` (and `--proposal`) SKUs are trimmed and uppercased (`.strip().upper()`) before `catalog` lookup and duplicate detection.
+- `items` SKU uniqueness across rows after normalization.
 - `allowed` must match at least one trimmed `category` present in `catalog`.
 - `total_paise` must equal the sum of `price_paise * qty` across all items.
 - `expected` must match the actual decision returned by the merchant engine.
