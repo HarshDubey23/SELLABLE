@@ -29,6 +29,7 @@ import sys
 import time
 import traceback
 from collections import Counter, deque
+from decimal import Decimal
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from contextvars import ContextVar
@@ -369,6 +370,16 @@ def _index_entry(
     return name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t
 
 
+def _rupees_to_paise(rupees: float) -> int:
+    """Exact inclusive ceiling in paise, so a 0.29 limit keeps a 29-paise item.
+
+    Multiplying a binary float by 100 can land just below the integer a decimal
+    ceiling names: 0.29 * 100 is 28.999999999999996, which dropped 29-paise
+    items from a 0.29 search. Converting the decimal the caller wrote avoids it.
+    """
+    return int(Decimal(str(rupees)) * 100)
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8,
                         cursor: str | None = None) -> dict[str, Any]:
@@ -400,7 +411,7 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     for sku, p in catalog.items():
         if cat and p["category"] != cat:
             continue
-        if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
+        if max_price_inr is not None and p["price_paise"] > _rupees_to_paise(max_price_inr):
             continue
         # Built per call: the active catalog can change after import.
         name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
