@@ -69,7 +69,7 @@ def _sign(payload: dict[str, Any], key: str) -> str:
 def _verify(token: str, payload: dict[str, Any], key: str) -> bool:
     return hmac.compare_digest(
         _sign(payload, key).encode("utf-8"),
-        (token or "").strip().encode("utf-8"),
+        (token or "").strip().encode("utf-8", "surrogatepass"),
     )
 
 

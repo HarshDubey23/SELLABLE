@@ -85,11 +85,13 @@ def test_verify_mission_valid_bad_and_non_ascii(monkeypatch):
     assert verify_mission(blob, valid_sig) is True
     assert verify_mission(blob, "bad" * 20) is False
     assert verify_mission(blob, "bad\u00e9sig") is False
+    assert verify_mission(blob, "\ud800") is False
 
 
 def test_r9_non_ascii_signature_rejected_by_verify_mission(monkeypatch):
     monkeypatch.setenv("MISSION_HMAC_KEY", "test_mission_hmac_key")
-    m = _make_mission(signature="bad\u00e9sig")
-    result = rule_r9_signature(m, verify_mission)
-    assert isinstance(result, Violation)
-    assert result.rule_id == "R9_SIGNATURE"
+    for sig in ("bad\u00e9sig", "\ud800"):
+        m = _make_mission(signature=sig)
+        result = rule_r9_signature(m, verify_mission)
+        assert isinstance(result, Violation)
+        assert result.rule_id == "R9_SIGNATURE"
