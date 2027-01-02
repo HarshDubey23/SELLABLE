@@ -210,6 +210,9 @@ def _run(argv: list[str]) -> int:
     )
     ap.add_argument("--version", action="version", help="print the installed version and exit",
                     version=f"%(prog)s {SERVER_INFO['version']}")
+    ap.add_argument("--catalog", metavar="FILE",
+                    help="load products from a CSV file (place before the command, "
+                         "or after 'mission new' or 'serve')")
 
     # Show the same summary in the parent listing and the command's own --help.
     def command(group, name, summary):
@@ -229,6 +232,8 @@ def _run(argv: list[str]) -> int:
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
+    new.add_argument("--catalog", metavar="FILE", default=argparse.SUPPRESS,
+                     help="load products from a CSV file before signing the mission")
     new.add_argument("--from", dest="mission_file", action="append",
                      help="sign a reviewed JSON mission file instead of using flags")
     new.add_argument("--budget", type=_rupees("--budget"), default=argparse.SUPPRESS,
@@ -285,7 +290,13 @@ def _run(argv: list[str]) -> int:
             "one approved and one rejected, audit verified")
     doctor = command(sub, "doctor", "diagnose the local MCP installation")
     doctor.add_argument("--json", action="store_true", help="emit machine-readable check outcomes")
-    a = ap.parse_args(argv)
+    a, extras = ap.parse_known_args(argv)
+    if extras:
+        if any(arg == "--catalog" or arg.startswith("--catalog=") for arg in extras):
+            ap.error("--catalog must go before the command "
+                     "(for example: sellable-mcp --catalog FILE catalog categories), "
+                     "or after 'mission new' or 'serve'")
+        ap.error(f"unrecognized arguments: {' '.join(extras)}")
 
     if a.cmd == "check":
         from mcp_server.check import CannotCheck, check, report, report_markdown
