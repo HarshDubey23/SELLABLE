@@ -585,6 +585,66 @@ def test_list_missions_and_inspect_agree_on_status(setup):
         assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
 
 
+@pytest.fixture
+def four_missions(tmp_path, monkeypatch):
+    """One mission per status, read at a fixed time. Yields the store folder and {status: mission_id}."""
+    from mcp_server import store
+
+    now = 1_800_000_000
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setattr(time, "time", lambda: now)
+
+    def sign(hours: float = 1) -> str:
+        return store.new_mission(intent="Buy a book", budget_paise=10_000, allowed=["books"],
+                                 forbidden=[], hours=hours)["mission_id"]
+
+    ids = {"active": sign(), "expired": sign(hours=0.5), "revoked": sign(), "exhausted": sign()}
+    missions = store.missions()
+    missions[ids["revoked"]]["revoked"] = True
+    store.save_missions(missions)
+    store.save_orders({"ord_1": {"mission_id": ids["exhausted"], "amount_paise": 10_000}})
+    # Exactly the moment the half-hour mission ends; the one-hour missions still run.
+    monkeypatch.setattr(time, "time", lambda: now + 1800)
+    return tmp_path, ids
+
+
+def list_missions_cli(capsys, *args: str) -> dict:
+    from mcp_server.cli import main
+
+    capsys.readouterr()
+    assert not main(["mission", "list", *args])
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("status", ["active", "expired", "revoked", "exhausted"])
+def test_mission_list_filters_by_status(four_missions, capsys, status):
+    home, ids = four_missions
+    before = {f.name: f.read_bytes() for f in home.iterdir() if f.suffix in (".json", ".jsonl")}
+    everything = list_missions_cli(capsys)
+    assert {m["status"]: m["mission_id"] for m in everything["missions"]} == ids
+    assert list_missions_cli(capsys, "--status", status) == {
+        "missions": [m for m in everything["missions"] if m["mission_id"] == ids[status]],
+    }
+    after = {f.name: f.read_bytes() for f in home.iterdir() if f.suffix in (".json", ".jsonl")}
+    assert after == before
+
+
+def test_mission_list_status_without_a_match_is_an_empty_list(tmp_path):
+    made = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    assert made.returncode == 0, made.stderr
+    result = cli(tmp_path, "mission", "list", "--status", "revoked")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"missions": []}
+
+
+@pytest.mark.parametrize("value", ["paused", "ACTIVE", ""])
+def test_mission_list_refuses_an_unknown_status(tmp_path, value):
+    result = cli(tmp_path, "mission", "list", "--status", value)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "--status" in result.stderr and "exhausted" in result.stderr
+
+
 def test_mission_held_by_an_unused_approval_is_exhausted_until_it_is_released(setup):
     c, _, home = setup
     sku = cheapest(c, "books")
@@ -1108,7 +1168,7 @@ def test_cli_help_describes_commands_and_arguments(tmp_path, monkeypatch):
         "": ["mission", "catalog", "orders", "audit", "config", "demo", "--version"],
         "mission": ["new", "list", "revoke", "inspect"],
         "mission new": ["--budget", "--max-item-price", "--category", "--forbid", "--hours", "--intent"],
-        "mission list": [],
+        "mission list": ["--status"],
         "mission revoke": ["mission_id"],
         "mission inspect": ["mission_id"],
         "catalog": ["search", "get"],

@@ -5,7 +5,7 @@
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
     sellable-mcp mission new --from mission.json
-    sellable-mcp mission list
+    sellable-mcp mission list [--status active|expired|revoked|exhausted]
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
     sellable-mcp catalog search [--query "..."] [--category books] [--max-price 500] [--limit 8]
@@ -246,7 +246,9 @@ def _run(argv: list[str]) -> int:
     new.add_argument("--intent", default=argparse.SUPPRESS, help="describe what the mission should buy")
     new.add_argument("--currency", default=argparse.SUPPRESS,
                      help="uppercase ISO 4217 currency code (default: INR)")
-    command(m, "list", "list signed missions and their status")
+    ls = command(m, "list", "list signed missions and their status")
+    ls.add_argument("--status", choices=["active", "expired", "revoked", "exhausted"],
+                    help="show only missions with this status (default: all)")
     rv = command(m, "revoke", "revoke a signed mission")
     rv.add_argument("mission_id", help="ID of the mission to revoke")
     inspect = command(m, "inspect", "show a mission and its spending history")
@@ -609,7 +611,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     """The commands that use the local store."""
     if a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
-        _print(tool_list_missions())
+        listed = tool_list_missions()
+        if a.status:
+            listed["missions"] = [view for view in listed["missions"] if view["status"] == a.status]
+        _print(listed)
     elif a.cmd == "mission" and a.action in ("revoke", "inspect") and not a.mission_id.strip():
         print("mission id is required", file=sys.stderr)
         return 2
