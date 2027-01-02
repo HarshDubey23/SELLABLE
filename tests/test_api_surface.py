@@ -111,6 +111,28 @@ def test_get_product(client):
     assert "price_paise" in product
 
 
+@pytest.mark.parametrize("sku", ["xkids-001", " XKIDS-001 ", "XKids-001"])
+def test_get_product_ignores_case_and_surrounding_spaces(client, sku):
+    resp = client.get(f"/tools/get_product/{sku}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sku"] == "XKIDS-001"
+
+
+@pytest.mark.parametrize("category", ["Books", " books ", "BOOKS"])
+def test_search_products_ignores_case_and_surrounding_spaces(client, category):
+    exact = client.get("/tools/search_products?category=books").json()["results"]
+    resp = client.get(f"/tools/search_products?category={category}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["results"] == exact
+    assert exact
+
+
+def test_get_product_still_refuses_an_unknown_sku(client):
+    resp = client.get("/tools/get_product/nosuchsku")
+    assert resp.status_code == 404
+    assert "nosuchsku" in resp.text
+
+
 def test_validation_errors_handle_infinity_and_surrogates(client):
     cases = [
         ("/discovery/search", '{"query": "x", "budget_paise": Infinity}', "budget_paise"),
