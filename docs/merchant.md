@@ -76,6 +76,17 @@ if proposal["decision"] == "PENDING":
     print(client.orders(), client.audit())
 ```
 
+If the reply to `propose` was lost, don't propose the basket again. Its approval
+may still hold budget. `approvals` lists the ones not used or expired yet, so you
+can find it by its basket and pass its `approval_id` to `place`:
+
+```python
+for approval in client.approvals(mission["mission_id"]):
+    print(approval["approval_id"], approval["decision"], approval["items"], approval["amount"])
+```
+
+`AsyncClient` has the same method, and the TypeScript client has `approvals(missionId)`.
+
 To walk the whole catalog instead of one page, `iter_products` fetches each
 page only as you advance, keeps the same filters on every page, and stops at
 the last page. Breaking out early makes no further request:
