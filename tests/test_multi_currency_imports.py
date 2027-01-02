@@ -198,3 +198,33 @@ def test_cli_mission_new_with_currency_and_mcp_display_and_r14(tmp_path, monkeyp
         )
         assert mixed["decision"] == "REJECT"
         assert mixed["rule_id"] == "R14_CURRENCY"
+
+
+def _signed_amount(tmp_path, monkeypatch, currency=None):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    rec = store.new_mission(intent="books", budget_paise=2000, allowed=["books"],
+                            forbidden=[], hours=24, currency=currency)
+    rows = cli._audit_rows(store.audit_entries(), 0, None)
+    signed = [r for r in rows if r["type"] == "MISSION_SIGNED"]
+    return rec, signed[-1]["amount"]
+
+
+def test_audit_log_shows_a_dollar_mission_in_dollars(tmp_path, monkeypatch):
+    rec, amount = _signed_amount(tmp_path, monkeypatch, "USD")
+    assert rec["currency"] == "USD"
+    assert amount == "$20.00"
+
+
+def test_audit_log_keeps_a_rupee_mission_in_rupees(tmp_path, monkeypatch):
+    _, amount = _signed_amount(tmp_path, monkeypatch, None)
+    assert amount == "₹20.00"
+
+
+def test_audit_log_uses_the_mission_currency_for_events_that_omit_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    rec = store.new_mission(intent="books", budget_paise=2000, allowed=["books"],
+                            forbidden=[], hours=24, currency="USD")
+    entries = [{"body": {"type": "ORDER", "mission_id": rec["mission_id"],
+                         "order_id": "o_1", "amount_paise": 2000, "ts": 0}}]
+    rows = cli._audit_rows(entries, 0, None)
+    assert rows[0]["amount"] == "$20.00"
