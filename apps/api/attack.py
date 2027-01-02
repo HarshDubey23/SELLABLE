@@ -22,7 +22,7 @@ import asyncio
 import time
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from . import money
 from .audit import chain as audit_chain
@@ -309,6 +309,18 @@ async def _merchant_mismatch(scenario: dict) -> dict[str, Any]:
                    {**gateway, "seq": response["seq"]}, not ok, reason)
 
 
+def resolve_scenario(scenario_id: str) -> dict[str, Any] | None:
+    """The scenario a full id, a suffix or a short label names, or None."""
+    sid_clean = str(scenario_id).upper().replace("-", "_")
+    return next(
+        (s for s in SCENARIOS if s["id"] == sid_clean or s["id"].endswith(sid_clean)
+         or sid_clean in s["id"]
+         or s["label"].upper().replace(" ", "_") in sid_clean
+         or sid_clean in s["label"].upper().replace(" ", "_")),
+        None,
+    )
+
+
 @router.post("/run/{scenario_id}")
 @router.post("/simulate/{scenario_id}")
 def attack_run(scenario_id: str) -> dict[str, Any]:
@@ -322,14 +334,15 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
     reject at R9; if it didn't, this is the bug evidence), the lab
     explicitly checks money_calls_after to expose the bug.
     """
-    sid_clean = str(scenario_id).upper().replace("-", "_")
-    scenario = next(
-        (s for s in SCENARIOS if s["id"] == sid_clean or s["id"].endswith(sid_clean) or sid_clean in s["id"] or s["label"].upper().replace(" ", "_") in sid_clean or sid_clean in s["label"].upper().replace(" ", "_")),
-        None
-    )
+    scenario = resolve_scenario(scenario_id)
     if not scenario:
-        # Fallback to first scenario if not matched directly
-        scenario = SCENARIOS[0]
+        # Running a different attack than the one asked for would report a pass
+        # for something the caller never chose.
+        raise HTTPException(
+            status_code=404,
+            detail=(f"unknown attack scenario {scenario_id!r}; valid ids are "
+                    + ", ".join(s["id"] for s in SCENARIOS)),
+        )
 
     money.reset()
 
