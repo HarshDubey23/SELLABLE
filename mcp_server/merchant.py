@@ -205,8 +205,19 @@ def reviews():
             state = "ORDERED"
         elif time.time() >= a["expires_at"] and state != "DENIED":
             state = "EXPIRED"
-        items = [{"sku": s, "name": server.CATALOG[s]["name"], "qty": q} for s, q in a["items"]]
         currency = (missions.get(a["mission_id"]) or {}).get("currency") or "INR"
+        items = [
+            {
+                "sku": s,
+                "name": server.CATALOG[s]["name"],
+                "qty": q,
+                "unit_paise": server.CATALOG[s]["price_paise"],
+                "line_paise": server.CATALOG[s]["price_paise"] * q,
+                "formatted_unit": format_money(server.CATALOG[s]["price_paise"], currency),
+                "formatted_line": format_money(server.CATALOG[s]["price_paise"] * q, currency),
+            }
+            for s, q in a["items"]
+        ]
         rows.append(dict(id=aid, state=state, items=items, amount=a["amount_paise"],
                          currency=currency, minor_digits=currency_minor_digits(currency),
                          formatted_amount=format_money(a["amount_paise"], currency),

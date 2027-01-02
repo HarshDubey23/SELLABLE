@@ -34,9 +34,10 @@ function buildCard(r,auditOk){
  card.dataset.id=r.id;card.dataset.key=r.state+':'+auditOk;
  const cur=r.currency||'INR';
  const amount=r.formatted_amount||(r.amount/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur});
+ const money=(text,paise)=>text||(paise/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur,minimumFractionDigits:r.minor_digits??2,maximumFractionDigits:r.minor_digits??2});
  top.append(element('h2',r.state),element('strong',amount));
  const list=element('ul','');
- for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+')'));
+ for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+') · '+money(item.formatted_unit,item.unit_paise)+' each · '+money(item.formatted_line,item.line_paise)));
  card.append(top,element('small',r.mission+' / '+r.id),list,element('p','Expires '+new Date(r.expires*1000).toLocaleString()));
  if(r.state==='PENDING'&&auditOk){
   const controls=element('div','');controls.className='row';
