@@ -96,7 +96,9 @@ Reply with ONE JSON object and nothing else:
 budget_paise is in paise: Rs 6,000 is 600000."""
 
 # Require a whole suffix: "500 keyboards" is not a budget of 500k.
-_AMOUNT = r"([\d,]+(?:\.\d+)?)\s*(?:(k|lakh|lac|l)\b)?"
+_AMOUNT = r"([\d,]+(?:\.\d+)?)\s*(?:(k|thousand|hazar|hazaar|lakh|lac|l)\b)?"
+_MIN_BARE_BUDGET_PAISE = 10000  # Rs 100 floor for currency-less matches.
+_CURRENCY_SUFFIXES = {"rs", "rs.", "inr", "rupee", "rupees", "buck", "bucks", "₹"}
 _NON_BUDGET_UNITS = (
     r"(?:(?:-\s*)?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|mins?|minutes?|"
     r"secs?|seconds?|inch(?:es)?|ft|cm|mm|kg|gm|g|mg|lb|ml|w|watts?|v|mah|"
@@ -115,7 +117,7 @@ _RANGE_RE = re.compile(
     re.IGNORECASE)
 _SUFFIX_AMOUNT_RE = re.compile(
     r"(?<![\w.])" + _AMOUNT
-    + r"\s*(?:(?:rs\.?|inr|rupees?|bucks?|mein|me|tak|ka|ke|ki)\b|₹)",
+    + r"\s*((?:rs\.?|inr|rupees?|bucks?|mein|me|tak|ka|ke|ki)\b|₹)",
     re.IGNORECASE)
 _NON_BUDGET_RE = re.compile(
     r"\bbetween\s+" + _AMOUNT + r"\s+(?:and|to|-|–)\s*" + _AMOUNT
@@ -134,7 +136,16 @@ def _amount_to_paise(raw: str, suffix: str) -> int | None:
         amount = Decimal(raw.replace(",", ""))
     except InvalidOperation:
         return None
-    multiplier = {"": 1, "k": 1_000, "lakh": 100_000, "lac": 100_000, "l": 100_000}[suffix.lower()]
+    multiplier = {
+        "": 1,
+        "k": 1_000,
+        "thousand": 1_000,
+        "hazar": 1_000,
+        "hazaar": 1_000,
+        "lakh": 100_000,
+        "lac": 100_000,
+        "l": 100_000,
+    }[suffix.lower()]
     paise_per_unit = 100 * multiplier
     # Bound oversized inputs before multiplying or converting to int.
     if amount >= MAX_BUDGET_PAISE // paise_per_unit:
@@ -164,16 +175,18 @@ def parse_budget_with_source(text: str, default_paise: int = 600000) -> tuple[in
         if bounds:
             return max(bounds), "text"
 
-    m = _SUFFIX_AMOUNT_RE.search(src)
-    if m:
+    for m in _SUFFIX_AMOUNT_RE.finditer(src):
         paise = _amount_to_paise(m.group(1), m.group(2) or "")
-        if paise is not None:
+        if paise is None:
+            continue
+        if m.group(3).lower() in _CURRENCY_SUFFIXES or paise >= _MIN_BARE_BUDGET_PAISE:
             return paise, "text"
 
     cleaned = _NON_BUDGET_RE.sub(" ", src)
     unrecognized = [
         paise for m in _UNRECOGNIZED_AMOUNT_RE.finditer(cleaned)
         if (paise := _amount_to_paise(m.group(1), m.group(2) or "")) is not None
+        and paise >= _MIN_BARE_BUDGET_PAISE
     ]
     if unrecognized:
         cap = max(unrecognized)
