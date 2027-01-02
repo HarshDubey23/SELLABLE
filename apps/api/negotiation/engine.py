@@ -97,14 +97,16 @@ def run_turn(state: NegotiationState, *, llm_enabled: bool = True,
     prev_buyer = state.turns[-1].buyer_offer if state.turns else None
     prev_merchant = state.turns[-1].merchant_offer if state.turns else None
 
+    unit_budget_paise = state.buyer_budget_paise // state.bounds.qty
+
     # ---- Buyer offer (deterministic price, LLM rationale) ----
     if turn_num == 1:
-        buyer_price = S.buyer_initial_offer(state.bounds, state.buyer_budget_paise)
+        buyer_price = S.buyer_initial_offer(state.bounds, unit_budget_paise)
     else:
         assert prev_buyer is not None and prev_merchant is not None
         buyer_price = S.buyer_next_offer(
             prev_buyer.price_paise, prev_merchant.price_paise,
-            state.buyer_budget_paise, state.bounds
+            unit_budget_paise, state.bounds
         )
     # Clamp + monotonic (defense in depth; strategies already clamp)
     buyer_offer = B.clamp_offer(
@@ -127,7 +129,7 @@ def run_turn(state: NegotiationState, *, llm_enabled: bool = True,
             price_paise=buyer_offer.price_paise, turn=turn_num,
             prev_gap_paise=prev_merchant.price_paise - prev_buyer.price_paise
                            if (prev_buyer and prev_merchant) else None,
-            budget_paise=state.buyer_budget_paise,
+            budget_paise=unit_budget_paise,
             floor_paise=state.bounds.floor_paise,
             ceiling_paise=state.bounds.ceiling_paise,
             llm_enabled=llm_enabled,
@@ -162,7 +164,7 @@ def run_turn(state: NegotiationState, *, llm_enabled: bool = True,
             actor="merchant", sku=state.bounds.sku,
             price_paise=merchant_offer.price_paise, turn=turn_num,
             prev_gap_paise=merchant_offer.price_paise - buyer_offer.price_paise,
-            budget_paise=state.buyer_budget_paise,
+            budget_paise=unit_budget_paise,
             floor_paise=state.bounds.floor_paise,
             ceiling_paise=state.bounds.ceiling_paise,
             llm_enabled=llm_enabled,
@@ -198,8 +200,11 @@ def run_turn(state: NegotiationState, *, llm_enabled: bool = True,
         state.status = new_status
         state.final_offer = merchant_offer
         state.final_price_paise = B.effective_price(merchant_offer, buyer_offer)
-        # Budget hard-gate: if final > budget, downgrade to walk_away
-        if not B.check_budget(state.final_price_paise, state.buyer_budget_paise):
+        # Budget hard-gate: if final total > budget, downgrade to walk_away
+        if not B.check_budget(
+            state.final_price_paise * state.bounds.qty,
+            state.buyer_budget_paise,
+        ):
             state.status = NegotiationStatus.WALKED_AWAY
             state.final_offer = None
             state.final_price_paise = None

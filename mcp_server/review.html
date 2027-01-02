@@ -47,11 +47,12 @@ async function refresh(update){
   if(!result.reviews.length)q.append(element('p','No proposals yet. Connect your agent and submit a basket.'));
   for(const r of result.reviews){
    const card=element('article',''),top=element('div','');top.className='row';
-   const money=paise=>(paise/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
-   const amount=money(r.amount);
+   const cur=r.currency||'INR';
+   const amount=r.formatted_amount||(r.amount/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur});
+   const money=(text,paise)=>text||(paise/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur});
    top.append(element('h2',r.state),element('strong',amount));
    const list=element('ul','');
-   for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+') · '+money(item.unit_paise)+' each · '+money(item.line_paise)));
+   for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+') · '+money(item.formatted_unit,item.unit_paise)+' each · '+money(item.formatted_line,item.line_paise)));
    card.append(top,element('small',r.mission+' / '+r.id),list,element('p','Expires '+new Date(r.expires*1000).toLocaleString()));
    if(r.state==='PENDING'&&result.audit.ok){
     const controls=element('div','');controls.className='row';
