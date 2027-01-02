@@ -1,3 +1,7 @@
+import csv
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -518,3 +522,88 @@ def test_extract_catalog_after_mission_new(monkeypatch):
         'shop.csv',
     ]
     assert applied == ['shop.csv', 'shop.csv']
+
+
+@pytest.mark.parametrize(("content", "expected_row"), [
+    (
+        'sku,name,category,price_inr,stock\n'
+        'A-1,Pen,office,10,5\n'
+        'A-2,"Pad,office,20,5\n',
+        3,
+    ),
+    (
+        '"sku,name,category,price_inr,stock\n'
+        'A-1,Pen,office,10,5\n',
+        1,
+    ),
+    (
+        'sku,name,category,price_inr,stock\n'
+        'A-1,"Pen\nblue",office,10,5\n'
+        'A-2,"Pad,office,20,5\n',
+        4,
+    ),
+])
+def test_local_csv_unclosed_quote_names_row(tmp_path: Path, content: str, expected_row: int):
+    csv_file = tmp_path / "bad.csv"
+    csv_file.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=rf"row {expected_row}: CSV quotes are not closed") as exc_info:
+        local(csv_file)
+    assert isinstance(exc_info.value.__cause__, csv.Error)
+
+
+def test_local_csv_invalid_quoting_names_row(tmp_path: Path):
+    csv_file = tmp_path / "bad_quote.csv"
+    csv_file.write_text(
+        'sku,name,category,price_inr,stock\n'
+        'A-1,"Pen"x,office,10,5\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"row 2: invalid CSV quoting") as exc_info:
+        local(csv_file)
+    assert isinstance(exc_info.value.__cause__, csv.Error)
+
+
+def test_local_csv_valid_multiline_quoted_field_imports(tmp_path: Path):
+    csv_file = tmp_path / "multiline.csv"
+    csv_file.write_text(
+        'sku,name,category,price_inr,stock\n'
+        'A-1,"Pen\nblue",office,10,5\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    products = local(csv_file)
+
+    assert products["A-1"]["name"] == "Pen\nblue"
+    assert products["A-1"]["price_paise"] == 1000
+    assert products["A-1"]["stock"] == 5
+
+
+@pytest.mark.parametrize(("module", "args"), [
+    ("mcp_server.server", ["--catalog", "{csv}", "catalog", "categories"]),
+    ("mcp_server.merchant", ["check", "csv", "{csv}"]),
+])
+def test_cli_unclosed_quote_reports_single_line_without_traceback(
+    tmp_path: Path, module: str, args: list[str]
+):
+    csv_file = tmp_path / "bad.csv"
+    csv_file.write_text(
+        'sku,name,category,price_inr,stock\n'
+        'A-1,Pen,office,10,5\n'
+        'A-2,"Pad,office,20,5\n',
+        encoding="utf-8",
+    )
+    env = dict(os.environ, SELLABLE_HOME=str(tmp_path / "state"))
+    command = [sys.executable, "-m", module, *(part.format(csv=csv_file) for part in args)]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", env=env)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1
+    assert "row 3" in lines[0]
+    assert "quotes are not closed" in lines[0]
+    assert "Traceback" not in result.stderr
+    assert "_csv.Error" not in result.stderr
