@@ -605,6 +605,11 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                                  "forbidden_categories", "expires_at")
             if k in rec})
     print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
+    if eff_currency != "INR":
+        print(
+            f"Warning: no product in the built-in catalog is priced in {eff_currency} (catalog uses INR).",
+            file=sys.stderr,
+        )
     return 0
 
 
