@@ -765,3 +765,59 @@ def test_merchant_protocol_version_header_validation(snapshot_products):
     finally:
         srv.shutdown()
         srv.server_close()
+
+def test_review_lines_show_the_price_of_each_item(merchant_http, monkeypatch, tmp_path):
+    catalog = {
+        "PAD-21": {"sku": "PAD-21", "name": "Grid notebook", "category": "office",
+                   "price_paise": 27500, "floor_paise": 27500, "ceiling_paise": 27500,
+                   "stock": 50, "currency": "INR"},
+        "PEN-3": {"sku": "PEN-3", "name": "Gel pen", "category": "office",
+                  "price_paise": 4000, "floor_paise": 4000, "ceiling_paise": 4000,
+                  "stock": 50, "currency": "INR"},
+        "MUG-1": {"sku": "MUG-1", "name": "Mug", "category": "office",
+                  "price_paise": 12000, "floor_paise": 12000, "ceiling_paise": 12000,
+                  "stock": 50, "currency": "INR"},
+    }
+    monkeypatch.setattr(merchant.server, "CATALOG", catalog)
+    with merchant.store.use_home(tmp_path):
+        merchant.initialize_store(catalog, 5000, ["office"], [], 24)
+        with merchant.transaction():
+            mission = next(iter(merchant.store.missions()))
+
+    def call(payload, token):
+        merchant_http.request("POST", "/mcp", json.dumps(payload).encode(), {
+            "Authorization": "Bearer " + token * 32,
+            "Content-Type": "application/json",
+        })
+        response = merchant_http.getresponse()
+        raw = response.read()
+        assert response.status == 200, raw
+        return json.loads(raw)
+
+    call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "pytest", "version": "0"}}}, "a")
+    proposal = call({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+        "name": "propose_purchase", "arguments": {
+            "mission_id": mission,
+            "items": [{"sku": "PAD-21", "qty": 3}, {"sku": "PEN-3", "qty": 1},
+                      {"sku": "MUG-1", "qty": 2}]}}}, "a")
+    decision = json.loads(proposal["result"]["content"][0]["text"])
+    assert decision["decision"] in ("APPROVE", "PENDING"), decision
+    assert decision["approval_id"]
+
+    merchant_http.request("POST", "/reviews", b"{}", {
+        "Authorization": "Bearer " + "b" * 32,
+        "Content-Type": "application/json",
+    })
+    response = merchant_http.getresponse()
+    raw = response.read()
+    assert response.status == 200, raw
+    review = json.loads(raw)["reviews"][0]
+    lines = review["items"]
+    assert [(i["sku"], i["qty"], i["unit_paise"], i["line_paise"]) for i in lines] == [
+        ("PAD-21", 3, 27500, 82500),
+        ("PEN-3", 1, 4000, 4000),
+        ("MUG-1", 2, 12000, 24000),
+    ]
+    assert sum(i["line_paise"] for i in lines) == review["amount"]
