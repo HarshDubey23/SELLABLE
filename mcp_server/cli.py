@@ -139,18 +139,25 @@ def _audit_status(body: dict) -> str | None:
 
 def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[dict]:
     from mcp_server.server import _inr
+    missions = store.missions()
     rows = []
     for e in entries:
         b = e["body"]
         if mission and b.get("mission_id") != mission:
             continue
+        # Only the signed event carries the currency; order and proposal events
+        # inherit it from the mission they belong to.
+        currency = b.get("currency")
+        if currency is None:
+            record = missions.get(b.get("mission_id") or "")
+            currency = record.get("currency") if record else None
         row = {"seq": b.get("seq"),
                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("ts", 0))),
                "type": b["type"], "actor": b.get("by", "agent"),
                "mission_id": b.get("mission_id"), "status": _audit_status(b)}
         for field in ("amount_paise", "total_paise", "budget_paise"):
             if field in b:
-                row["amount"] = _inr(b[field])
+                row["amount"] = _inr(b[field], currency)
                 break
         rows.append(row)
     return rows[-limit:] if limit > 0 else rows
