@@ -257,16 +257,30 @@ async def tool_get_product(sku: str):
             "in_stock": p.get("stock", 0) > 0}
 
 
+def _parse_line_item(it, idx: int) -> tuple[str, int]:
+    """Validate one quote/proposal line item: must be a dict with a known SKU and whole-number qty."""
+    if not isinstance(it, dict):
+        raise HTTPException(400, detail=f"item {idx} must be an object, got {type(it).__name__}")
+    sku = it.get("sku")
+    if not isinstance(sku, str) or sku not in CATALOG:
+        raise HTTPException(400, detail=f"unknown sku {sku} at item {idx}")
+    raw_qty = it.get("qty", 1)
+    if isinstance(raw_qty, bool) or not isinstance(raw_qty, int):
+        raise HTTPException(
+            400,
+            detail=f"qty for item {idx} ({sku}) must be a whole number, got {raw_qty!r}",
+        )
+    return sku, raw_qty
+
+
 @router.post("/tools/quote", dependencies=[Depends(require_api_key)])
 async def tool_quote(req: QuoteReq):
     """Signed price lock, TTL 30 min. Total computed SERVER-SIDE."""
     line_items, total = [], 0
 
-    for it in req.items:
-        sku, qty = it.get("sku"), int(it.get("qty", 1))
-        p = CATALOG.get(sku)
-        if not p:
-            raise HTTPException(400, detail=f"unknown sku {sku}")
+    for idx, it in enumerate(req.items):
+        sku, qty = _parse_line_item(it, idx)
+        p = CATALOG[sku]
         if qty < 1 or qty > 10:
             raise HTTPException(400, detail=f"qty for {sku} must be 1-10, got {qty}")
         line = p["price_paise"] * qty
@@ -354,15 +368,28 @@ async def evaluate_proposal(req: ProposalReq, *,
                       "hint": "check field types"}})
 
     items = []
-    for it in req.items:
+    for idx, it in enumerate(req.items):
+        if not isinstance(it, dict):
+            raise HTTPException(400, detail={
+                "ok": False,
+                "error": {"error_code": "INVALID_ITEM", "rule_id": None,
+                          "message": f"item {idx} must be an object", "retryable": False,
+                          "hint": "pass {sku, qty} objects"}})
         sku = it.get("sku")
-        if sku not in CATALOG:
+        if not isinstance(sku, str) or sku not in CATALOG:
             raise HTTPException(400, detail={
                 "ok": False,
                 "error": {"error_code": "SKU_NOT_FOUND", "rule_id": None,
                           "message": f"unknown sku {sku}", "retryable": False,
                           "hint": "search_products first"}})
-        items.append(ProposalItem(sku=sku, qty=int(it.get("qty", 1)),
+        raw_qty = it.get("qty", 1)
+        if isinstance(raw_qty, bool) or not isinstance(raw_qty, int):
+            raise HTTPException(400, detail={
+                "ok": False,
+                "error": {"error_code": "INVALID_QTY", "rule_id": None,
+                          "message": f"qty for item {idx} ({sku}) must be a whole number",
+                          "retryable": False, "hint": "pass an integer qty"}})
+        items.append(ProposalItem(sku=sku, qty=raw_qty,
                                   price_paise=CATALOG[sku]["price_paise"]))
     proposal = Proposal(mission_id=mission.mission_id, items=tuple(items))
 

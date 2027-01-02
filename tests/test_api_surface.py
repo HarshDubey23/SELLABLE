@@ -1,6 +1,7 @@
 """
 tests/test_api_surface.py - Key API endpoint smoke tests.
 """
+import os
 import pytest
 from fastapi.testclient import TestClient
 
@@ -345,3 +346,39 @@ def test_execution_list_limit_and_default(client, monkeypatch, limit, expected):
     assert resp.status_code == 200
     assert seen == [expected]
     assert len(resp.json()["executions"]) <= expected
+
+
+@pytest.mark.parametrize(
+    "bad_item",
+    [
+        {"sku": "XKIDS-001", "qty": 1.5},
+        {"sku": "XKIDS-001", "qty": True},
+        {"sku": "XKIDS-001", "qty": "two"},
+        "XKIDS-001",
+    ],
+)
+def test_quote_and_submit_proposal_reject_non_integer_qty_or_non_object_line(client, bad_item):
+    hdr = {"X-API-Key": os.environ["APP_API_KEY"]}
+    quote_resp = client.post("/tools/quote", json={"mission_id": "m", "items": [bad_item]}, headers=hdr)
+    assert 400 <= quote_resp.status_code < 500
+    assert "item 0" in str(quote_resp.json()["detail"])
+
+    submit_resp = client.post(
+        "/tools/submit_proposal",
+        json={"mission": {"mission_id": "m", "budget_paise": 500000}, "items": [bad_item]},
+        headers=hdr,
+    )
+    assert 400 <= submit_resp.status_code < 500
+    assert "item 0" in str(submit_resp.json()["detail"])
+
+
+def test_quote_accepts_normal_whole_number_basket(client):
+    hdr = {"X-API-Key": os.environ["APP_API_KEY"]}
+    resp = client.post(
+        "/tools/quote",
+        json={"mission_id": "m", "items": [{"sku": "XKIDS-001", "qty": 2}]},
+        headers=hdr,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["items"][0]["qty"] == 2
