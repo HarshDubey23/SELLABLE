@@ -20,11 +20,12 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
 def _validate_endpoint(token: str, url: str) -> SplitResult:
+    if (not token or not token.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in token)):
+        raise ValueError("Provide a non-empty ASCII agent token without control characters")
     u = urlsplit(url)
-    if (not token or not token.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in token)
-            or u.scheme != "http" or u.hostname != "127.0.0.1"
+    if (u.scheme != "http" or u.hostname != "127.0.0.1"
             or u.username or u.password or u.path != "/mcp" or u.query or u.fragment):
-        raise ValueError("Provide a private loopback merchant endpoint and an agent token")
+        raise ValueError("Provide a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp")
     return u
 
 

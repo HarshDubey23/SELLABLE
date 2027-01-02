@@ -14,10 +14,12 @@ export class Sellable {
   #url: string;
   #id = 0;
   private constructor(token: string, url: string) {
+    if (!token)
+      throw new Error("Provide a non-empty agent token");
     const u = new URL(url);
-    if (!token || u.protocol !== "http:" || u.hostname !== "127.0.0.1" || u.pathname !== "/mcp" ||
+    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || u.pathname !== "/mcp" ||
         u.username || u.password || u.search || u.hash)
-      throw new Error("Expected a private loopback merchant endpoint and agent token");
+      throw new Error("Expected a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp");
     this.#token = token;
     this.#url = url;
   }
