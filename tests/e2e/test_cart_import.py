@@ -1009,3 +1009,64 @@ def test_order_review_lists_every_invalid_line():
         pw.expect(rows.locator("li")).to_have_count(5)
         pw.expect(rows.locator("li").last).to_contain_text("Row 6")
         browser.close()
+
+
+def test_cart_picker_show_more_reaches_every_match():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        rows = ["sku,name,category,price_paise,stock"] + [
+            f"ITEM-{i:03d},Test item {i:03d},office,1000,5" for i in range(1, 127)
+        ]
+
+        def upload():
+            page.locator("#file").set_input_files({
+                "name": "shop.csv", "mimeType": "text/csv",
+                "buffer": "\n".join(rows).encode(),
+            })
+
+        pick = page.locator("#pick")
+        options = page.locator("#pick option")
+        more = page.get_by_role("button", name="Show more")
+
+        def show_more():
+            more.focus()
+            more.press("Enter")
+
+        def showing(shown, total):
+            pw.expect(page.get_by_text(f"Showing {shown} of {total} matches")).to_be_visible()
+            pw.expect(options).to_have_count(shown)
+
+        upload()
+        showing(100, 125)
+        show_more()
+        showing(125, 125)
+        pw.expect(more).to_be_hidden()
+        pw.expect(pick).to_be_focused()
+        pw.expect(pick).to_have_value("ITEM-102")
+
+        pick.select_option("ITEM-126")
+        page.locator("#add").click()
+        pw.expect(page.locator("#basket .identity")).to_have_count(2)
+        showing(100, 124)
+
+        page.locator("#lookup").fill("ITEM-12")
+        showing(6, 6)
+        page.locator("#lookup").fill("")
+        showing(100, 124)
+        pw.expect(page.locator("#basket .identity")).to_have_count(2)
+
+        show_more()
+        showing(124, 124)
+        page.locator("#inStockOnly").check()
+        showing(100, 124)
+
+        show_more()
+        upload()
+        showing(100, 125)
+        browser.close()
