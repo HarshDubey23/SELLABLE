@@ -69,6 +69,53 @@ means at least one failed and 2 means a command error such as an empty folder.
 Use non-sensitive filenames because they appear in the output. Keep proposal
 arrays outside this folder. The `--proposal` option takes a single baseline.
 
+For CI, optionally write a JUnit XML report with:
+
+~~~sh
+python -m mcp_server.replay examples/cart-cases --junit report.xml
+~~~
+
+The report contains one test case per fixture, using filenames and generic
+failure messages rather than cart contents. Mismatches are failures; invalid
+fixtures are errors. JSON lines and normal exit codes are unchanged. If
+the report cannot be written, the command exits with 2. Use a separate XML
+file, never a source fixture.
+
+## Validate fixtures in your editor
+
+A JSON Schema (Draft 2020-12) describing the `sellable/cart-v1` structure lives
+at [cart-v1.schema.json](cart-v1.schema.json). Associate it at the editor level
+instead of adding a `"$schema"` key inside a fixture file, because
+`mcp_server/replay.py` rejects unexpected top-level fields.
+
+Example `.vscode/settings.json` snippet:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["examples/cart.json", "examples/cart-*.json", "examples/cart-cases/*.json"],
+      "url": "./docs/cart-v1.schema.json"
+    }
+  ]
+}
+```
+
+### Rules that remain enforced in Python
+
+The schema catches missing fields, unexpected keys, invalid enums, boolean
+quantities, and out-of-range numbers before replay. `mcp_server/replay.py` still
+enforces the rules that cannot be expressed cleanly in Draft 2020-12 alone:
+
+- `catalog` SKU uniqueness after `.strip().upper()` normalization.
+- `items` (and `--proposal`) SKUs are trimmed and uppercased (`.strip().upper()`) before `catalog` lookup and duplicate detection.
+- `items` SKU uniqueness across rows after normalization.
+- `allowed` must match at least one trimmed `category` present in `catalog`.
+- `total_paise` must equal the sum of `price_paise * qty` across all items.
+- `expected` must match the actual decision returned by the merchant engine.
+- Strict integer typing: JSON Schema Draft 2020-12 treats `1.0` as an integer, while Python rejects floats via `type(x) is int`.
+- Runtime checks: 128 KiB file size cap, strict JSON parsing, and audit verification (`store.verify_audit()["ok"] and not store.orders()`).
+
 ## Check the saved result against the merchant engine
 
 From the repository root with Python 3.11 or later, run the example or replace the paths with your files.
@@ -95,6 +142,15 @@ For a visual check, expand **Paste an agent's proposed cart**, choose **Open JSO
 The CLI creates a temporary signed mission, evaluates the proposal through the merchant engine, verifies the audit trail and checks that no orders were written. A valid basket stops at `PENDING`. Every invocation starts fresh. It does not test cumulative spend across orders.
 
 Exit 0 means the rule, total and SKU quantities match the saved expectation. Exit 1 means a mismatch or audit failure. Exit 2 means invalid inputs, including unknown SKUs. The optional proposal is a JSON array of SKU and quantity objects, in any order. Use trusted baseline files and keep model output separate. Never let the model supply the baseline.
+
+To see which comparison failed, add `--explain` to a file or folder command. Each result then has a `mismatches` list
+with the names of the failed comparisons, always in the order `same_items`, `decision`, `total_paise`, `audit_ok`.
+It is empty when the case matched. An invalid file keeps its `error` and has no list.
+With `--junit`, the names appear in the JSON lines only and the XML report stays the same.
+
+```sh
+python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json --explain
+```
 
 ## Catch a substitution at the same price
 

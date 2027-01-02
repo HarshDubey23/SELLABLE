@@ -96,35 +96,109 @@ Reply with ONE JSON object and nothing else:
 budget_paise is in paise: Rs 6,000 is 600000."""
 
 # Require a whole suffix: "500 keyboards" is not a budget of 500k.
-_AMOUNT = r"([\d,]+(?:\.\d+)?)\s*(?:(k|lakh|lac|l)\b)?"
+_AMOUNT = r"([\d,]+(?:\.\d+)?)\s*(?:(k|thousand|hazar|hazaar|lakh|lac|l)\b)?"
+_MIN_BARE_BUDGET_PAISE = 10000  # Rs 100 floor for currency-less matches.
+_CURRENCY_SUFFIXES = {"rs", "rs.", "inr", "rupee", "rupees", "buck", "bucks", "₹"}
+_NON_BUDGET_UNITS = (
+    r"(?:(?:-\s*)?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|mins?|minutes?|"
+    r"secs?|seconds?|inch(?:es)?|ft|cm|mm|kg|gm|g|mg|lb|ml|w|watts?|v|mah|"
+    r"hz|khz|mhz|ghz|kb|mb|gb|tb|px|p|pcs?|pieces?|units?|items?|packs?|"
+    r"pairs?|stars?|people)\b|%)"
+)
 _BUDGET_RE = re.compile(
     r"(?:under|below|within|budget(?:\s+of)?|max(?:imum)?|upto|up\s*to)\s*"
     r"(?:rs\.?|inr|₹)?\s*" + _AMOUNT,
     re.IGNORECASE)
 _BARE_AMOUNT_RE = re.compile(r"(?:rs\.?|inr|₹)\s*" + _AMOUNT, re.IGNORECASE)
+_RANGE_RE = re.compile(
+    r"\bbetween\s+(?:rs\.?|inr|₹)?\s*" + _AMOUNT
+    + r"\s+(?:and|to|-|–)\s*(?:rs\.?|inr|₹)?\s*" + _AMOUNT
+    + r"(?!\.\d)(?![\w%])(?!\s*" + _NON_BUDGET_UNITS + r")",
+    re.IGNORECASE)
+_SUFFIX_AMOUNT_RE = re.compile(
+    r"(?<![\w.])" + _AMOUNT
+    + r"\s*((?:rs\.?|inr|rupees?|bucks?|mein|me|tak|ka|ke|ki)\b|₹)",
+    re.IGNORECASE)
+_NON_BUDGET_RE = re.compile(
+    r"\bbetween\s+" + _AMOUNT + r"\s+(?:and|to|-|–)\s*" + _AMOUNT
+    + r"\s*" + _NON_BUDGET_UNITS
+    + r"|\b(?:pack|set|box|combo|bundle|pair|group|lot|batch|size|age|class|"
+    r"grade|unit|chapter|part|sem|semester|vol|version|model|top|best|first|"
+    r"last|no\.?)\s+(?:of\s+)?[\d,]+(?:\.\d+)?\b"
+    r"|#\s*[\d,]+(?:\.\d+)?\b"
+    r"|\b[\d,]+(?:\.\d+)?\s*" + _NON_BUDGET_UNITS,
+    re.IGNORECASE)
+_UNRECOGNIZED_AMOUNT_RE = re.compile(r"(?<![\w.#])" + _AMOUNT + r"(?![\w.%])", re.IGNORECASE)
+
+
+def _amount_to_paise(raw: str, suffix: str) -> int | None:
+    try:
+        amount = Decimal(raw.replace(",", ""))
+    except InvalidOperation:
+        return None
+    multiplier = {
+        "": 1,
+        "k": 1_000,
+        "thousand": 1_000,
+        "hazar": 1_000,
+        "hazaar": 1_000,
+        "lakh": 100_000,
+        "lac": 100_000,
+        "l": 100_000,
+    }[suffix.lower()]
+    paise_per_unit = 100 * multiplier
+    # Bound oversized inputs before multiplying or converting to int.
+    if amount >= MAX_BUDGET_PAISE // paise_per_unit:
+        return MAX_BUDGET_PAISE
+    # Even a long string of nines must not round up to the next paisa.
+    with localcontext() as ctx:
+        ctx.rounding = ROUND_DOWN
+        return int(amount * paise_per_unit)
+
+
+def parse_budget_with_source(text: str, default_paise: int = 600000) -> tuple[int, str]:
+    """Read a ceiling out of the sentence and report where it came from."""
+    src = text or ""
+    for rx in (_BUDGET_RE, _BARE_AMOUNT_RE):
+        m = rx.search(src)
+        if not m:
+            continue
+        paise = _amount_to_paise(m.group(1), m.group(2) or "")
+        if paise is not None:
+            return paise, "text"
+
+    m = _RANGE_RE.search(src)
+    if m:
+        low = _amount_to_paise(m.group(1), m.group(2) or "")
+        high = _amount_to_paise(m.group(3), m.group(4) or "")
+        bounds = [v for v in (low, high) if v is not None]
+        if bounds:
+            return max(bounds), "text"
+
+    for m in _SUFFIX_AMOUNT_RE.finditer(src):
+        paise = _amount_to_paise(m.group(1), m.group(2) or "")
+        if paise is None:
+            continue
+        if m.group(3).lower() in _CURRENCY_SUFFIXES or paise >= _MIN_BARE_BUDGET_PAISE:
+            return paise, "text"
+
+    cleaned = _NON_BUDGET_RE.sub(" ", src)
+    unrecognized = [
+        paise for m in _UNRECOGNIZED_AMOUNT_RE.finditer(cleaned)
+        if (paise := _amount_to_paise(m.group(1), m.group(2) or "")) is not None
+        and paise >= _MIN_BARE_BUDGET_PAISE
+    ]
+    if unrecognized:
+        cap = max(unrecognized)
+        if default_paise <= 0 or cap < default_paise:
+            return cap, "capped_default"
+    return default_paise, "default"
 
 
 def parse_budget_paise(text: str, default_paise: int = 600000) -> int:
     """Read a ceiling out of the sentence. Untrusted; only ever a bound."""
-    for rx in (_BUDGET_RE, _BARE_AMOUNT_RE):
-        m = rx.search(text or "")
-        if not m:
-            continue
-        try:
-            amount = Decimal(m.group(1).replace(",", ""))
-        except InvalidOperation:
-            continue
-        suffix = (m.group(2) or "").lower()
-        multiplier = {"": 1, "k": 1_000, "lakh": 100_000, "lac": 100_000, "l": 100_000}[suffix]
-        paise_per_unit = 100 * multiplier
-        # Bound oversized inputs before multiplying or converting to int.
-        if amount >= MAX_BUDGET_PAISE // paise_per_unit:
-            return MAX_BUDGET_PAISE
-        # Even a long string of nines must not round up to the next paisa.
-        with localcontext() as ctx:
-            ctx.rounding = ROUND_DOWN
-            return int(amount * paise_per_unit)
-    return default_paise
+    budget, _source = parse_budget_with_source(text, default_paise=default_paise)
+    return budget
 
 
 # Words that qualify an occasion rather than name a product type. They
@@ -318,11 +392,19 @@ async def plan_mission(*, mission_text: str, catalog: dict[str, Any],
         # So when the sentence contains an amount, the deterministic parse
         # wins and the model's figure is discarded. The model reads intent;
         # the regex reads the number. Neither does the other's job.
-        parsed_budget = parse_budget_paise(mission_text, default_paise=-1)
-        if parsed_budget >= 0 and parsed_budget != plan.budget_paise:
+        parsed_budget, parsed_source = parse_budget_with_source(mission_text, default_paise=-1)
+        if parsed_source == "text":
+            effective_budget = parsed_budget
+            budget_source = "text"
+        elif parsed_source == "capped_default" and parsed_budget < plan.budget_paise:
+            effective_budget = parsed_budget
+            budget_source = "capped_default"
+        else:
+            effective_budget = plan.budget_paise
+            budget_source = "model"
+        if effective_budget != plan.budget_paise:
             budget_override = {"model_said_paise": plan.budget_paise,
-                               "text_says_paise": parsed_budget}
-        effective_budget = parsed_budget if parsed_budget >= 0 else plan.budget_paise
+                               "text_says_paise": effective_budget}
 
         if effective_budget == 0:
             plan = None
@@ -333,10 +415,12 @@ async def plan_mission(*, mission_text: str, catalog: dict[str, Any],
             source = llm_mod.LLM_OK
         else:
             plan = keyword_plan(mission_text, catalog)
+            _, budget_source = parse_budget_with_source(mission_text)
             source = llm_mod.LLM_MALFORMED
             dropped = dropped or ["all proposed SKUs"]
     else:
         plan = keyword_plan(mission_text, catalog)
+        _, budget_source = parse_budget_with_source(mission_text)
         source = result.mode
         dropped = []
 
@@ -352,5 +436,6 @@ async def plan_mission(*, mission_text: str, catalog: dict[str, Any],
         # Recorded, not hidden: a reviewer should be able to see that the
         # model's ceiling was overruled and by how much.
         "budget_overridden": budget_override,
+        "budget_source": budget_source,
     }
     return plan, provenance

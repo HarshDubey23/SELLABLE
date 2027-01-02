@@ -1,0 +1,3 @@
+# Optional dependency for SpendBench external guard adapter (eval/llm_injection only).
+# Kept separate from apps/api/requirements*.txt so the core service stays minimal.
+llm-guard==0.3.10

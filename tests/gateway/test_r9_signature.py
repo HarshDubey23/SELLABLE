@@ -6,6 +6,7 @@ import hmac
 import json
 import time
 
+from apps.api.gateway.mission_verify import sign_mission, verify_mission
 from apps.api.gateway.rules import rule_r9_signature
 from apps.api.gateway.types import Mission, Violation, signed_fields
 
@@ -75,3 +76,22 @@ def test_r9_bad_signature():
 def test_r9_none_mission():
     result = rule_r9_signature(None, lambda c, s: True)
     assert isinstance(result, Violation)
+
+
+def test_verify_mission_valid_bad_and_non_ascii(monkeypatch):
+    monkeypatch.setenv("MISSION_HMAC_KEY", "test_mission_hmac_key")
+    blob = {"mission_id": "m1", "budget_paise": 50000}
+    valid_sig = sign_mission(blob)
+    assert verify_mission(blob, valid_sig) is True
+    assert verify_mission(blob, "bad" * 20) is False
+    assert verify_mission(blob, "bad\u00e9sig") is False
+    assert verify_mission(blob, "\ud800") is False
+
+
+def test_r9_non_ascii_signature_rejected_by_verify_mission(monkeypatch):
+    monkeypatch.setenv("MISSION_HMAC_KEY", "test_mission_hmac_key")
+    for sig in ("bad\u00e9sig", "\ud800"):
+        m = _make_mission(signature=sig)
+        result = rule_r9_signature(m, verify_mission)
+        assert isinstance(result, Violation)
+        assert result.rule_id == "R9_SIGNATURE"

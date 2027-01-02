@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SELLABLE cart-v1 replay fixture",
+  "description": "Structure accepted by mcp_server/replay.py for sellable/cart-v1 fixtures. Do not add a $schema key inside fixture files because replay.py rejects unexpected top-level fields. Cross-field, referential, arithmetic, normalization, and audit rules remain enforced in Python; see docs/cart-lab.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "budget_inr",
+    "allowed",
+    "catalog",
+    "items",
+    "expected",
+    "total_paise"
+  ],
+  "properties": {
+    "schema": {
+      "const": "sellable/cart-v1",
+      "description": "Fixture format version identifier."
+    },
+    "budget_inr": {
+      "type": "integer",
+      "description": "Whole-rupee mission budget from 1 to 1000000000.",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "allowed": {
+      "type": "string",
+      "description": "Nonempty allowed category without leading or trailing whitespace.",
+      "minLength": 1,
+      "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
+    },
+    "catalog": {
+      "type": "array",
+      "description": "Snapshot of 1 to 21 products available during replay.",
+      "minItems": 1,
+      "maxItems": 21,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "category",
+          "price_paise",
+          "stock"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Product SKU; after stripping whitespace and uppercasing, must match [A-Z0-9][A-Z0-9_.-]{0,79}.",
+            "pattern": "^\\s*[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\s*$"
+          },
+          "category": {
+            "type": "string",
+            "description": "Nonempty product category (must contain at least one non-whitespace character).",
+            "pattern": "\\S"
+          },
+          "price_paise": {
+            "type": "integer",
+            "description": "Positive unit price in paise, strictly below 1000000000000.",
+            "minimum": 1,
+            "maximum": 999999999999
+          },
+          "stock": {
+            "type": "integer",
+            "description": "Nonnegative available stock count.",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "description": "Baseline cart containing 1 to 20 SKU/quantity entries.",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "qty"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Product SKU referenced from catalog. Python trims whitespace and uppercases this value before catalog lookup and duplicate detection.",
+            "minLength": 1
+          },
+          "qty": {
+            "type": "integer",
+            "description": "Requested item quantity from 1 to 50.",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      }
+    },
+    "expected": {
+      "type": "string",
+      "description": "Expected policy decision or rule identifier.",
+      "enum": [
+        "PENDING",
+        "STOCK",
+        "R1_BUDGET",
+        "R2_FORBIDDEN"
+      ]
+    },
+    "total_paise": {
+      "type": "integer",
+      "description": "Expected cart total in paise (positive integer).",
+      "minimum": 1
+    }
+  }
+}

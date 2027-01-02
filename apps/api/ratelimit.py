@@ -18,6 +18,7 @@ import time
 
 _lock = threading.Lock()
 _buckets: dict[tuple[str, str], list[float]] = {}
+_MAX_KEYS = 5000
 
 
 def allow(client: str, *, bucket: str, limit: int,
@@ -37,6 +38,12 @@ def allow(client: str, *, bucket: str, limit: int,
             return False
         hits.append(now)
         _buckets[key] = hits
+        if len(_buckets) > _MAX_KEYS:
+            # Drop only clients idle for a full window, so eviction never
+            # resets an active one. Other buckets may use another window.
+            for k in [k for k, v in _buckets.items()
+                      if k[0] == bucket and (not v or now - v[-1] >= per_seconds)]:
+                del _buckets[k]
         return True
 
 

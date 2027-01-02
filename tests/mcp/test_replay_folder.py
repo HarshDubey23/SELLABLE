@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -82,6 +83,17 @@ def test_empty_directory_and_ambiguous_proposal(tmp_path, monkeypatch, capsys):
     assert status == 2 and not rows and "no .json fixtures" in err
     status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--proposal", SAMPLE)
     assert status == 2 and not rows and "single fixture" in err
+
+
+def test_folder_explains_each_case(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "a.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "b.json").write_text(json.dumps({**cart, "expected": "PENDING"}), encoding="utf-8")
+    (tmp_path / "c.json").write_text("{", encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--explain")
+    assert status == 1 and not err
+    assert [r.get("mismatches") for r in rows] == [[], ["decision"], None, None]
+    assert rows[2]["error"] and rows[3] == {"summary": {"matched": 1, "failed": 2}}
 
 
 def test_folder_runs_mixed_case_json_extensions(tmp_path, monkeypatch, capsys):
@@ -177,3 +189,87 @@ def test_replay_proposal_field_diagnostics(tmp_path, monkeypatch, capsys):
     status, rows, err = invoke(monkeypatch, capsys, SAMPLE, "--proposal", proposal)
     assert status == 2 and not rows
     assert "proposal, row 1: sku" in err and "PRIVATE_VALUE" not in err
+
+
+
+def test_junit_mixed_results(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "a & valid.json").write_text(json.dumps(cart), encoding="utf-8")
+    cart["total_paise"] += 1
+    (tmp_path / "b.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "c.json").write_text('{"PRIVATE_VALUE":', encoding="utf-8")
+    report = tmp_path / "report.xml"
+
+    baseline = invoke(monkeypatch, capsys, tmp_path)
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", report)
+    assert (status, rows, err) == baseline
+    assert status == 1
+
+    suite = ElementTree.parse(report).getroot()
+    assert suite.tag == "testsuite"
+    assert suite.attrib["tests"] == "3"
+    assert suite.attrib["failures"] == "1"
+    assert suite.attrib["errors"] == "1"
+    good, mismatch, invalid = suite.findall("testcase")
+    assert good.attrib["name"] == "a & valid.json"
+    assert good.find("failure") is None and good.find("error") is None
+    assert mismatch.attrib["name"] == "b.json"
+    assert mismatch.find("failure") is not None
+    assert invalid.attrib["name"] == "c.json"
+    assert invalid.find("error") is not None
+    xml = report.read_text(encoding="utf-8")
+    assert "a &amp; valid.json" in xml
+    assert "PRIVATE_VALUE" not in xml and "PAD-21" not in xml
+
+
+def test_junit_all_pass(tmp_path, monkeypatch, capsys):
+    (tmp_path / "ok.json").write_bytes(SAMPLE.read_bytes())
+    report = tmp_path / "report.xml"
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", report)
+    assert status == 0 and not err
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 0}}
+    suite = ElementTree.parse(report).getroot()
+    assert suite.attrib["tests"] == "1"
+    assert suite.attrib["failures"] == suite.attrib["errors"] == "0"
+
+
+def test_junit_write_failure(tmp_path, monkeypatch, capsys):
+    (tmp_path / "ok.json").write_bytes(SAMPLE.read_bytes())
+    report = tmp_path / "missing" / "report.xml"
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", report)
+    assert status == 2 and "JUnit" in err
+    assert "Traceback" not in err and not report.exists()
+
+
+def test_junit_requires_folder(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "report.xml"
+    status, rows, err = invoke(monkeypatch, capsys, SAMPLE, "--junit", report)
+    assert status == 2 and "directory" in err
+    assert not rows and not report.exists()
+
+
+def test_junit_does_not_overwrite_fixture(tmp_path, monkeypatch, capsys):
+    fixture = tmp_path / "case.json"
+    fixture.write_bytes(SAMPLE.read_bytes())
+    before = fixture.read_bytes()
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", fixture)
+    assert status == 2 and "overwrite a fixture" in err
+    assert fixture.read_bytes() == before
+
+
+def test_junit_and_explain_together(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "a.json").write_text(json.dumps(cart), encoding="utf-8")
+    cart["total_paise"] += 1
+    (tmp_path / "b.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "c.json").write_text("{", encoding="utf-8")
+    plain, explained = tmp_path / "plain.xml", tmp_path / "explained.xml"
+
+    invoke(monkeypatch, capsys, tmp_path, "--junit", plain)
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", explained, "--explain")
+    assert status == 1 and not err
+    assert rows[0]["mismatches"] == [] and rows[1]["mismatches"] == ["total_paise"]
+    assert "error" in rows[2] and "mismatches" not in rows[2]
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 2}}
+    # The names go to the JSON lines only: the report is the same with and without --explain.
+    assert explained.read_bytes() == plain.read_bytes()

@@ -1,4 +1,5 @@
 """Run one self-contained shopping scenario."""
+import argparse
 import json
 import tempfile
 
@@ -45,7 +46,25 @@ def check(qty: int = 6) -> dict:
                     "audit": audit}
 
 
-if __name__ == "__main__":
-    report = check()
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Run the offline proof. Only the first basket changes with --qty; "
+        "the fixed refusal and replay checks still run."
+    )
+    parser.add_argument(
+        "--qty",
+        type=int,
+        default=6,
+        choices=range(1, 7),
+        metavar="N",
+        help="books in the first basket, from 1 to 6 (default: 6)",
+    )
+    args = parser.parse_args(argv)
+    report = check(args.qty)
     print(json.dumps(report, indent=2))
-    raise SystemExit(0 if report["passed"] else 1)
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

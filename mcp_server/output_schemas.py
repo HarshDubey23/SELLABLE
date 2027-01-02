@@ -89,7 +89,7 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         _object({**_ORDER_FIELDS, "note": _STRING}),
         _object({"status": {"const": "REFUSED"}, "reason": _STRING}, {"rule_id": _STRING})),
     "get_order": _result(_ORDER, _ERROR),
-    "list_orders": _result(_object({"orders": _array(_ORDER)})),
+    "list_orders": _result(_object({"orders": _array(_ORDER)}), _ERROR),
     "get_policy": _result(_object(
         {"thesis": _STRING, "agent_cannot": _array(_STRING),
          "rules": _array(_object({"id": _STRING, "summary": _STRING})), "payments": _STRING})),

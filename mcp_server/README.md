@@ -378,7 +378,7 @@ signed with the mission.
 Then ask your agent something like *"buy me two novels for my nephew"*. It will call
 `list_missions` → `search_catalog` → `propose_purchase` → `place_order`.
 
-Other commands: `mission list`, `mission revoke <id>`, `orders`, `audit verify`, `config`, `demo`.
+Other commands: `mission list [--status active|expired|revoked|exhausted]`, `mission revoke <id>`, `orders`, `audit verify`, `config`, `demo`.
 
 ## Tools
 

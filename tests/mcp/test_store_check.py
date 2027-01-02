@@ -527,7 +527,7 @@ def test_json_is_a_list_only_for_several_countries(abroad, capsys):
     cli.main(["check", "shop.example", "--json", "--country", "US", "--country", "GB"])
     assert [(r["country"], r["ok"]) for r in json.loads(capsys.readouterr().out)] == [("US", True), ("GB", False)]
     assert cli.main(["check", "shop.example", "--json", "--country", "FR", "--country", "USA"]) == 2
-    assert json.loads(capsys.readouterr().out) == []
+    assert [(r["country"], r["ok"]) for r in json.loads(capsys.readouterr().out)] == [("FR", False), ("USA", False)]
 
 
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
@@ -607,6 +607,30 @@ def test_store_address_rejects_credentials_without_echoing_them(store, monkeypat
     assert "user name or password" in err
     assert "alice" not in err
     assert "hunter2" not in err
+
+
+@pytest.mark.parametrize("store,host", [
+    ("www.müller.de", "www.xn--mller-kva.de"),
+    ("www.xn--mller-kva.de", "www.xn--mller-kva.de"),
+    ("www.müller.de.", "www.xn--mller-kva.de"),
+    ("https://shop.भारत.:443/products", "shop.xn--h2brj9c"),
+    ("https://www.MÜLLER.de:443/products", "www.xn--mller-kva.de"),
+    ("shop.xn--h2brj9c", "shop.xn--h2brj9c"),
+    ("shop.भारत", "shop.xn--h2brj9c"),
+    ("shop.example", "shop.example"),
+])
+def test_store_address_accepts_non_english_names(store, host):
+    assert sc._host(store) == host
+
+
+@pytest.mark.parametrize("store", [
+    "127.0.0.1", "10.0.0.5", "[::1]", "localhost", "shop.example:8443", "www.müller.de:8443", "shop.xn--h2brj9c:8443",
+    "１２７.０.０.１",  # full-width digits, which idna turns into 127.0.0.1
+    "müller..de", "www.müller.de..", "xn--h2brj9c", "shop.xn--",
+])
+def test_store_address_still_refuses_addresses_that_are_not_store_names(store):
+    with pytest.raises(sc.CannotCheck, match="is not a store address"):
+        sc._host(store)
 
 
 def _resolves_to(monkeypatch, **hosts):
@@ -1100,3 +1124,39 @@ def test_fetch_page_turns_non_ascii_url_and_bad_charset_into_cannot_check(monkey
     monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda self, req, timeout: _BadCharset())
     with pytest.raises(sc.CannotCheck, match="unknown charset"):
         sc._fetch_page("https://shop.example/p", "shop.example")
+
+
+def test_cli_check_json_includes_failed_country_among_two(monkeypatch, capsys):
+    from mcp_server.cli import main
+
+    def fake_check(store, country, query=None, browser=False):
+        if country == "GB":
+            raise sc.CannotCheck("store returned 403")
+        return {"store": store, "country": country, "ok": True}
+
+    monkeypatch.setattr(sc, "check", fake_check)
+    rc = main(["check", "shop.example", "--country", "US", "--country", "GB", "--json"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out == [
+        {"store": "shop.example", "country": "US", "ok": True},
+        {"store": "shop.example", "country": "GB", "ok": False, "error": "store returned 403"},
+    ]
+
+
+def test_cli_check_json_includes_single_failed_country(monkeypatch, capsys):
+    from mcp_server.cli import main
+
+    def fake_check(store, country, query=None, browser=False):
+        raise sc.CannotCheck("store returned 403")
+
+    monkeypatch.setattr(sc, "check", fake_check)
+    rc = main(["check", "shop.example", "--country", "GB", "--json"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out == {
+        "store": "shop.example",
+        "country": "GB",
+        "ok": False,
+        "error": "store returned 403",
+    }
