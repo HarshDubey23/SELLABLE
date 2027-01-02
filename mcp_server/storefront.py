@@ -3,6 +3,7 @@ import base64
 import json
 import re
 from decimal import Decimal
+from typing import Any
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -28,7 +29,7 @@ query Check($ids:[ID!]!) {
 
 
 class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None
 
 
@@ -36,7 +37,7 @@ class StoreUnavailable(Exception):
     pass
 
 
-def fetch(store, query, variables):
+def fetch(store: str, query: str, variables: dict[str, Any]) -> Any:
     url = f"https://{STORES[store]}/api/2026-04/graphql.json"
     req = Request(url, json.dumps({"query": query, "variables": variables}).encode(),
                   {"Content-Type": "application/json", "Accept": "application/json"})
@@ -50,7 +51,7 @@ def fetch(store, query, variables):
         raise StoreUnavailable() from exc
 
 
-def variant(row):
+def variant(row: dict[str, Any]) -> dict[str, Any] | None:
     if not row or row["availableForSale"] is not True or row["product"]["requiresSellingPlan"] is not False:
         return None
     if row["price"]["currencyCode"] != "INR":
@@ -67,7 +68,7 @@ def variant(row):
             "image": image if image.startswith("https://cdn.shopify.com/") else ""}
 
 
-def thumbnail(url):
+def thumbnail(url: str) -> dict[str, str]:
     # Only these two stores' resized Shopify images. No redirects, SVG or user hosts.
     if not isinstance(url, str) or not re.fullmatch(
         r"https://cdn\.shopify\.com/s/files/1/(?:0057/8938/4802|0459/6563/9834)/"
@@ -86,7 +87,7 @@ def thumbnail(url):
         raise StoreUnavailable() from exc
 
 
-def lookup(payload):
+def lookup(payload: Any) -> Any:
     if isinstance(payload, dict) and set(payload) == {"thumbnail"}:
         return thumbnail(payload["thumbnail"])
     if not isinstance(payload, dict) or not isinstance(payload.get("store"), str):
@@ -117,8 +118,8 @@ def lookup(payload):
             raise ValueError("Use unique Shopify variant IDs and quantities from 1 to 10.")
         counts[line["sku"]] = line["qty"]
     rows = fetch(store, CHECK, {"ids": [PREFIX + sku for sku in counts]})["nodes"]
-    options = [variant(row) for row in rows]
-    if not all(options) or [v["sku"] for v in options] != list(counts):
+    chosen = [v for v in map(variant, rows) if v]
+    if [v["sku"] for v in chosen] != list(counts):
         raise ValueError("A variant is unavailable. Search again or remove it from your basket.")
-    subtotal = sum(v["paise"] * counts[v["sku"]] for v in options)
-    return {"variants": options, "subtotal": subtotal}
+    subtotal = sum(v["paise"] * counts[v["sku"]] for v in chosen)
+    return {"variants": chosen, "subtotal": subtotal}

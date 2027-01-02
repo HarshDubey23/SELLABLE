@@ -14,6 +14,8 @@ into CATALOG at load time (see products.py patch below).
 """
 from __future__ import annotations
 
+from typing import Any
+
 FLOOR_CEILING = {
     "BAT-001": {"floor_paise": 119900, "ceiling_paise": 149900},
     "BAT-002": {"floor_paise": 199900, "ceiling_paise": 249900},
@@ -58,7 +60,7 @@ FLOOR_CEILING = {
 }
 
 
-def apply_floor_ceiling(catalog: dict) -> dict:
+def apply_floor_ceiling(catalog: dict[str, Any]) -> dict[str, Any]:
     """Merge FLOOR_CEILING into a CATALOG dict. Returns the mutated catalog.
 
     If a SKU is in FLOOR_CEILING, add floor_paise + ceiling_paise.

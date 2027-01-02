@@ -5,27 +5,29 @@ import argparse
 import json
 import re
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 from mcp_server import merchant, server, sources, store
 
 
-def require(condition, message):
+def require(condition: object, message: str) -> None:
     if not condition:
         raise InputError(f"invalid cart fixture: {message}")
 
 
-def require_fields(value, fields, label):
+def require_fields(value: Any, fields: set[str], label: str) -> None:
     require(isinstance(value, dict), f"{label}: expected an object")
     missing = fields - value.keys()
     require(not missing, f"{label}: missing field: {', '.join(sorted(missing))}")
     require(not (value.keys() - fields), f"{label}: unexpected field")
 
 
-def validate_items(items, products, label="items"):
+def validate_items(items: Any, products: Any, label: str="items") -> Any:
     require(isinstance(items, list) and 1 <= len(items) <= 20,
             f"{label} must contain 1 to 20 entries")
     seen = set()
@@ -46,7 +48,7 @@ def validate_items(items, products, label="items"):
 
 
 @contextmanager
-def isolated_snapshot(products):
+def isolated_snapshot(products: Any) -> Iterator[None]:
     with tempfile.TemporaryDirectory(prefix="sellable-case-") as home, store.use_home(home):
         token = server.catalog_override.set(products)
         try:
@@ -55,7 +57,7 @@ def isolated_snapshot(products):
             server.catalog_override.reset(token)
 
 
-def replay(case, proposal=None, explain=False):
+def replay(case: Any, proposal: Any=None, explain: bool=False) -> dict[str, Any]:
     require_fields(case, {
         "schema", "budget_inr", "allowed", "catalog", "items", "expected", "total_paise"
     }, "fixture")
@@ -69,7 +71,7 @@ def replay(case, proposal=None, explain=False):
             "expected must be PENDING, STOCK, R1_BUDGET or R2_FORBIDDEN")
     require(type(case["total_paise"]) is int and case["total_paise"] > 0,
             "total_paise must be a positive whole number")
-    products = {}
+    products: dict[str, Any] = {}
     rows = case["catalog"]
     require(isinstance(rows, list) and 1 <= len(rows) <= 21,
             "catalog must contain 1 to 21 entries")
@@ -117,7 +119,7 @@ class InputError(ValueError):
     """A diagnostic safe to print without exposing cart contents."""
 
 
-def read_json(path):
+def read_json(path: Any) -> Any:
     try:
         with path.open("rb") as file:
             body = file.read(131073)
@@ -133,7 +135,7 @@ def read_json(path):
         raise InputError(f"invalid JSON in {path.name!r}") from exc
 
 
-def run_case(path, proposal=None, explain=False):
+def run_case(path: Any, proposal: Any=None, explain: bool=False) -> dict[str, Any]:
     case = read_json(path)
     try:
         return replay(case, proposal, explain)
@@ -145,7 +147,7 @@ def run_case(path, proposal=None, explain=False):
         raise InputError("cannot access temporary replay storage") from exc
 
 
-def run_folder(folder, junit=None, explain=False):
+def run_folder(folder: Any, junit: Any=None, explain: bool=False) -> int:
     try:
         cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
     except OSError as exc:
@@ -188,7 +190,7 @@ def run_folder(folder, junit=None, explain=False):
     return int(failed > 0)
 
 
-def main():
+def main() -> int | None:
     parser = argparse.ArgumentParser(prog="sellable-replay", description=__doc__)
     parser.add_argument("fixture", type=Path, help="A cart-v1 file or directory of .json fixtures")
     parser.add_argument("--proposal", type=Path, help="Compare an agent's SKU/quantity array with this baseline")

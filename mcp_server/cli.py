@@ -105,11 +105,11 @@ def _client_name(value: str) -> str:
     return value.strip().lower()
 
 
-def _print(obj) -> None:
+def _print(obj: object) -> None:
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
 
-def _inspect(mission_id: str) -> dict | None:
+def _inspect(mission_id: str) -> dict[str, Any] | None:
     from mcp_server.server import _inr, _mission_status, _pending_paise
     rec = store.missions().get(mission_id)
     if rec is None:
@@ -129,7 +129,7 @@ def _inspect(mission_id: str) -> dict | None:
             "order_ids": [o["order_id"] for o in orders], "approval_ids": list(apvs)}
 
 
-def _audit_status(body: dict) -> str | None:
+def _audit_status(body: dict[str, Any]) -> str | None:
     if body["type"] == "PROPOSAL":
         return body.get("rule_id") or body.get("decision")
     if body["type"] == "ORDER":
@@ -137,7 +137,7 @@ def _audit_status(body: dict) -> str | None:
     return {"MISSION_SIGNED": "SIGNED", "MISSION_REVOKED": "REVOKED"}.get(body["type"])
 
 
-def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[dict]:
+def _audit_rows(entries: list[dict[str, Any]], limit: int, mission: str | None) -> list[dict[str, Any]]:
     from mcp_server.server import _inr
     rows = []
     for e in entries:
@@ -156,7 +156,7 @@ def _audit_rows(entries: list[dict], limit: int, mission: str | None) -> list[di
     return rows[-limit:] if limit > 0 else rows
 
 
-def _client_config(client: str | None) -> dict:
+def _client_config(client: str | None) -> dict[str, Any]:
     # A desktop client won't inherit the shell's activated virtual environment.
     entry = Path(sys.argv[0])
     if os.name == "nt" and entry.name.lower() == "sellable-mcp":
@@ -212,7 +212,7 @@ def _run(argv: list[str]) -> int:
                     version=f"%(prog)s {SERVER_INFO['version']}")
 
     # Show the same summary in the parent listing and the command's own --help.
-    def command(group, name, summary):
+    def command(group: argparse._SubParsersAction[argparse.ArgumentParser], name: str, summary: str) -> argparse.ArgumentParser:
         return group.add_parser(name, help=summary, description=summary)
 
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -458,7 +458,7 @@ def _doctor(*, json_output: bool = False) -> int:
     return 0 if healthy else 1
 
 
-def _unique_json_object(pairs):
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         if key in result:

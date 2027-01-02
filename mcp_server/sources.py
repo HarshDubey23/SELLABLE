@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from decimal import Decimal, DecimalException
 from pathlib import Path
+from typing import Any, TextIO
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -18,11 +19,11 @@ from apps.api.gateway.currency import currency_minor_digits, is_valid_currency
 
 
 class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None
 
 
-def request(url, headers, data=None):
+def request(url: str, headers: Any, data: Any=None) -> tuple[Any, Any]:
     req = Request(url, headers=headers, data=json.dumps(data).encode() if data else None)
     try:
         with build_opener(NoRedirect).open(req, timeout=20) as response:
@@ -31,7 +32,7 @@ def request(url, headers, data=None):
         raise ValueError(f"Store returned HTTP {error.code}") from None
 
 
-def safe_text(value, *secrets):
+def safe_text(value: object, *secrets: Any) -> str:
     """Keep provider error context useful without echoing credentials."""
     text = str(value or "")
     for secret in secrets:
@@ -44,7 +45,7 @@ def safe_text(value, *secrets):
     return " ".join(text.split())[:200]
 
 
-def add(products, sku, name, category, price, stock, label=None, secrets=(), currency=None):
+def add(products: Any, sku: Any, name: str, category: Any, price: Any, stock: Any, label: str | None = None, secrets: Any=(), currency: Any = None) -> None:
     sku = str(sku or "").strip().upper()
     label = safe_text(label or sku or "product", *secrets)
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,79}", sku):
@@ -90,7 +91,7 @@ def _parse_csv_price_inr(raw_price: str, label: str) -> str:
     return match.group("num").replace(",", "")
 
 
-def _add_or_collect(errors, *args, **kwargs):
+def _add_or_collect(errors: list[str] | None, *args: Any, **kwargs: Any) -> None:
     try:
         add(*args, **kwargs)
     except ValueError as exc:
@@ -99,7 +100,7 @@ def _add_or_collect(errors, *args, **kwargs):
         errors.append(str(exc))
 
 
-def check_csv_path(path):
+def check_csv_path(path: Any) -> None:
     target = Path(path)
     if not target.exists():
         raise ValueError(f"CSV file not found: {path}")
@@ -107,12 +108,12 @@ def check_csv_path(path):
         raise ValueError(f"CSV path must be a file, but {path} is a folder")
 
 
-def local(path, errors=None, data=None):
+def local(path: Any, errors: list[str] | None=None, data: Any=None) -> dict[str, Any]:
     if data is None:
         check_csv_path(path)
-    products = {}
+    products: dict[str, Any] = {}
     try:
-        stream = io.StringIO(data.decode("utf-8-sig"), newline="") if data is not None else None
+        stream: TextIO | None = io.StringIO(data.decode("utf-8-sig"), newline="") if data is not None else None
         if stream is None:
             stream = open(path, encoding="utf-8-sig", newline="")
         with stream as f:
@@ -150,7 +151,7 @@ def local(path, errors=None, data=None):
                     if use_inr:
                         if not raw_price:
                             raise ValueError(f"{price_label}: missing price")
-                        price = _parse_csv_price_inr(raw_price, price_label)
+                        price: str | Decimal = _parse_csv_price_inr(raw_price, price_label)
                     else:
                         if not re.fullmatch(r"[0-9]{1,12}", raw_price):
                             raise ValueError(
@@ -186,7 +187,7 @@ QUERY = """query Snapshot($after: String) {
 }"""
 
 
-def cli_query(domain, data):
+def cli_query(domain: str, data: Any) -> Any:
     """Use a pre-authorized Shopify CLI without retrieving its stored credentials."""
     with tempfile.TemporaryDirectory() as tmp:
         query, variables = Path(tmp) / "snapshot.graphql", Path(tmp) / "page.json"
@@ -210,12 +211,12 @@ def cli_query(domain, data):
         return json.loads(result.stdout)
 
 
-def shopify(domain, token=None, fetch=request, errors=None):
+def shopify(domain: str, token: str | None=None, fetch: Any=request, errors: list[str] | None=None) -> dict[str, Any]:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.myshopify\.com", domain):
         raise ValueError("Expected shop.myshopify.com")
     url = f"https://{domain}/admin/api/2026-10/graphql.json"
     headers = {"X-Shopify-Access-Token": token, "Content-Type": "application/json"}
-    products = {}
+    products: dict[str, Any] = {}
     cursor = None
     seen = set()
     while True:
@@ -259,7 +260,7 @@ def shopify(domain, token=None, fetch=request, errors=None):
         seen.add(cursor)
 
 
-def woo(site, key, secret, fetch=request, errors=None):
+def woo(site: str, key: str, secret: str, fetch: Any=request, errors: list[str] | None=None) -> dict[str, Any]:
     parsed = urlsplit(site)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:
         raise ValueError("Expected HTTPS WooCommerce site URL")
@@ -270,7 +271,7 @@ def woo(site, key, secret, fetch=request, errors=None):
     store_currency = currency_resp.get("value") if isinstance(currency_resp, dict) else None
     if not is_valid_currency(store_currency):
         raise ValueError(f"Unsupported WooCommerce store currency: {safe_text(store_currency, key, secret)!r}")
-    products = {}
+    products: dict[str, Any] = {}
     page = 1
     while True:
         rows, meta = fetch(base + f"products?status=publish&per_page=100&page={page}", headers)
@@ -297,7 +298,7 @@ def woo(site, key, secret, fetch=request, errors=None):
         page += 1
 
 
-def load(source, location, errors=None):
+def load(source: str, location: str, errors: list[str] | None=None) -> Any:
     if source == "shopify":
         result = shopify(location, os.environ.get("SHOPIFY_ACCESS_TOKEN"), errors=errors)
     elif source == "woo":

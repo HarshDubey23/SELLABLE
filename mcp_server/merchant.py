@@ -9,9 +9,11 @@ import os
 import sqlite3
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from typing import Any
 
 from mcp_server import server, sources, store
 from mcp_server._http import ThreadingHTTPServer, discard_body
@@ -19,7 +21,7 @@ from mcp_server.http_server import parse_protocol_version, unsupported_protocol_
 
 
 @contextmanager
-def transaction():
+def transaction() -> Iterator[sqlite3.Connection]:
     with closing(sqlite3.connect(store.home() / "merchant.sqlite3", timeout=10)) as db:
         db.execute("BEGIN IMMEDIATE")
         token = store.database.set(db)
@@ -33,12 +35,12 @@ def transaction():
 _SNAPSHOT_ERROR = "Snapshot or policy changed, or state missing. Use a new private data directory."
 
 
-def _snapshot_changes(previous, current):
+def _snapshot_changes(previous: tuple[Any, ...], current: tuple[Any, ...]) -> list[str]:
     old, old_budget, old_allowed, old_forbidden, old_hours = previous
     new, budget, allowed, forbidden, hours = current
     changes = []
 
-    def price(value):
+    def price(value: object) -> str:
         if type(value) is int:
             whole, fraction = divmod(value, 100)
             return f"INR {whole}.{fraction:02d}"
@@ -75,7 +77,7 @@ def _snapshot_changes(previous, current):
     return changes
 
 
-def _snapshot_error(saved_hash, saved_config, config):
+def _snapshot_error(saved_hash: str | None, saved_config: str | None, config: str) -> str | None:
     # The saved configuration is only evidence for a diagnostic, never authority.
     if not isinstance(saved_config, str) or hashlib.sha256(saved_config.encode()).hexdigest() != saved_hash:
         return _SNAPSHOT_ERROR
@@ -91,12 +93,12 @@ def _snapshot_error(saved_hash, saved_config, config):
     return "Snapshot or policy changed. Use a new private data directory.\n" + "\n".join(lines)
 
 
-def initialize(products, budget, allowed, forbidden, hours):
+def initialize(products: Any, budget: int, allowed: list[str], forbidden: list[str], hours: float) -> None:
     initialize_store(products, budget, allowed, forbidden, hours)
     server.CATALOG = products
 
 
-def initialize_store(products, budget, allowed, forbidden, hours):
+def initialize_store(products: Any, budget: int, allowed: list[str], forbidden: list[str], hours: float) -> None:
     """Prepare the snapshot without changing the process catalog during replay."""
     categories = {p["category"] for p in products.values()}
     if not products:
@@ -106,7 +108,7 @@ def initialize_store(products, budget, allowed, forbidden, hours):
         raise ValueError("at least one --allow category is required")
     by_casefold = {category.casefold(): category for category in sorted(categories)}
 
-    def normalize(names):
+    def normalize(names: list[str]) -> list[str]:
         resolved = []
         for raw in names:
             name = raw.strip()
@@ -145,7 +147,7 @@ def initialize_store(products, budget, allowed, forbidden, hours):
                               budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
 
 
-def reviews():
+def reviews() -> dict[str, Any]:
     rows = []
     for aid, a in store.approvals().items():
         state = a.get("review", "PENDING")
@@ -163,7 +165,7 @@ class DecisionRefused(ValueError):
     """A refused decision. Its message is fixed text, written to be shown to the shop owner."""
 
 
-def decide(aid, decision):
+def decide(aid: str, decision: str) -> dict[str, Any]:
     if decision not in ("APPROVED", "DENIED"):
         raise DecisionRefused("The decision must be APPROVED or DENIED")
     records = store.approvals()
@@ -184,7 +186,14 @@ def decide(aid, decision):
     return {"state": decision}
 
 
+class _MerchantServer(ThreadingHTTPServer):
+    agent: str
+    operator: str
+    store_home: Path
+
+
 class Handler(BaseHTTPRequestHandler):
+    server: _MerchantServer
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
@@ -208,10 +217,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Not found"})
         return False
 
-    def log_message(self, *args):
+    def log_message(self, *args: Any) -> None:
         pass
 
-    def reply(self, code, value=None, html=False, *, headers=None):
+    def reply(self, code: Any, value: Any = None, html: bool=False, *, headers: Any=None) -> None:
         body = value if html else b"" if value is None else json.dumps(value).encode()
         if self._body_pending:
             discard_body(self)
@@ -227,11 +236,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def allowed(self):
+    def allowed(self) -> bool:
         address = f"127.0.0.1:{self.server.server_port}"
         return self.headers.get("Host") == address and self.headers.get("Origin") in (None, "http://" + address)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         is_review_page = self.path.partition("?")[0] == "/"
         if not self.allowed():
             if is_review_page:
@@ -242,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
         self.reply(404)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         if not self.allowed():
             return self.reply(403)
         if self.path not in ("/mcp", "/reviews", "/decide"):
@@ -285,6 +294,7 @@ class Handler(BaseHTTPRequestHandler):
             # Handler threads do not inherit the startup context.
             home = getattr(self.server, "store_home", None) or store.home()
             with store.use_home(home), transaction():
+                result: dict[str, Any] | None
                 if self.path == "/reviews":
                     result = reviews()
                 elif self.path == "/decide":
@@ -294,7 +304,9 @@ class Handler(BaseHTTPRequestHandler):
                     raw = server.handle_message(msg, version=version)
                     result = json.loads(raw) if raw else None
                     if result and result.get("result", {}).get("isError"):
-                        store.database.get().rollback()
+                        db = store.database.get()
+                        assert db is not None  # POSTs run inside transaction()
+                        db.rollback()
         except DecisionRefused as refusal:
             return self.reply(400, {"error": str(refusal)})
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -335,7 +347,7 @@ def _run_check(argv: list[str]) -> int:
     return 1 if errors else 0
 
 
-def main():
+def main() -> None:
     if sys.argv[1:2] == ["check"]:
         raise SystemExit(_run_check(sys.argv[2:]))
     parser = argparse.ArgumentParser(
@@ -370,7 +382,7 @@ def main():
     except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
-        http = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        http = _MerchantServer(("127.0.0.1", args.port), Handler)
     except (OSError , OverflowError ) as error:
         parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:

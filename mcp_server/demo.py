@@ -128,7 +128,7 @@ class _Server:
     def tool(self, stage: str, name: str, **args: Any) -> dict[str, Any]:
         res = self.request(stage, "tools/call", {"name": name, "arguments": args})
         _check(not res.get("isError"), stage, f"{name} returned isError: {res.get('content')}")
-        out = res.get("structuredContent")
+        out: dict[str, Any] = res.get("structuredContent")
         _check(isinstance(out, dict), stage, f"{name} returned no structuredContent")
         return out
 

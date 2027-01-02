@@ -40,8 +40,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from apps.api.gateway import engine  # noqa: E402
-from apps.api.gateway.types import Decision, Proposal, ProposalItem  # noqa: E402
-from apps.api.products import CATALOG  # noqa: E402
+from apps.api.gateway.types import Decision, Proposal, ProposalItem, Verdict  # noqa: E402
+from apps.api.products import CATALOG as CATALOG  # noqa: E402
 from mcp_server import store  # noqa: E402
 from mcp_server.observability import observe_tool_call  # noqa: E402
 from mcp_server.output_schemas import OUTPUT_SCHEMAS  # noqa: E402
@@ -65,12 +65,14 @@ def _package_version() -> str:
         with project.open("rb") as source:
             package = tomllib.load(source).get("project", {})
         if package.get("name") == "sellable-mcp":
-            return package["version"]
+            found: str = package["version"]
+            return found
     try:
         return version("sellable-mcp")
     except PackageNotFoundError:
         # The Docker and Vercel sandboxes copy the source without installing the package.
-        return json.loads((root / "server.json").read_text(encoding="utf-8"))["version"]
+        manifest: dict[str, str] = json.loads((root / "server.json").read_text(encoding="utf-8"))
+        return manifest["version"]
 
 
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -292,7 +294,7 @@ def _mission_view(rec: dict[str, Any]) -> dict[str, Any]:
             "expires_in_minutes": max(0, (rec["expires_at"] - now) // 60)}
 
 
-def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str, Any]):
+def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str, Any]) -> Verdict:
     catalog = _catalog()
     mission = store.mission_obj(rec)
     proposal = Proposal(rec["mission_id"],
@@ -838,9 +840,11 @@ def _list_resource_templates() -> list[dict[str, Any]]:
 def _read_resource(uri: str) -> dict[str, Any] | None:
     """The data behind a resource, or None if there is no such resource."""
     if uri == POLICY_URI:
-        return TOOL_FUNCS["get_policy"]()
+        policy: dict[str, Any] = TOOL_FUNCS["get_policy"]()
+        return policy
     if uri == AUDIT_URI:
-        return TOOL_FUNCS["verify_audit_log"]()
+        audit: dict[str, Any] = TOOL_FUNCS["verify_audit_log"]()
+        return audit
     if uri.startswith(MISSION_URI):
         rec = store.missions().get(uri.removeprefix(MISSION_URI))
         return None if rec is None else _mission_view(rec)

@@ -1,5 +1,6 @@
 """Optional adapters. The operator token is never a tool argument."""
 import json
+from typing import Any
 
 _INSTALL_EXTRAS = {
     "langchain": "langchain",
@@ -8,7 +9,7 @@ _INSTALL_EXTRAS = {
 }
 
 
-def tools(client, framework: str):
+def tools(client: Any, framework: str) -> list[Any]:
     try:
         if framework == "langchain":
             from langchain_core.tools import tool
