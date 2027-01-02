@@ -442,6 +442,11 @@ def tool_search_catalog(query: str = "", category: str | None = None,
 
 
 def tool_get_product(sku: str) -> dict[str, Any]:
+    if not isinstance(sku, str):
+        return {"error": "sku must be text."}
+    sku = sku.strip()
+    if not sku:
+        return {"error": "sku must not be blank."}
     s = _find_sku(sku)
     if s is None:
         return {"error": f"unknown sku: {sku}"}
