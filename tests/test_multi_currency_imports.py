@@ -202,6 +202,7 @@ def test_cli_mission_new_with_currency_and_mcp_display_and_r14(tmp_path, monkeyp
 
 def test_mission_new_non_inr_currency_warns_on_stderr(tmp_path) -> None:
     import json
+
     from tests.mcp.test_mcp_server import cli
 
     home = tmp_path / "home"
