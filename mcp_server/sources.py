@@ -117,57 +117,63 @@ def local(path, errors=None, data=None):
             stream = open(path, encoding="utf-8-sig", newline="")
         with stream as f:
             reader = csv.DictReader(f, strict=True)
-            if not reader.fieldnames:
-                raise ValueError("CSV is empty")
-            reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
-            fieldnames = set(reader.fieldnames)
-            named = [name for name in reader.fieldnames if name]  # spreadsheets add blank columns
-            if len(set(named)) != len(named):
-                raise ValueError("CSV contains duplicate column names")
-            if "price_paise" in fieldnames and "price_inr" in fieldnames:
-                raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
-            required = {"sku", "name", "category", "stock"}
-            missing = required - fieldnames
-            if missing:
-                raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
-            if "price_paise" not in fieldnames and "price_inr" not in fieldnames:
-                raise ValueError("CSV is missing column: price_paise (or price_inr)")
-            use_inr = "price_inr" in fieldnames
-            for row in reader:
-                label = f"row {reader.line_num}"
-                try:
-                    if None in row:
-                        raise ValueError(f"{label}: too many CSV cells")
-
-                    raw_stock = (row["stock"] or "").strip()
-                    if not re.fullmatch(r"[0-9]{1,12}", raw_stock):
-                        raise ValueError(
-                            f"{label}: stock must be a whole number, got {safe_text(raw_stock)!r}"
-                        )
-                    price_column = "price_inr" if use_inr else "price_paise"
-                    price_label = f"{label}: {price_column}"
-                    raw_price = (row[price_column] or "").strip()
-                    if use_inr:
-                        if not raw_price:
-                            raise ValueError(f"{price_label}: missing price")
-                        price = _parse_csv_price_inr(raw_price, price_label)
-                    else:
-                        if not re.fullmatch(r"[0-9]{1,12}", raw_price):
-                            raise ValueError(
-                                f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
-                            )
-                        price = Decimal(raw_price) / 100
+            try:
+                if not reader.fieldnames:
+                    raise ValueError("CSV is empty")
+                reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
+                fieldnames = set(reader.fieldnames)
+                named = [name for name in reader.fieldnames if name]  # spreadsheets add blank columns
+                if len(set(named)) != len(named):
+                    raise ValueError("CSV contains duplicate column names")
+                if "price_paise" in fieldnames and "price_inr" in fieldnames:
+                    raise ValueError("CSV cannot include both price_paise and price_inr columns; choose one")
+                required = {"sku", "name", "category", "stock"}
+                missing = required - fieldnames
+                if missing:
+                    raise ValueError(f"CSV is missing column: {sorted(missing)[0]}")
+                if "price_paise" not in fieldnames and "price_inr" not in fieldnames:
+                    raise ValueError("CSV is missing column: price_paise (or price_inr)")
+                use_inr = "price_inr" in fieldnames
+                for row in reader:
+                    label = f"row {reader.line_num}"
                     try:
-                        amount = Decimal(str(price)) * 100
-                        if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
-                            raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
-                    except DecimalException:
-                        raise ValueError(f"{price_label}: invalid price") from None
-                    add(products, row["sku"], row["name"], row["category"], price, int(raw_stock), label=label)
-                except ValueError as exc:
-                    if errors is None:
-                        raise
-                    errors.append(str(exc))
+                        if None in row:
+                            raise ValueError(f"{label}: too many CSV cells")
+
+                        raw_stock = (row["stock"] or "").strip()
+                        if not re.fullmatch(r"[0-9]{1,12}", raw_stock):
+                            raise ValueError(
+                                f"{label}: stock must be a whole number, got {safe_text(raw_stock)!r}"
+                            )
+                        price_column = "price_inr" if use_inr else "price_paise"
+                        price_label = f"{label}: {price_column}"
+                        raw_price = (row[price_column] or "").strip()
+                        if use_inr:
+                            if not raw_price:
+                                raise ValueError(f"{price_label}: missing price")
+                            price = _parse_csv_price_inr(raw_price, price_label)
+                        else:
+                            if not re.fullmatch(r"[0-9]{1,12}", raw_price):
+                                raise ValueError(
+                                    f"{price_label} must be a whole number, got {safe_text(raw_price)!r}"
+                                )
+                            price = Decimal(raw_price) / 100
+                        try:
+                            amount = Decimal(str(price)) * 100
+                            if not amount.is_finite() or not 0 < amount < 10**12 or amount != int(amount):
+                                raise ValueError(f"{price_label}: expected positive INR with at most two decimals")
+                        except DecimalException:
+                            raise ValueError(f"{price_label}: invalid price") from None
+                        add(products, row["sku"], row["name"], row["category"], price, int(raw_stock), label=label)
+                    except ValueError as exc:
+                        if errors is None:
+                            raise
+                        errors.append(str(exc))
+            except csv.Error as exc:
+                row_num = reader.line_num + 1
+                if "unexpected end of data" in str(exc).lower():
+                    raise ValueError(f"row {row_num}: CSV quotes are not closed") from exc
+                raise ValueError(f"row {row_num}: invalid CSV quoting ({safe_text(exc)})") from exc
     except UnicodeDecodeError as exc:
         raise ValueError(
             "CSV file is not saved as UTF-8. Save the file again as UTF-8 "
