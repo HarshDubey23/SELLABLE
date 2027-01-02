@@ -1167,11 +1167,17 @@ def read_catalog(path: Path, data: bytes | None = None) -> dict[str, dict[str, A
 
 
 def _apply_catalog(path_text: str) -> None:
-    path = Path(path_text).expanduser().resolve()
+    from mcp_server import sources
+
+    csv_path = Path(path_text).expanduser()
+    path = csv_path.resolve()
     try:
+        sources.check_csv_path(csv_path)
         data = path.read_bytes()
         products = read_catalog(path, data)
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+    except OSError:
+        raise SystemExit(f'--catalog: CSV file cannot be read: {csv_path}') from None
+    except (UnicodeDecodeError, ValueError) as exc:
         raise SystemExit(f'--catalog: {exc}') from None
     digest = hashlib.sha256(os.fsencode(path) + b'\0' + data).hexdigest()
     base = Path(os.environ.get('SELLABLE_HOME') or Path.home() / '.sellable')

@@ -99,12 +99,17 @@ def _add_or_collect(errors, *args, **kwargs):
         errors.append(str(exc))
 
 
-def local(path, errors=None, data=None):
+def check_csv_path(path):
     target = Path(path)
-    if data is None and not target.exists():
+    if not target.exists():
         raise ValueError(f"CSV file not found: {path}")
-    if data is None and target.is_dir():
+    if target.is_dir():
         raise ValueError(f"CSV path must be a file, but {path} is a folder")
+
+
+def local(path, errors=None, data=None):
+    if data is None:
+        check_csv_path(path)
     products = {}
     try:
         stream = io.StringIO(data.decode("utf-8-sig"), newline="") if data is not None else None
