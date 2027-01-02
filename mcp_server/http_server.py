@@ -521,6 +521,8 @@ LANDING_CACHE_SIZE = 32
 
 @lru_cache(maxsize=1)
 def _landing_template() -> str:
+    from mcp_server.check import ACCEPTED_COUNTRIES
+
     web = Path(__file__).with_name("web")
     page = (web.parent / "landing.html").read_text(encoding="utf-8")
     style = (web / "site.css").read_text(encoding="utf-8")
@@ -537,7 +539,8 @@ def _landing_template() -> str:
     page = page.replace("{{STUDIO}}", (web / "studio.html").read_text(encoding="utf-8"))
     page = page.replace("{{CHECK}}", (web / "check.html").read_text(encoding="utf-8"))
     style += (web / "check.css").read_text(encoding="utf-8")
-    script += "\n" + (web / "check.js").read_text(encoding="utf-8")
+    check_js = (web / "check.js").read_text(encoding="utf-8")
+    script += "\n" + check_js.replace("{{COUNTRIES}}", " ".join(sorted(ACCEPTED_COUNTRIES)))
     page = page.replace("{{SHOP}}", (web / "shop.html").read_text(encoding="utf-8"))
     style += (web / "shop.css").read_text(encoding="utf-8")
     script += "\n" + (web / "shop.js").read_text(encoding="utf-8")

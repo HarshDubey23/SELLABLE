@@ -10,6 +10,7 @@ from playwright.sync_api import BrowserType, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from mcp_server import check as sc
+from mcp_server.http_server import landing
 
 pytest.importorskip("playwright.sync_api")
 
@@ -215,3 +216,30 @@ def test_checkout_cannot_send_requests_outside_the_guarded_page(checkout_server)
     assert hits == ["/start"]
     assert forbidden_hits == []
     assert status == "ok", detail
+
+
+def test_store_check_page_offers_every_accepted_country(_require_playwright_browser):
+    posts = []
+
+    def respond(route):
+        if route.request.method == "GET":
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=422, json={"error": "stop here"})
+
+    channel = _browser_channel()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(**({"channel": channel} if channel else {}))
+        page = browser.new_page()
+        page.route("**/*", respond)
+        page.goto("http://localhost/#check")
+        offered = page.locator("#checkCountry option").evaluate_all("o => o.map(x => x.value)")
+        page.fill("#checkStore", "shop.example")
+        page.select_option("#checkCountry", "NO")
+        page.click("#runCheck")
+        page.get_by_text("Could not check this store: stop here").wait_for()
+        browser.close()
+    assert offered[:3] == ["US", "GB", "CA"]
+    assert offered[19] == "NZ"
+    assert sorted(offered) == sorted(sc.ACCEPTED_COUNTRIES)
+    assert posts == [{"store": "shop.example", "country": "NO"}]
