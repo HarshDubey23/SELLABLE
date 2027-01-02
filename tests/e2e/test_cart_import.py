@@ -1009,3 +1009,38 @@ def test_order_review_lists_every_invalid_line():
         pw.expect(rows.locator("li")).to_have_count(5)
         pw.expect(rows.locator("li").last).to_contain_text("Row 6")
         browser.close()
+
+
+def test_stock_message_says_unit_only_for_one():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "stock.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        put("#file", "sku,name,category,price_paise,stock\n"
+                     "ZERO,None left,office,1000,0\n"
+                     "ONE,One left,office,1000,1\n"
+                     "TWO,Two left,office,1000,2\n")
+        pw.expect(page.locator("#source")).to_contain_text("3 SKUs")
+        put("#ordersFile", "order_id,sku,qty\nA0,ZERO,1\nA1,ONE,2\nA2,TWO,3\n")
+
+        expected = {
+            "A0": "Only 0 units available for ZERO.",
+            "A1": "Only 1 unit available for ONE.",
+            "A2": "Only 2 units available for TWO.",
+        }
+        pw.expect(page.locator(".orderRow small")).to_have_text(list(expected.values()))
+        for order, message in expected.items():
+            page.get_by_role("button", name=f"Inspect {order}").click()
+            pw.expect(page.locator("#reason")).to_have_text(message)
+            page.locator(".backBatch").click()
+        browser.close()
