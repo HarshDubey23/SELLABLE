@@ -232,12 +232,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == address and self.headers.get("Origin") in (None, "http://" + address)
 
     def do_GET(self):
+        is_review_page = self.path.partition("?")[0] == "/"
         if not self.allowed():
-            if self.path == "/":
+            if is_review_page:
                 hint = f"Open http://127.0.0.1:{self.server.server_port}/\n".encode()
                 return self.reply(403, hint, True)
             return self.reply(403)
-        if self.path == "/":
+        if is_review_page:
             return self.reply(200, Path(__file__).with_name("review.html").read_bytes(), True)
         self.reply(404)
 
