@@ -19,6 +19,7 @@ Payments are executed by a simulated provider and recorded locally; nothing is c
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import math
@@ -361,6 +362,36 @@ def _tokens(text: str) -> frozenset[str]:
     return frozenset(base | joined)
 
 
+@functools.lru_cache(maxsize=4096)
+def _joined_pairs(text: str) -> frozenset[str]:
+    """Join each two neighbouring words, so "Power Bank" is also found as "powerbank".
+
+    Two digits never meet: "1.5" is not 15.
+    """
+    found = _WORD_RE.findall(text.lower())
+    return frozenset(_singular(a + b) for a, b in zip(found, found[1:], strict=False)
+                     if not (a[-1].isdigit() and b[0].isdigit()))
+
+
+def _match_words(
+    terms: list[tuple[str, str | None]], tokens: frozenset[str]
+) -> tuple[str, ...] | None:
+    """The product words that answer the whole search, or None if something is missing.
+
+    Each term is a word and the same word joined to the next one. A joined word stands for
+    both, and only where they don't fit one by one: "smart watch" finds "smartwatch".
+    """
+    rest: list[tuple[str, ...] | None] = [(), None]  # answers from the next word on, and the one after
+    for word, joined in reversed(terms):
+        here = None
+        if word in tokens and rest[0] is not None:
+            here = (word, *rest[0])
+        elif joined in tokens and rest[1] is not None:
+            here = (joined, *rest[1])
+        rest = [here, rest[0]]
+    return rest[0]
+
+
 def _index_entry(
     sku: str, p: dict[str, Any]
 ) -> tuple[
@@ -373,8 +404,9 @@ def _index_entry(
     frozenset[str],
 ]:
     attrs = p.get("attributes") or {}
-    name_t = _tokens(p["name"])
-    fam_t = _tokens(str(attrs.get("family", "")))
+    name_t = _tokens(p["name"]) | _joined_pairs(p["name"])
+    family = str(attrs.get("family", ""))
+    fam_t = _tokens(family) | _joined_pairs(family)
     cat_t = _tokens(p["category"].replace("_", " "))
     attr_vals = " ".join(
         str(v).replace("_", " ")
@@ -411,10 +443,12 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 raise ValueError("Non-canonical offset")
         except (ValueError, TypeError):
             return {"error": "Invalid cursor: use next_cursor from the previous search page"}
-    words = [_singular(w) for w in _WORD_RE.findall((query or "").lower())]
+    found = _WORD_RE.findall((query or "").lower())
     # Keep filler-only queries literal rather than turning them into catalog browsing.
-    words = [w for w in words if w not in _SEARCH_FILLER_WORDS] or words
-    word_set = frozenset(words)
+    keep = [i for i, w in enumerate(found) if _singular(w) not in _SEARCH_FILLER_WORDS]
+    keep = keep or list(range(len(found)))
+    terms = [(_singular(found[i]), next(iter(_joined_pairs(" ".join(found[i:i + 2]))), None)
+              if i + 1 in keep else None) for i in keep]
     cat = (category or "").strip()
     catalog = _catalog()
     if cat:
@@ -423,7 +457,7 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             valid = sorted(categories.values())
             return {"count": 0, "results": [], "valid_categories": valid, "hint": valid}
         cat = categories[cat.casefold()]
-    if (query or "").strip() and not words:
+    if (query or "").strip() and not terms:
         return {"count": 0, "results": []}
     hits: list[tuple[int, float, int, str, dict[str, Any]]] = []
     for sku, p in catalog.items():
@@ -433,7 +467,8 @@ def tool_search_catalog(query: str = "", category: str | None = None,
             continue
         # Built per call: the active catalog can change after import.
         name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
-        if not all(w in all_t for w in words):
+        words = _match_words(terms, all_t)
+        if words is None:
             continue
         score = 0
         if words:
@@ -446,7 +481,9 @@ def tool_search_catalog(query: str = "", category: str | None = None,
                 for w in words
             )
             fam = str((p.get("attributes") or {}).get("family", ""))
-            if fam and (word_set == _word_tokens(fam) or word_set == _word_tokens(fam.replace("-", ""))):
+            if fam and frozenset(words) in (
+                _word_tokens(fam), _word_tokens(fam.replace("-", "")), _joined_pairs(fam)
+            ):
                 score += 12
         hits.append((-score, -(p.get("rating") or 0), p["price_paise"], sku, p))
     hits.sort(key=lambda h: h[:4])
@@ -1201,12 +1238,25 @@ def _apply_catalog(path_text: str) -> None:
 def _extract_catalog(argv: list[str]) -> list[str]:
     argv = list(argv)
     start = 2 if argv[:2] == ['mission', 'new'] else 1 if argv[:1] == ['serve'] else 0
-    if (start or argv[:1] == ['--catalog']) and '--catalog' in argv[start:]:
-        index = argv.index('--catalog', start)
-        if len(argv) <= index + 1:
-            raise SystemExit('--catalog requires a CSV path')
-        _apply_catalog(argv[index + 1])
-        del argv[index:index + 2]
+    if not (start or (argv and (argv[0] == '--catalog' or argv[0].startswith('--catalog=')))):
+        return argv
+    for index in range(start, len(argv)):
+        arg = argv[index]
+        if arg == '--':
+            break
+        if arg == '--catalog':
+            if len(argv) <= index + 1:
+                raise SystemExit('--catalog requires a CSV path')
+            _apply_catalog(argv[index + 1])
+            del argv[index:index + 2]
+            return argv
+        if arg.startswith('--catalog='):
+            value = arg.split('=', 1)[1]
+            if not value:
+                raise SystemExit('--catalog requires a CSV path')
+            _apply_catalog(value)
+            del argv[index]
+            return argv
     return argv
 
 

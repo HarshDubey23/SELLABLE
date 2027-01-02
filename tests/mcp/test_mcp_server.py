@@ -1848,6 +1848,45 @@ def test_search_keeps_filler_only_queries(setup, query):
     assert result["count"] < browse["count"]
 
 
+@pytest.mark.parametrize("one,two", [
+    ("powerbank", "power bank"), ("smartwatch", "smart watch"), ("earbuds", "ear buds"),
+    ("backpack", "back pack"), ("headphones", "head phones"),
+])
+def test_search_finds_a_compound_written_as_one_word_or_two(setup, one, two):
+    c, _, _ = setup
+    joined, split = (
+        [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] for q in (one, two)
+    )
+    assert len(joined) >= 3
+    assert joined == split
+    # It also works next to other words.
+    brand = c.tool("get_product", sku=joined[0])["name"].split()[0]
+    for q in (f"{brand} {one}", f"{brand} {two}", f"{two} {brand}", f"a {two} for {brand}"):
+        assert joined[0] in [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]], q
+
+
+def test_search_joins_only_whole_neighbouring_words(monkeypatch):
+    from mcp_server import server
+
+    def product(name, **attributes):
+        return {"name": name, "category": "x", "price_paise": 100, "rating": 4, "stock": 1, "attributes": attributes}
+
+    catalog = {"A": product("Power Bank"), "B": product("Battery Pack"), "C": product("Bank of Power Tools"),
+               "D": product("Speaker 1.5 m"), "E": product("Note Book Stand 15 cm")}
+    monkeypatch.setattr(server, "_catalog", lambda: catalog)
+    monkeypatch.setattr(server, "_product", lambda sku, p, **_: {"sku": sku})
+
+    def skus(query):
+        return sorted(r["sku"] for r in server.tool_search_catalog(query=query)["results"])
+
+    assert skus("powerbank") == ["A"]
+    assert skus("power bank") == ["A", "C"]  # two words may still stand apart, as before
+    assert skus("bat") == skus("batterypackx") == skus("ower bank") == []
+    assert skus("bankpower") == []  # a word was left out between them
+    assert skus("15") == ["E"] and skus("1 5") == ["D"]  # 1.5 is not 15
+    assert skus("notebook stand") == skus("note bookstand") == ["E"]
+
+
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
     from mcp_server.server import tool_search_catalog
 
@@ -2999,3 +3038,44 @@ def test_doctor_json_fresh_install(tmp_path):
     assert data["healthy"] is True
     assert all(check["ok"] for check in data["checks"])
     assert not (tmp_path / "key").exists()
+
+
+def test_cli_catalog_accepts_space_and_equals_forms(tmp_path):
+    csv_file = tmp_path / "shop.csv"
+    csv_file.write_text(
+        "sku,name,category,price_paise,stock\nA1,Book,custom_books,1500,3\n",
+        encoding="utf-8",
+    )
+    home = tmp_path / "home"
+    spaced = cli(home, "--catalog", str(csv_file), "catalog", "categories")
+    equals = cli(home, f"--catalog={csv_file}", "catalog", "categories")
+    assert spaced.returncode == 0, spaced.stderr
+    assert equals.returncode == 0, equals.stderr
+    assert json.loads(spaced.stdout) == json.loads(equals.stdout)
+    assert json.loads(equals.stdout)["categories"] == {"custom_books": 1}
+
+    mission_equals = cli(
+        home, "mission", "new", "--budget", "100", "--category", "custom_books",
+        f"--catalog={csv_file}",
+    )
+    assert mission_equals.returncode == 0, mission_equals.stderr
+    assert json.loads(mission_equals.stdout)["allowed_categories"] == ["custom_books"]
+
+    missing_value = cli(home, "--catalog=")
+    assert missing_value.returncode != 0
+    assert "--catalog requires a CSV path" in missing_value.stderr
+
+
+def test_cli_catalog_help_and_misplaced_flag_message(tmp_path):
+    top_help = cli(tmp_path, "--help")
+    mission_help = cli(tmp_path, "mission", "new", "--help")
+    assert top_help.returncode == 0, top_help.stderr
+    assert mission_help.returncode == 0, mission_help.stderr
+    assert "--catalog FILE" in top_help.stdout
+    assert "--catalog FILE" in mission_help.stdout
+
+    for extra in (["--catalog", "shop.csv"], ["--catalog=shop.csv"]):
+        misplaced = cli(tmp_path, "catalog", "categories", *extra)
+        assert misplaced.returncode == 2
+        assert "--catalog must go before the command" in misplaced.stderr
+        assert "mission new" in misplaced.stderr
