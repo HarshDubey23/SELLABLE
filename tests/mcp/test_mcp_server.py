@@ -618,6 +618,30 @@ def test_list_missions_and_inspect_agree_on_status(setup):
         assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
 
 
+@pytest.mark.parametrize(("code", "budget", "minor", "shown"), [
+    (None, "2000", 200000, "₹2,000.00"),
+    ("INR", "2000", 200000, "₹2,000.00"),
+    ("JPY", "1500", 1500, "¥1,500"),
+    ("KWD", "12", 12000, "KWD 12.000"),
+])
+def test_cli_inspect_shows_the_mission_currency_like_list(tmp_path, code, budget, minor, shown):
+    flags = () if code is None else ("--currency", code)
+    made = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books", *flags)
+    assert made.returncode == 0, made.stderr
+    mid = json.loads(made.stdout)["mission_id"]
+    listed = json.loads(cli(tmp_path, "mission", "list").stdout)["missions"][0]
+    files = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    result = cli(tmp_path, "mission", "inspect", mid)
+
+    assert result.returncode == 0, result.stderr
+    info = json.loads(result.stdout)
+    assert info["budget_inr"] == listed["budget"] == shown
+    assert info["budget_paise"] == minor
+    assert info.get("currency") == listed.get("currency") == (None if code == "INR" else code)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == files
+
+
 @pytest.fixture
 def four_missions(tmp_path, monkeypatch):
     """One mission per status, read at a fixed time. Yields the store folder and {status: mission_id}."""
