@@ -174,3 +174,41 @@ def test_negotiated_merchant_via_api(monkeypatch):
     assert negotiated["transcript_hash"]
     attempt["merchant_id"] = negotiated["merchant_id"]
     assert verify(**attempt)[:2] == (True, "OK")
+
+
+def test_every_listed_scenario_is_reachable_by_its_id(monkeypatch):
+    _setup_env(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    from apps.api.attack import resolve_scenario
+    from apps.api.main import app
+
+    listed = TestClient(app).get("/attack/scenarios").json()["scenarios"]
+    assert listed
+    for row in listed:
+        assert resolve_scenario(row["id"]) is not None, row["id"]
+
+
+@pytest.mark.parametrize("name", ["nope", "A12_NEW"])
+def test_unknown_scenario_is_a_404_that_lists_the_valid_ids(monkeypatch, name):
+    _setup_env(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    from apps.api.main import app
+
+    response = TestClient(app).post(f"/attack/run/{name}")
+    assert response.status_code == 404
+    detail = response.json()["detail"]
+    assert name in detail and "valid ids" in detail
+    assert "A1_PROMPT_INJECTION" in detail
+
+
+def test_a_short_scenario_name_still_runs(monkeypatch):
+    _setup_env(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    from apps.api.main import app
+
+    response = TestClient(app).post("/attack/run/prompt-injection")
+    assert response.status_code == 200
+    assert response.json()["verdict"]["safe"]
