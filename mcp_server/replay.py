@@ -118,6 +118,13 @@ def replay(case: Any, proposal: Any=None, explain: bool=False) -> dict[str, Any]
 class InputError(ValueError):
     """A diagnostic safe to print without exposing cart contents."""
 
+def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise InputError("duplicate key in JSON object")
+        result[key] = value
+    return result
 
 def read_json(path: Any) -> Any:
     try:
@@ -128,7 +135,9 @@ def read_json(path: Any) -> Any:
     if len(body) > 131072:
         raise InputError(f"{path.name!r} exceeds 128 KiB")
     try:
-        return json.loads(body)
+        return json.loads(body, object_pairs_hook=unique_keys)
+    except InputError as exc:
+        raise InputError(f"duplicate key in JSON object in {path.name!r}") from exc
     except json.JSONDecodeError as exc:
         raise InputError(f"invalid JSON in {path.name!r} at line {exc.lineno}, column {exc.colno}") from exc
     except (ValueError, RecursionError) as exc:
