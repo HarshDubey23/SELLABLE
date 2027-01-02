@@ -106,10 +106,11 @@ h2,.cart-title h2{font:700 clamp(32px,4vw,54px)/1.1 DM,Arial,sans-serif;letter-s
 .setup,.setup .code{border-radius:12px}
 footer{font-size:14px;padding:27px 0}
 #cover span{display:none}
+#scenarioLink{font-size:13px;overflow-wrap:anywhere}
 #studio .choices{background:#f1f0ec}
 #studio .choices button[aria-pressed=true]{color:#222}
 #usage{background:var(--flame)}
-#saveResult,#showMore,.backBatch,.orderRow button{font-size:14px;font-weight:660;color:#a73209;margin-top:12px}
+#copyScenario,#saveResult,#showMore,.backBatch,.orderRow button{font-size:14px;font-weight:660;color:#a73209;margin-top:12px}
 #cart.many .solo,#cart.many .till,#cart.many .replay{display:none}
 #cart.many .workbench{display:block}
 #cart.many .builder{padding:clamp(16px,3vw,38px)}

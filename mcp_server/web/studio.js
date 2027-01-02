@@ -87,6 +87,8 @@
     step(2,'Retry the same approval','Check the order count and audit trail.');
     stage.textContent='Not run';
     $('#saveResult').hidden=true;
+    $('#copyScenario').textContent='Copy scenario link';
+    $('#scenarioLink').textContent='';
     stage.className=notes.className='';
     notes.textContent='Run the test to see the server’s decisions.';
   }
@@ -99,6 +101,21 @@
   $('#fewer').onclick=()=>{quantity--;reset()};
   $('#more').onclick=()=>{quantity++;reset()};
   const sku=()=>headphones?'XHDPH-001':charger?'CHG-001':'XKIDS-001';
+  $('#copyScenario').onclick=async()=>{
+    const demo=headphones?'headphones':charger?'charger':'book';
+    const link=location.origin+location.pathname+'?'+new URLSearchParams({demo,qty:quantity})+'#test';
+    try{await navigator.clipboard.writeText(link);$('#copyScenario').textContent='Link copied'}
+    catch{$('#scenarioLink').textContent=link}
+  };
+  // A shared link only fills the controls. Running the test stays a manual step.
+  function loadScenario() {
+    const params=new URLSearchParams(location.search);
+    const demo=params.get('demo'), qty=params.get('qty');
+    if (!['book','charger','headphones'].includes(demo) || !/^([1-9]|10)$/.test(qty)) return;
+    charger=demo==='charger';
+    headphones=demo==='headphones';
+    quantity=Number(qty);
+  }
   $('#getExample').onclick=()=>{
     const link=document.createElement('a');
     link.download='agent.json';
@@ -215,5 +232,6 @@
       if (matchMedia('(max-width:760px)').matches) $('.outcome').scrollIntoView({block:'center'});
     }
   };
+  loadScenario();
   reset();
 })();

@@ -108,3 +108,39 @@ def test_checkout_studio_names_the_step_that_stopped(tool, nth, titles):
                 browser.close()
         finally:
             server.shutdown()
+
+
+def test_checkout_studio_scenario_link():
+    class Sandbox(Handler):
+        sandbox = True
+        token = ""
+        origins = ("*",)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Sandbox) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with pw.sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+                context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+                page = context.new_page()
+                base = f"http://127.0.0.1:{server.server_port}/"
+                calls = []
+                page.on("request", lambda r: calls.append(r.url) if r.url.endswith("/mcp") else None)
+                for demo in ("book", "charger", "headphones"):
+                    for qty in ("1", "10"):
+                        link = f"{base}?demo={demo}&qty={qty}#test"
+                        page.goto(link)
+                        pw.expect(page.locator("#copies")).to_have_text(qty)
+                        pw.expect(page.locator("#stage")).to_have_text("Not run")
+                        page.locator("#copyScenario").click()
+                        pw.expect(page.locator("#copyScenario")).to_have_text("Link copied")
+                        assert page.evaluate("navigator.clipboard.readText()") == link
+                for query in ("demo=book&qty=0", "demo=book&qty=11", "demo=book&qty=2.5",
+                              "demo=charger&qty=abc", "demo=nope&qty=3", "demo=charger"):
+                    page.goto(f"{base}?{query}#test")
+                    pw.expect(page.locator("#copies")).to_have_text("1")
+                    pw.expect(page.locator("#productName")).to_have_text("The Gruffalo")
+                assert not calls
+                browser.close()
+        finally:
+            server.shutdown()
