@@ -270,7 +270,15 @@
       }
       minus.disabled=qty===1;plus.disabled=qty===50;
       step.append(minus,val,plus);
-      const remove=control('×','Remove',()=>{clearFixtureNotice();cart.delete(sku);render()});
+      const remove=control('×','Remove',()=>{
+        clearFixtureNotice();
+        const items=[...cart.keys()],index=items.indexOf(sku);
+        const focusSku=items[index+1]??items[index-1];
+        cart.delete(sku);render();
+        if(focusSku){
+          [...$('#basket').querySelectorAll('.remove')].find(button=>button.getAttribute('aria-label')==='Remove '+focusSku)?.focus();
+        }else $('#lookup').focus();
+      });
       remove.className='remove';
       row.append(name,step,remove);basket.append(row);
     }

@@ -1047,6 +1047,34 @@ def test_order_review_lists_every_invalid_line():
         browser.close()
 
 
+def test_cart_remove_keeps_keyboard_focus():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        # Removing the first item focuses the next item in cart order.
+        first = page.get_by_role("button", name="Remove PAD-21")
+        first.focus()
+        first.press("Enter")
+        pw.expect(page.get_by_role("button", name="Remove INK-11")).to_be_focused()
+
+        # Removing the last item focuses the previous item.
+        last = page.get_by_role("button", name="Remove INK-11")
+        last.focus()
+        last.press("Enter")
+        pw.expect(page.get_by_role("button", name="Remove PAD-21")).to_be_focused()
+
+        # Removing the only remaining item returns focus to product search.
+        only = page.get_by_role("button", name="Remove PAD-21")
+        only.focus()
+        only.press("Enter")
+        pw.expect(page.locator("#lookup")).to_be_focused()
+        browser.close()
+
 def test_cart_picker_show_more_reaches_every_match():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
