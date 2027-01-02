@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import execution as ex
 from . import execution_provider as provider_mod
@@ -46,7 +46,8 @@ def _public(row: dict) -> dict:
 
 
 @router.get("/executions")
-def list_executions(state: str | None = None, limit: int = 50):
+def list_executions(state: str | None = None,
+                    limit: int = Query(default=50, ge=1, le=1000)):
     """Every execution and its durable state. This is the proof surface."""
     rows = ex.list_executions(state=state, limit=limit)
     return {
