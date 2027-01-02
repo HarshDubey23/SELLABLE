@@ -8,7 +8,8 @@ the gateway but can never mint one, so the documented custody
 invariant is enforced, not aspirational.
 
 If a blob is missing or expired, get_scenario() refuses loudly with the
-exact remediation command instead of quietly re-signing.
+exact remediation command instead of quietly re-signing. The routes turn
+that refusal into a 404 or a 410.
 """
 import json
 import time
@@ -78,18 +79,30 @@ SCENARIOS = {
 }
 
 
+class MissionNotSigned(FileNotFoundError):
+    """No signed blob on disk for a demo scenario."""
+
+
+class MissionExpired(PermissionError):
+    """The signed blob for a demo scenario is past its expires_at."""
+
+
+def _sign_command(scenario_id: str) -> str:
+    return f"python scripts/sign_mission.py {scenario_id}"
+
+
 def load_signed_mission(scenario_id: str) -> dict:
     """Load a pre-signed mission blob; refuse loudly if absent/expired."""
     path = MISSIONS_DIR / f"{scenario_id}.json"
     if not path.exists():
-        raise FileNotFoundError(
-            f"no signed mission at {path}. Run: "
-            f"python scripts/sign_mission.py {scenario_id}")
+        raise MissionNotSigned(
+            f"no signed mission missions/{path.name}. Run: "
+            f"{_sign_command(scenario_id)}")
     mission = json.loads(path.read_text(encoding="utf-8"))
     if int(mission.get("expires_at", 0)) <= int(time.time()):
-        raise PermissionError(
+        raise MissionExpired(
             f"signed mission {path.name} expired. Re-run: "
-            f"python scripts/sign_mission.py {scenario_id}")
+            f"{_sign_command(scenario_id)}")
     return mission
 
 
@@ -111,10 +124,19 @@ def get_scenario(scenario_id: str) -> dict | None:
     return result
 
 
+def _readiness(scenario_id: str) -> dict:
+    """Whether the scenario can run now, and the command to fix it if not."""
+    try:
+        load_signed_mission(scenario_id)
+    except (OSError, ValueError):  # missing, expired or unreadable
+        return {"ready": False, "fix": _sign_command(scenario_id)}
+    return {"ready": True}
+
+
 def list_scenarios() -> list[dict]:
     """List all available scenarios (without signed missions)."""
     return [
         {"id": sid, "title": s["title"], "description": s["description"],
-         "expected": s["expected"]}
+         "expected": s["expected"], **_readiness(sid)}
         for sid, s in SCENARIOS.items()
     ]

@@ -66,7 +66,7 @@ apps/api/agent/
                             -> reason -> propose -> revise once -> upsell
                             decision -> order -> payment -> status poll.
   trace.py                  Protocol trace events per mission.
-  scenarios.py              6 demo missions, freshly signed per run.
+  scenarios.py              6 demo missions; loads blobs signed by sign_mission.py (24 h).
   runner.py                 /agent/* HTTP endpoints.
 apps/api/webhook/receiver.py Raw-body HMAC verify, event dedup on
                             X-Razorpay-Event-Id, status hierarchy

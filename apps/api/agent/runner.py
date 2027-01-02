@@ -10,7 +10,12 @@ from .. import config as app_config
 from ..deps import require_api_key
 from ..money_types import to_paise
 from .buyer import run_mission
-from .scenarios import get_scenario, list_scenarios
+from .scenarios import (
+    MissionExpired,
+    MissionNotSigned,
+    get_scenario,
+    list_scenarios,
+)
 
 router = APIRouter()
 
@@ -46,6 +51,20 @@ REQUIRED_MISSION_FIELDS = ["mission_id", "intent", "budget_paise",
                            "allowed_categories", "expires_at", "signature"]
 
 
+def _scenario_or_refuse(scenario_id: str) -> dict | None:
+    """get_scenario(), with an unusable demo mission reported as a 4xx."""
+    try:
+        return get_scenario(scenario_id)
+    except MissionNotSigned as exc:
+        status, code, error = 404, "MISSION_NOT_SIGNED", exc
+    except MissionExpired as exc:
+        status, code, error = 410, "MISSION_EXPIRED", exc
+    raise HTTPException(status, detail={
+        "ok": False,
+        "error": {"error_code": code, "message": str(error),
+                  "retryable": False}}) from error
+
+
 @router.post("/agent/run-mission", dependencies=[Depends(require_api_key)])
 async def run_mission_endpoint(mission_data: dict | None = None):
     """Run a buyer agent mission with a full protocol trace.
@@ -54,7 +73,7 @@ async def run_mission_endpoint(mission_data: dict | None = None):
     scenario mission is used.
     """
     if not mission_data:
-        scenario = get_scenario("happy_path")
+        scenario = _scenario_or_refuse("happy_path")
         if not scenario:
             raise HTTPException(500, detail="default scenario not found")
         mission_data = scenario["mission"]
@@ -102,7 +121,7 @@ async def list_scenarios_endpoint():
 @router.post("/agent/run-scenario/{scenario_id}", dependencies=[Depends(require_api_key)])
 async def run_scenario_endpoint(scenario_id: str):
     """Run a specific demo scenario. Returns the full protocol trace."""
-    scenario = get_scenario(scenario_id)
+    scenario = _scenario_or_refuse(scenario_id)
     if not scenario:
         raise HTTPException(404, detail={
             "ok": False,
