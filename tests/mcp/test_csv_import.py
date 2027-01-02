@@ -175,6 +175,31 @@ def test_catalog_snapshot_uses_the_bytes_that_were_hashed(tmp_path: Path, monkey
         server.CATALOG.update(original_catalog)
 
 
+def test_extract_catalog_reports_a_missing_file_by_name(tmp_path: Path):
+    with pytest.raises(SystemExit) as excinfo:
+        server._extract_catalog(["--catalog", str(tmp_path / "nofile.csv"), "catalog", "categories"])
+    assert str(excinfo.value) == f"--catalog: {tmp_path / 'nofile.csv'} does not exist"
+
+
+def test_extract_catalog_reports_a_folder(tmp_path: Path):
+    with pytest.raises(SystemExit) as excinfo:
+        server._extract_catalog(["--catalog", str(tmp_path), "catalog", "categories"])
+    assert str(excinfo.value) == f"--catalog: {tmp_path} is a folder, not a CSV file"
+
+
+def test_extract_catalog_reports_an_unreadable_file(tmp_path: Path, monkeypatch):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text("sku,name,category,price_paise,stock\nA1,Book,books,1500,3\n", encoding="utf-8")
+
+    def deny(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+    with pytest.raises(SystemExit) as excinfo:
+        server._extract_catalog(["--catalog", str(csv_file), "catalog", "categories"])
+    assert str(excinfo.value) == f"--catalog: {csv_file} cannot be read: Permission denied"
+
+
 def test_extract_catalog_requires_a_path():
     with pytest.raises(SystemExit, match="--catalog requires a CSV path"):
         server._extract_catalog(["--catalog"])
