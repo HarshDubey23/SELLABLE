@@ -667,3 +667,79 @@ def test_snapshot_bad_saved_json_never_overrides_hash(snapshot_products):
     with merchant.transaction() as db:
         assert db.execute("SELECT hash, config FROM snapshot").fetchone() == saved
     merchant.initialize(products, 1000, ["office"], [], 24)
+
+
+def test_merchant_protocol_version_header_validation(snapshot_products):
+    from mcp_server import server
+
+    merchant.initialize(snapshot_products, 1000, ["office"], [], 24)
+    agent_token = "a" * 32
+    operator_token = "b" * 32
+    srv = merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler)
+    srv.agent = agent_token
+    srv.operator = operator_token
+    srv.store_home = merchant.store.home()
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payload = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": server.SUPPORTED_VERSIONS[0],
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        }).encode()
+        base_headers = {
+            "Authorization": f"Bearer {agent_token}",
+            "Content-Type": "application/json",
+            "Content-Length": str(len(payload)),
+        }
+
+        # Unknown version -> 400 with supported versions
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/mcp", body=payload, headers={**base_headers, "MCP-Protocol-Version": "1999-01-01"})
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+        assert resp.status == 400
+        assert body["error"] == f"unsupported MCP-Protocol-Version; supported: {', '.join(server.SUPPORTED_VERSIONS)}"
+        conn.close()
+
+        # Two headers -> 400
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/mcp")
+        for k, v in base_headers.items():
+            conn.putheader(k, v)
+        conn.putheader("MCP-Protocol-Version", server.SUPPORTED_VERSIONS[0])
+        conn.putheader("MCP-Protocol-Version", server.SUPPORTED_VERSIONS[-1])
+        conn.endheaders(payload)
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+        assert resp.status == 400
+        assert body["error"] == f"unsupported MCP-Protocol-Version; supported: {', '.join(server.SUPPORTED_VERSIONS)}"
+        conn.close()
+
+        # Supported version -> 200
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request(
+            "POST",
+            "/mcp",
+            body=payload,
+            headers={**base_headers, "MCP-Protocol-Version": server.SUPPORTED_VERSIONS[0]},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 200
+        conn.close()
+
+        # No header -> 200 (backwards compatibility)
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/mcp", body=payload, headers=base_headers)
+        resp = conn.getresponse()
+        assert resp.status == 200
+        conn.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()

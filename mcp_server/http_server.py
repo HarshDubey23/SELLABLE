@@ -182,6 +182,24 @@ def _count(msg: dict[str, Any], resp: str | None) -> None:
         _stats["orders"] += 1
 
 
+def parse_protocol_version(headers: Any) -> tuple[str | None, bool]:
+    """Return (version, explicit) for MCP-Protocol-Version, or (None, True) when invalid."""
+    values = headers.get_all("MCP-Protocol-Version", [])
+    if not values:
+        return "2025-03-26", False
+    if len(values) > 1:
+        return None, True
+    version = values[0].strip()
+    if version not in core.SUPPORTED_VERSIONS:
+        return None, True
+    return version, True
+
+
+def unsupported_protocol_version_error() -> dict[str, str]:
+    supported = ", ".join(core.SUPPORTED_VERSIONS)
+    return {"error": f"unsupported MCP-Protocol-Version; supported: {supported}"}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = f"sellable-mcp/{core.SERVER_INFO['version']}"
@@ -285,22 +303,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _protocol_version(self) -> tuple[str | None, bool]:
         """Return (version, explicit) for MCP-Protocol-Version, or (None, True) when invalid."""
-        values = self.headers.get_all("MCP-Protocol-Version", [])
-        if not values:
-            return "2025-03-26", False
-        if len(values) > 1:
-            return None, True
-        version = values[0].strip()
-        if version not in core.SUPPORTED_VERSIONS:
-            return None, True
-        return version, True
+        return parse_protocol_version(self.headers)
 
     def _reject_protocol_version(self, version: str | None, explicit: bool,
                                  session: dict[str, Any] | None = None) -> bool:
         """Send 400 and return True if MCP-Protocol-Version is invalid or mismatches the session."""
         if version is None:
-            supported = ", ".join(core.SUPPORTED_VERSIONS)
-            self._send(400, json.dumps({"error": f"unsupported MCP-Protocol-Version; supported: {supported}"}))
+            self._send(400, json.dumps(unsupported_protocol_version_error()))
             return True
         negotiated = session.get("protocol_version") if session else None
         if explicit and negotiated and version != negotiated:
