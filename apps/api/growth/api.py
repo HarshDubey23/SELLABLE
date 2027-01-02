@@ -36,12 +36,15 @@ class GrowthTransactReq(BaseModel):
 @router.post("/evaluate", response_model=GrowthEvaluationResult)
 async def evaluate_growth(req: GrowthEvaluateReq) -> GrowthEvaluationResult:
     """Analyze buyer intent, discover competitor benchmarks, and construct high-AOV growth bundle."""
-    return evaluate_merchant_growth(
-        intent=req.intent,
-        budget_paise=req.budget_paise,
-        allowed_categories=req.allowed_categories,
-        preferred_sku=req.preferred_sku,
-    )
+    try:
+        return evaluate_merchant_growth(
+            intent=req.intent,
+            budget_paise=req.budget_paise,
+            allowed_categories=req.allowed_categories,
+            preferred_sku=req.preferred_sku,
+        )
+    except ValueError as error:
+        raise HTTPException(404, detail=str(error)) from error
 
 
 @router.get("/market-radar")
@@ -146,4 +149,3 @@ async def loop_execute(action_id: str, sample_batch_size: int = 10):
         return res
     except ValueError as e:
         raise HTTPException(404, detail=str(e))
-
