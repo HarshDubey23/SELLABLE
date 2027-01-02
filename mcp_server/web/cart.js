@@ -694,6 +694,9 @@
     }
   };
   $('#lookup').oninput=resetMatches;
+  $('#lookup').onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing)$('#add').click();
+  };
   $('#inStockOnly').onchange=resetMatches;
   $('#cap').oninput=$('#scope').onchange=()=>{clearFixtureNotice();check();evaluateOrders()};
   $('#add').onclick=()=>{

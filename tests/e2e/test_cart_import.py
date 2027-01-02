@@ -1011,6 +1011,70 @@ def test_order_review_lists_every_invalid_line():
         browser.close()
 
 
+def test_cart_search_enter_adds_selected_product():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#file").set_input_files(
+            {
+                "name": "shop.csv",
+                "mimeType": "text/csv",
+                "buffer": (
+                    "sku,name,category,price_paise,stock\n"
+                    "BASE,Base item,office,1000,5\n"
+                    "ONE,Tea one,office,1000,5\n"
+                    "SEV1,Green tea,office,1000,5\n"
+                    "SEV2,Herbal tea,office,1000,5\n"
+                ).encode(),
+            }
+        )
+
+        lookup = page.locator("#lookup")
+        pick = page.locator("#pick")
+        basket = page.locator("#basket")
+
+        # One match: Enter adds it and leaves the search field ready for the next query.
+        lookup.fill("ONE")
+        lookup.press("Enter")
+        pw.expect(page.locator("#basket .identity")).to_have_count(2)
+        pw.expect(basket).to_contain_text("ONE / office")
+        pw.expect(lookup).to_have_value("")
+        pw.expect(lookup).to_be_focused()
+
+        # Several matches: Enter adds the selected product, not necessarily the first.
+        lookup.fill("tea")
+        pick.select_option("SEV2")
+        lookup.focus()
+        lookup.press("Enter")
+        pw.expect(page.locator("#basket .identity")).to_have_count(3)
+        pw.expect(basket).to_contain_text("SEV2 / office")
+        pw.expect(basket).not_to_contain_text("SEV1 / office")
+        pw.expect(lookup).to_be_focused()
+
+        # No match: Enter does nothing and the list keeps its message.
+        lookup.fill("nothing")
+        pw.expect(page.locator("#pick option")).to_have_text(["No more matches"])
+        pw.expect(page.locator("#add")).to_be_disabled()
+        lookup.press("Enter")
+        pw.expect(page.locator("#basket .identity")).to_have_count(3)
+        pw.expect(lookup).to_have_value("nothing")
+        pw.expect(page.locator("#pick option")).to_have_text(["No more matches"])
+        pw.expect(lookup).to_be_focused()
+
+        # Already in the basket: Enter does nothing and does not duplicate it.
+        lookup.fill("BASE")
+        pw.expect(page.locator("#pick option")).to_have_text(["No more matches"])
+        lookup.press("Enter")
+        pw.expect(page.locator("#basket .identity")).to_have_count(3)
+        pw.expect(basket).to_contain_text("BASE / office")
+        pw.expect(lookup).to_be_focused()
+        browser.close()
+
+
 def test_cart_picker_show_more_reaches_every_match():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
