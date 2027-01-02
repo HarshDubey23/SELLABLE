@@ -304,6 +304,28 @@ def merchant_http(tmp_path, monkeypatch):
             worker.join()
 
 
+def test_merchant_review_page_ignores_query_string(merchant_http):
+    merchant_http.request("GET", "/")
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    expected = response.read()
+    assert expected
+
+    merchant_http.request("GET", "/?a=1")
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert response.getheader("Content-Type") == "text/html; charset=utf-8"
+    assert response.read() == expected
+
+
+@pytest.mark.parametrize("path", ["/unknown?a=1", "/mcp?a=1"])
+def test_merchant_query_string_does_not_enable_other_routes(merchant_http, path):
+    merchant_http.request("GET", path)
+    response = merchant_http.getresponse()
+    assert response.status == 404
+    response.read()
+
+
 def test_merchant_get_mcp(merchant_http):
     merchant_http.request("GET", "/mcp")
     response = merchant_http.getresponse()
