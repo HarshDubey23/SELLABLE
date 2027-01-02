@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from mcp_server.http_server import Handler, ThreadingHTTPServer
+from mcp_server.http_server import Handler, ThreadingHTTPServer, landing
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -108,3 +108,63 @@ def test_checkout_studio_names_the_step_that_stopped(tool, nth, titles):
                 browser.close()
         finally:
             server.shutdown()
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_section_titles_follow_visible_route(sandbox):
+    # Render the real landing page, but block all network calls: navigation
+    # and history must not depend on any merchant or payment endpoint.
+    origin = "http://localhost:8765/"
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        try:
+            page = browser.new_page()
+            page.route("**/*", lambda route: route.abort())
+            page.route(origin, lambda route: route.fulfill(
+                content_type="text/html", body=landing("localhost:8765", sandbox),
+            ))
+            page.goto(origin)
+            store_title = "Sellable · Can AI agents buy from your store?"
+            cart_title = "Cart Lab · Sellable"
+            fallback_pane, fallback_title = (
+                ("check", store_title) if sandbox else ("cart", cart_title)
+            )
+
+            def expect_route(pane, title):
+                pw.expect(page.locator(f"main > #{pane}")).to_be_visible()
+                pw.expect(page).to_have_title(title)
+
+            expect_route(fallback_pane, fallback_title)
+            if sandbox:
+                for route, title in (
+                    ("shop", "Shop · Sellable"),
+                    ("studio", "Checkout Studio · Sellable"),
+                    ("try", "Inspector · Sellable"),
+                    ("proof", "Challenge · Sellable"),
+                    ("check", store_title),
+                ):
+                    page.locator(f'nav a[href="#{route}"]').click()
+                    expect_route(route, title)
+            page.locator('nav a[href="#cart"]').click()
+            expect_route("cart", cart_title)
+            page.locator('nav a[href="#batch"]').click()
+            expect_route("cart", "Order review · Sellable")
+            page.locator('nav a[href="#connect"]').click()
+            expect_route("connect", "Integrations · Sellable")
+            page.go_back()
+            expect_route("cart", "Order review · Sellable")
+            page.go_back()
+            expect_route("cart", cart_title)
+
+            # Deep links use the containing section, not their raw hash.
+            page.goto(origin + "#catalog")
+            expect_route("merchant", "Connect a store · Sellable")
+            page.goto(origin + "#community")
+            expect_route("community", "Community · Sellable")
+            page.goto(origin + "#missing-section")
+            expect_route(fallback_pane, fallback_title)
+            if not sandbox:
+                page.goto(origin + "#studio")
+                expect_route("cart", cart_title)
+        finally:
+            browser.close()
