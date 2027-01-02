@@ -602,9 +602,9 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                                  "forbidden_categories", "expires_at")
             if k in rec})
     print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
-    if confirm_over is not None and confirm_over >= budget_paise:
+    if confirm_over is not None and confirm_over > budget_paise:
         print(
-            f"Warning: --confirm-over ({_inr(confirm_over, signed_currency)}) is >= --budget "
+            f"Warning: --confirm-over ({_inr(confirm_over, signed_currency)}) is > --budget "
             f"({_inr(budget_paise, signed_currency)}); the owner will never be asked.",
             file=sys.stderr,
         )
@@ -614,20 +614,21 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
             f"({_inr(budget_paise, signed_currency)}); the price cap has no effect.",
             file=sys.stderr,
         )
-    matching_prices = [
-        p["price_paise"]
-        for p in CATALOG.values()
-        if p["category"] in categories and p["category"] not in forbidden
-    ]
-    if matching_prices:
-        cheapest = min(matching_prices)
-        effective_cap = budget_paise if cap is None else min(budget_paise, cap)
-        if effective_cap < cheapest:
-            print(
-                f"Warning: nothing can be bought; cheapest matching item costs "
-                f"{_inr(cheapest, signed_currency)}.",
-                file=sys.stderr,
-            )
+    if eff_currency == "INR":
+        matching_prices = [
+            p["price_paise"]
+            for p in CATALOG.values()
+            if p["category"] in categories and p["category"] not in forbidden
+        ]
+        if matching_prices:
+            cheapest = min(matching_prices)
+            effective_cap = budget_paise if cap is None else min(budget_paise, cap)
+            if effective_cap < cheapest:
+                print(
+                    f"Warning: nothing can be bought; cheapest matching item costs "
+                    f"{_inr(cheapest, signed_currency)}.",
+                    file=sys.stderr,
+                )
     return 0
 
 

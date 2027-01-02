@@ -88,3 +88,7 @@ def test_mission_new_warns_on_ineffective_price_or_budget_limits(tmp_path) -> No
     r3 = cli(home, "mission", "new", "--budget", "5", "--category", "books")
     assert r3.returncode == 0
     assert "Warning:" in r3.stderr and "nothing can be bought" in r3.stderr
+
+    r4 = cli(home, "mission", "new", "--budget", "100", "--category", "books", "--currency", "USD")
+    assert r4.returncode == 0
+    assert "cheapest matching item" not in r4.stderr

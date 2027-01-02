@@ -332,3 +332,11 @@ def test_normal_mission_has_no_limit_warning(tmp_path) -> None:
     r = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--confirm-over", "500")
     assert r.returncode == 0
     assert "Warning:" not in r.stderr
+
+
+def test_confirm_over_equal_to_budget_does_not_warn(tmp_path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    r = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--confirm-over", "2000")
+    assert r.returncode == 0
+    assert "Warning:" not in r.stderr
