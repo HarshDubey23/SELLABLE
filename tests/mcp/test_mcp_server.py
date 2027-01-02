@@ -2847,3 +2847,44 @@ def test_list_orders_known_empty_mission_and_omitted_mission(setup):
     all_orders = c.call("tools/call", {"name": "list_orders", "arguments": {}})["result"]
     assert all_orders["isError"] is False
     assert [o["order_id"] for o in all_orders["structuredContent"]["orders"]] == [order["order_id"]]
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_doctor_json_private_data(tmp_path, monkeypatch, damaged):
+    import base64
+
+    marker = "fictional-private-mission-text"
+    credential = "fictional-private-api-credential"
+    monkeypatch.setenv("APP_API_KEY", credential)
+    assert cli(tmp_path, "mission", "new", "--budget", "100", "--category",
+               "books", "--intent", marker).returncode == 0
+    key = (tmp_path / "key").read_bytes()
+    if damaged:
+        (tmp_path / "audit.jsonl").write_text(marker + "\n", encoding="utf-8")
+    text = cli(tmp_path, "doctor")
+    result = cli(tmp_path, "doctor", "--json")
+    assert result.returncode == text.returncode == int(damaged)
+    data = json.loads(result.stdout)
+    assert set(data) == {"healthy", "checks"}
+    assert data["healthy"] is not damaged
+    names = ["python_version", "package_version", "sellable_home", "home_writable",
+             "signing_key", "active_missions", "audit_verification"]
+    assert [check["name"] for check in data["checks"]] == names
+    assert all(set(check) == {"name", "ok"} for check in data["checks"])
+    expected = [line.startswith("[PASS]") for line in text.stdout.splitlines()
+                if line.startswith(("[PASS]", "[FAIL]"))]
+    assert [check["ok"] for check in data["checks"]] == expected
+    assert all(type(check["ok"]) is bool for check in data["checks"])
+    for secret in (marker, credential, key.hex(), base64.b64encode(key).decode()):
+        assert secret not in result.stdout + result.stderr
+    assert str(tmp_path) not in result.stdout
+    assert not list(tmp_path.glob(".doctor-write-probe-*"))
+
+
+def test_doctor_json_fresh_install(tmp_path):
+    result = cli(tmp_path, "doctor", "--json")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["healthy"] is True
+    assert all(check["ok"] for check in data["checks"])
+    assert not (tmp_path / "key").exists()
