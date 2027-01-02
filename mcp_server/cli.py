@@ -212,8 +212,14 @@ def _run(argv: list[str]) -> int:
                     version=f"%(prog)s {SERVER_INFO['version']}")
 
     # Show the same summary in the parent listing and the command's own --help.
+    # Every subparser, by its full prog, so a command can report a mistake against its
+    # own usage line instead of the top-level one.
+    parsers: dict[str, argparse.ArgumentParser] = {}
+
     def command(group, name, summary):
-        return group.add_parser(name, help=summary, description=summary)
+        parser = group.add_parser(name, help=summary, description=summary)
+        parsers[parser.prog] = parser
+        return parser
 
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
@@ -325,8 +331,9 @@ def _run(argv: list[str]) -> int:
     if a.cmd == "doctor":
         return _doctor(json_output=a.json)
     if a.cmd == "mission" and a.action == "new":
-        _mission_arguments(ap, a)
-        return _new_mission(ap, a)
+        mission_new = parsers[f"{ap.prog} mission new"]
+        _mission_arguments(mission_new, a)
+        return _new_mission(mission_new, a)
     with store.locked():
         return _local(ap, a)
 

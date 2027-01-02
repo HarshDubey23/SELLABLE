@@ -1,6 +1,7 @@
 """The remote MCP transport (Streamable HTTP), driven over real HTTP like a hosted client would."""
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import os
@@ -1240,3 +1241,109 @@ def test_protocol_version_check_runs_after_origin_and_auth(tmp_path):
         assert st == 400 and "MCP-Protocol-Version" in json.loads(body)["error"]
     finally:
         s.close()
+
+
+def _raw_http(port: int, method: str, path: str, headers: dict[str, str] | None = None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, headers=headers or {})
+        resp = conn.getresponse()
+        return resp.status, resp.headers, resp.read()
+    finally:
+        conn.close()
+
+
+def test_landing_supports_gzip_etag_304_head_and_multiple_hosts(sandbox):
+    # 1. Plain GET without gzip
+    status, headers, raw_body = _raw_http(sandbox.port, "GET", "/", {"Accept-Encoding": "identity"})
+    assert status == 200
+    assert headers.get("Content-Encoding") is None
+    etag = headers.get("ETag")
+    assert etag
+    assert headers.get("Cache-Control") == "no-cache"
+    assert headers.get("Vary") == "Accept-Encoding"
+    assert int(headers["Content-Length"]) == len(raw_body)
+
+    # gzip;q=0 must also serve uncompressed HTML
+    st_q0, h_q0, body_q0 = _raw_http(sandbox.port, "GET", "/", {"Accept-Encoding": "gzip;q=0, *;q=1"})
+    assert st_q0 == 200
+    assert h_q0.get("Content-Encoding") is None
+    assert body_q0 == raw_body
+
+    # 2. GET with gzip returns smaller compressed payload that decompresses to raw_body
+    st_gz, h_gz, gz_body = _raw_http(sandbox.port, "GET", "/", {"Accept-Encoding": "gzip, deflate"})
+    assert st_gz == 200
+    assert h_gz.get("Content-Encoding") == "gzip"
+    assert h_gz.get("ETag") == etag
+    assert h_gz.get("Cache-Control") == "no-cache"
+    assert h_gz.get("Vary") == "Accept-Encoding"
+    assert len(gz_body) < len(raw_body)
+    assert gzip.decompress(gz_body) == raw_body
+
+    # 3. Matching If-None-Match returns 304 with no body (exact, comma-separated, and strong form)
+    for inm in (etag, f'"other", {etag}', etag.removeprefix("W/"), "*"):
+        st_304, h_304, body_304 = _raw_http(
+            sandbox.port, "GET", "/", {"Accept-Encoding": "gzip", "If-None-Match": inm},
+        )
+        assert st_304 == 304
+        assert body_304 == b""
+        assert h_304.get("Content-Length") is None
+        assert h_304.get("ETag") == etag
+        assert h_304.get("Vary") == "Accept-Encoding"
+
+    # 4. Old/stale ETag returns 200 with full body
+    st_old, h_old, body_old = _raw_http(
+        sandbox.port, "GET", "/", {"Accept-Encoding": "gzip", "If-None-Match": '"stale-etag"'},
+    )
+    assert st_old == 200
+    assert h_old.get("Content-Encoding") == "gzip"
+    assert gzip.decompress(body_old) == raw_body
+
+    # 5. HEAD returns headers with no body (200 and 304)
+    st_head, h_head, head_body = _raw_http(sandbox.port, "HEAD", "/", {"Accept-Encoding": "gzip"})
+    assert st_head == 200
+    assert head_body == b""
+    assert h_head.get("Content-Encoding") == "gzip"
+    assert h_head.get("ETag") == etag
+    assert int(h_head["Content-Length"]) == len(gz_body)
+
+    st_head_304, _, head_304_body = _raw_http(
+        sandbox.port, "HEAD", "/", {"Accept-Encoding": "gzip", "If-None-Match": etag},
+    )
+    assert st_head_304 == 304
+    assert head_304_body == b""
+
+    # 6. Two different Host headers get distinct ETags and rendered URLs
+    st_a, h_a, body_a = _raw_http(
+        sandbox.port, "GET", "/", {"Host": "alpha.example", "Accept-Encoding": "gzip"},
+    )
+    st_b, h_b, body_b = _raw_http(
+        sandbox.port, "GET", "/", {"Host": "beta.example", "Accept-Encoding": "gzip"},
+    )
+    assert st_a == 200 and st_b == 200
+    assert h_a["ETag"] != h_b["ETag"]
+    assert b"https://alpha.example/mcp" in gzip.decompress(body_a)
+    assert b"https://beta.example/mcp" in gzip.decompress(body_b)
+    # Alpha's ETag must not satisfy Beta
+    st_cross, _, _ = _raw_http(
+        sandbox.port, "GET", "/", {"Host": "beta.example", "If-None-Match": h_a["ETag"]},
+    )
+    assert st_cross == 200
+
+    # 7. JSON routes stay unchanged (no gzip or ETag added)
+    for route in ("/health", "/stats"):
+        st_j, h_j, body_j = _raw_http(sandbox.port, "GET", route, {"Accept-Encoding": "gzip"})
+        assert st_j == 200
+        assert h_j.get("Content-Encoding") is None
+        assert h_j.get("ETag") is None
+        assert json.loads(body_j)
+
+
+def test_landing_payload_cache_is_bounded():
+    from mcp_server import http_server as hs
+
+    hs._landing_payload.cache_clear()
+    for i in range(hs.LANDING_CACHE_SIZE + 10):
+        hs._landing_payload(f"host-{i}.example", True)
+    assert hs._landing_payload.cache_info().currsize == hs.LANDING_CACHE_SIZE
+

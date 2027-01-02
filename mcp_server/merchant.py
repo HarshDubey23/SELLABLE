@@ -13,6 +13,7 @@ from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from apps.api.gateway.currency import currency_minor_digits, format_money, is_valid_currency
 from mcp_server import server, sources, store
 from mcp_server._http import ThreadingHTTPServer, discard_body
 from mcp_server.http_server import parse_protocol_version, unsupported_protocol_version_error
@@ -33,15 +34,45 @@ def transaction():
 _SNAPSHOT_ERROR = "Snapshot or policy changed, or state missing. Use a new private data directory."
 
 
+def _catalog_currency(catalog):
+    """Return the validated single currency code for a catalog (omitted means INR)."""
+    currencies = set()
+    for sku, product in catalog.items():
+        if not isinstance(product, dict):
+            raise ValueError(f"SKU {sku!r} must be a mapping")
+        raw = product.get("currency", "INR")
+        if not is_valid_currency(raw):
+            raise ValueError(f"SKU {sku!r} has unsupported currency {raw!r}")
+        currencies.add(raw)
+    if len(currencies) > 1:
+        joined = ", ".join(sorted(currencies))
+        raise ValueError(f"catalog mixes currencies ({joined}); all products must share one currency")
+    return next(iter(currencies), "INR")
+
+
 def _snapshot_changes(previous, current):
     old, old_budget, old_allowed, old_forbidden, old_hours = previous
     new, budget, allowed, forbidden, hours = current
     changes = []
 
-    def price(value):
-        if type(value) is int:
-            whole, fraction = divmod(value, 100)
-            return f"INR {whole}.{fraction:02d}"
+    def catalog_label(catalog):
+        codes = {
+            p.get("currency", "INR")
+            for p in catalog.values()
+            if isinstance(p, dict) and is_valid_currency(p.get("currency", "INR"))
+        }
+        return next(iter(codes)) if len(codes) == 1 else "INR"
+
+    old_currency = catalog_label(old)
+    new_currency = catalog_label(new)
+
+    def price(value, code):
+        if type(value) is int and is_valid_currency(code):
+            digits = currency_minor_digits(code)
+            if digits == 0:
+                return f"{code} {value}"
+            whole, fraction = divmod(value, 10 ** digits)
+            return f"{code} {whole}.{fraction:0{digits}d}"
         return repr(value)
 
     for sku in sorted(old.keys() - new.keys()):
@@ -53,8 +84,10 @@ def _snapshot_changes(previous, current):
         if before == after:
             continue
         fields = []
-        if before.get("price_paise") != after.get("price_paise"):
-            fields.append(f"price {price(before.get('price_paise'))} -> {price(after.get('price_paise'))}")
+        if before.get("price_paise") != after.get("price_paise") or before.get("currency", "INR") != after.get("currency", "INR"):
+            before_cur = before.get("currency", "INR")
+            after_cur = after.get("currency", "INR")
+            fields.append(f"price {price(before.get('price_paise'), before_cur)} -> {price(after.get('price_paise'), after_cur)}")
         if before.get("stock") != after.get("stock"):
             fields.append(f"stock {before.get('stock')!r} -> {after.get('stock')!r}")
         if before.get("category") != after.get("category"):
@@ -64,8 +97,8 @@ def _snapshot_changes(previous, current):
         if not fields:
             fields.append("other product fields changed")
         changes.append(f"SKU {sku!r}: " + "; ".join(fields))
-    if old_budget != budget:
-        changes.append(f"budget INR {old_budget} -> INR {budget}")
+    if old_budget != budget or old_currency != new_currency:
+        changes.append(f"budget {old_currency} {old_budget} -> {new_currency} {budget}")
     if old_allowed != allowed:
         changes.append(f"allowed categories {old_allowed!r} -> {allowed!r}")
     if old_forbidden != forbidden:
@@ -101,6 +134,9 @@ def initialize_store(products, budget, allowed, forbidden, hours):
     categories = {p["category"] for p in products.values()}
     if not products:
         raise ValueError("catalog is empty: no products")
+    currency = _catalog_currency(products)
+    signed_currency = None if currency == "INR" else currency
+    scale = 10 ** currency_minor_digits(currency)
     store.validate_mission_bounds(budget, hours)
     if not allowed:
         raise ValueError("at least one --allow category is required")
@@ -142,11 +178,13 @@ def initialize_store(products, budget, allowed, forbidden, hours):
         else:
             db.execute("INSERT INTO snapshot(hash, config) VALUES(?, ?)", (fingerprint, config))
             store.new_mission(intent="Merchant review: " + ", ".join(allowed),
-                              budget_paise=budget * 100, allowed=allowed, forbidden=forbidden, hours=hours)
+                              budget_paise=budget * scale, allowed=allowed, forbidden=forbidden,
+                              hours=hours, currency=signed_currency)
 
 
 def reviews():
     rows = []
+    missions = store.missions()
     for aid, a in store.approvals().items():
         state = a.get("review", "PENDING")
         if a["used"]:
@@ -154,7 +192,10 @@ def reviews():
         elif time.time() >= a["expires_at"] and state != "DENIED":
             state = "EXPIRED"
         items = [{"sku": s, "name": server.CATALOG[s]["name"], "qty": q} for s, q in a["items"]]
+        currency = (missions.get(a["mission_id"]) or {}).get("currency") or "INR"
         rows.append(dict(id=aid, state=state, items=items, amount=a["amount_paise"],
+                         currency=currency, minor_digits=currency_minor_digits(currency),
+                         formatted_amount=format_money(a["amount_paise"], currency),
                          mission=a["mission_id"], expires=a["expires_at"]))
     return {"reviews": rows[::-1], "orders": list(store.orders().values()), "audit": store.verify_audit()}
 
