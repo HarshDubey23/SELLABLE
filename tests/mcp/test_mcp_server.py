@@ -1962,6 +1962,10 @@ def test_cli_orders_get(setup):
     missing = cli(home, "orders", "get", "missing")
     assert missing.returncode == 1
     assert json.loads(missing.stdout) == {"error": "unknown order missing"}
+    for blank in ["", "   "]:
+        blank_result = cli(home, "orders", "get", blank)
+        assert blank_result.returncode == 1
+        assert json.loads(blank_result.stdout) == {"error": "order id is required"}
     assert cli(home, "orders", "--mission", mid, "get", oid).returncode == 2
 
     for empty in ("", "   "):

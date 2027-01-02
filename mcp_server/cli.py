@@ -695,6 +695,9 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                 _print({"error": "order id is required"})
                 return 1
             from mcp_server.server import tool_get_order
+            if not a.order_id.strip():
+                _print({"error": "order id is required"})
+                return 1
             res = tool_get_order(a.order_id)
             _print(res)
             return 1 if "error" in res else 0
