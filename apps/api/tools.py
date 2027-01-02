@@ -241,18 +241,30 @@ async def tool_search(query: str | None = None,
     }
 
 
+def resolve_sku(sku: str) -> str | None:
+    """The catalog's spelling of a product code, ignoring case and surrounding spaces.
+
+    The MCP tools already match this way; the API used to be exact.
+    """
+    wanted = (sku or "").strip().casefold()
+    if not wanted:
+        return None
+    return next((code for code in CATALOG if code.casefold() == wanted), None)
+
+
 @router.get("/tools/get_product/{sku}")
 async def tool_get_product(sku: str):
     """Full product detail. Descriptions may contain injection payloads —
     intentional. The gateway is the defense, not the LLM."""
-    p = CATALOG.get(sku)
+    resolved = resolve_sku(sku)
+    p = CATALOG.get(resolved) if resolved else None
     if not p:
         raise HTTPException(404, detail={
             "ok": False,
             "error": {"error_code": "SKU_NOT_FOUND", "rule_id": None,
                       "message": f"unknown sku {sku}", "retryable": False,
                       "hint": "use /tools/search_products to list valid skus"}})
-    return {"sku": sku, **p,
+    return {"sku": resolved, **p,
             "price_display": Money.from_paise(p["price_paise"]).format_inr(),
             "in_stock": p.get("stock", 0) > 0}
 

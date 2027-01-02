@@ -454,13 +454,14 @@ def search(query: str = "", category=None, max_price_paise=None,
     attribute format: "key:value" (e.g., "skill_level:intermediate")
     """
     q = (query or "").lower().strip()
+    wanted_category = category.strip().casefold() if isinstance(category, str) else None
     attr_key, attr_val = None, None
     if attribute and ":" in attribute:
         attr_key, attr_val = attribute.split(":", 1)
 
     out = []
     for sku, p in CATALOG.items():
-        if category and p["category"] != category:
+        if wanted_category and p["category"].casefold() != wanted_category:
             continue
         if max_price_paise is not None and p["price_paise"] > max_price_paise:
             continue
