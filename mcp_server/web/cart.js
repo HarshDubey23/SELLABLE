@@ -283,7 +283,7 @@
     }else if(extra){
       rule='R2_FORBIDDEN';reason=extra.sku+' is outside the allowed category.';
     }else if(short){
-      rule='STOCK';reason='Only '+short.stock+' units available for '+short.sku+'.';
+      rule='STOCK';reason='Only '+short.stock+(short.stock===1?' unit':' units')+' available for '+short.sku+'.';
     }
     return {items,lines,valid,total,extra,short,rule,reason};
   }
