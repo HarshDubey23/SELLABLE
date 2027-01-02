@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import time
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -124,12 +125,12 @@ def _snapshot_error(saved_hash, saved_config, config):
     return "Snapshot or policy changed. Use a new private data directory.\n" + "\n".join(lines)
 
 
-def initialize(products, budget, allowed, forbidden, hours):
-    initialize_store(products, budget, allowed, forbidden, hours)
+def initialize(products, budget, allowed, forbidden, hours, *, now=None):
+    initialize_store(products, budget, allowed, forbidden, hours, now=now)
     server.CATALOG = products
 
 
-def initialize_store(products, budget, allowed, forbidden, hours):
+def initialize_store(products, budget, allowed, forbidden, hours, *, now=None):
     """Prepare the snapshot without changing the process catalog during replay."""
     categories = {p["category"] for p in products.values()}
     if not products:
@@ -168,8 +169,21 @@ def initialize_store(products, budget, allowed, forbidden, hours):
             db.execute("ALTER TABLE snapshot ADD COLUMN config TEXT")
         saved = db.execute("SELECT hash, config FROM snapshot").fetchone()
         if saved:
-            if not store.key() or not store.missions():
+            missions = store.missions()
+            if not store.key() or not missions:
                 raise ValueError("Merchant state missing: signing key or mission. Use a new private data directory.")
+            try:
+                expires_at = max(int(mission["expires_at"]) for mission in missions.values())
+            except (KeyError, TypeError, ValueError):
+                raise ValueError(
+                    "Merchant state missing: mission expiry. Use a new private data directory."
+                ) from None
+            if expires_at <= (time.time() if now is None else now):
+                expired_at = datetime.fromtimestamp(expires_at, UTC).isoformat()
+                raise ValueError(
+                    f"Mission expired at {expired_at} ({expires_at}). "
+                    "Use a new private data directory; restarting does not extend the signed mission."
+                )
             if saved[0] != fingerprint:
                 raise ValueError(_snapshot_error(saved[0], saved[1], config))
             store.audit_entries()

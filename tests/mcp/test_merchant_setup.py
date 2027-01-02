@@ -650,6 +650,31 @@ def test_snapshot_missing_state_has_own_error(snapshot_products, missing):
         assert db.execute("SELECT hash, config FROM snapshot").fetchone() == saved
 
 
+def test_restart_refuses_expired_mission_without_extending_it(snapshot_products):
+    products = snapshot_products
+    merchant.initialize(products, 1000, ["office"], [], 1)
+    with merchant.transaction():
+        missions = merchant.store.missions()
+        mission, = missions.values()
+    expires_at = mission["expires_at"]
+
+    # A valid restart before expiry reuses the same signed mission.
+    merchant.initialize(products, 1000, ["office"], [], 1, now=expires_at - 1)
+    with merchant.transaction():
+        assert merchant.store.missions() == missions
+
+    for hours in (1, 48):
+        with pytest.raises(ValueError) as caught:
+            merchant.initialize(products, 1000, ["office"], [], hours, now=expires_at + 1)
+        message = str(caught.value)
+        assert "Mission expired at " in message
+        assert f"({expires_at})" in message
+        assert "new private data directory" in message
+        assert "Snapshot or policy changed" not in message
+    with merchant.transaction():
+        assert merchant.store.missions() == missions
+
+
 def test_snapshot_reports_ten_changes_and_omitted_count(snapshot_products):
     products = snapshot_products
     merchant.initialize(products, 1000, ["office"], [], 24)
