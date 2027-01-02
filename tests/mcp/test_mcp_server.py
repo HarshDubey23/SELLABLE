@@ -1001,6 +1001,17 @@ def test_resources_are_advertised_and_listed(setup):
     assert all(r["name"] and r["mimeType"] == "application/json" for r in resources)
 
 
+def test_mission_resource_template_can_be_filled_and_read(setup):
+    c, mid, _ = setup
+    template, = c.call("resources/templates/list")["result"]["resourceTemplates"]
+    assert template["uriTemplate"] == "sellable://missions/{mission_id}"
+    assert template["name"] and template["title"] and template["description"]
+    assert template["mimeType"] == "application/json"
+
+    uri = template["uriTemplate"].replace("{mission_id}", mid)
+    assert read_resource(c, uri)["mission_id"] == mid
+
+
 def test_resources_return_the_same_data_as_the_tools(setup):
     c, mid, _ = setup
     assert read_resource(c, "sellable://policy") == c.tool("get_policy")
