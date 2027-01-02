@@ -213,4 +213,21 @@ await connectAndCall(
   },
 );
 
+// Test 7: Endpoint and token errors name the problem without leaking the token.
+for (const [token, url, expected] of [
+  ['test-token', 'http://localhost:8795/mcp', 'Expected a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp'],
+  ['test-token', 'http://127.0.0.1:8795/mcp/', 'Expected a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp'],
+  ['test-token', 'https://127.0.0.1:8795/mcp', 'Expected a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp'],
+  ['', 'http://127.0.0.1:8795/mcp', 'Provide a non-empty agent token'],
+]) {
+  await assert.rejects(
+    () => Sellable.connect(token, url),
+    error => {
+      assert.equal(error.message, expected);
+      assert.ok(!error.message.includes(token) || token === '', 'token must not be echoed');
+      return true;
+    },
+  );
+}
+
 console.log('All TypeScript SDK unit tests passed.');

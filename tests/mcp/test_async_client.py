@@ -17,16 +17,18 @@ from mcp_server.client import AsyncClient, Client, _validate_endpoint
 @pytest.mark.parametrize("url", [
     "https://127.0.0.1:8795/mcp",
     "http://localhost:8795/mcp",
+    "http://127.0.0.1:8795/mcp/",
     "http://127.0.0.1:8795/other",
     "http://user@127.0.0.1:8795/mcp",
     "http://:pw@127.0.0.1:8795/mcp",
     "http://127.0.0.1:8795/mcp?a=1",
     "http://127.0.0.1:8795/mcp#x",
 ])
-def test_clients_reject_non_private_endpoints(client_cls, url):
+def test_clients_reject_non_private_endpoints_with_accepted_form(client_cls, url):
     with pytest.raises(ValueError) as exc_info:
         client_cls("s3cret-token", url)
-    assert str(exc_info.value) == "Provide a private loopback merchant endpoint and an agent token"
+    assert str(exc_info.value) == "Provide a private loopback merchant endpoint as http://127.0.0.1:PORT/mcp"
+    assert "s3cret-token" not in str(exc_info.value)
 
 
 @pytest.mark.parametrize("port", [8795, 9000])
@@ -44,7 +46,7 @@ def test_the_plain_endpoint_is_accepted_on_any_port(port):
     "secret\x7ftoken",
 ])
 def test_clients_reject_invalid_tokens_without_leaking(client_cls, token):
-    with pytest.raises(ValueError, match="Provide a private loopback merchant endpoint and an agent token") as exc_info:
+    with pytest.raises(ValueError, match="Provide a non-empty ASCII agent token") as exc_info:
         client_cls(token, "http://127.0.0.1:1/mcp")
     if token:
         assert token not in str(exc_info.value)
