@@ -30,6 +30,18 @@ async function runWithFetch(responses, callback) {
   }
 }
 
+async function runWithFailingFetch(error, callback) {
+  globalThis.fetch = async () => {
+    throw error;
+  };
+
+  try {
+    await callback();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 function initializationResponses() {
   return [
     jsonResponse({
@@ -212,5 +224,53 @@ await connectAndCall(
     );
   },
 );
+
+// Test 7: A refused connection must say that no merchant service is running.
+const refusedError = new TypeError('fetch failed', {
+  cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8799'), {code: 'ECONNREFUSED'}),
+});
+
+await runWithFailingFetch(refusedError, async () => {
+  await assert.rejects(
+    Sellable.connect('SECRET_TOKEN', 'http://127.0.0.1:8799/mcp'),
+    error => {
+      assert.equal(
+        error.message,
+        'No merchant service is running at http://127.0.0.1:8799/mcp. Start sellable-merchant and try again.',
+      );
+      assert.equal(error.cause, refusedError);
+      assert.equal(error.message.includes('SECRET_TOKEN'), false);
+      return true;
+    },
+  );
+});
+
+// Test 8: A timeout must remain the original error.
+const timeoutError = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+await runWithFailingFetch(timeoutError, async () => {
+  await assert.rejects(
+    Sellable.connect('test-token'),
+    error => {
+      assert.equal(error, timeoutError);
+      return true;
+    },
+  );
+});
+
+// Test 9: A connection reset must remain the original error.
+const resetError = new TypeError('fetch failed', {
+  cause: Object.assign(new Error('read ECONNRESET'), {code: 'ECONNRESET'}),
+});
+
+await runWithFailingFetch(resetError, async () => {
+  await assert.rejects(
+    Sellable.connect('test-token'),
+    error => {
+      assert.equal(error, resetError);
+      return true;
+    },
+  );
+});
 
 console.log('All TypeScript SDK unit tests passed.');
