@@ -1,5 +1,16 @@
 (() => {
   const sandbox = {{SANDBOX}};
+  const titles = {
+    check: document.title,
+    shop: 'Shop · Sellable',
+    studio: 'Checkout Studio · Sellable',
+    cart: 'Cart Lab · Sellable',
+    connect: 'Integrations · Sellable',
+    try: 'Inspector · Sellable',
+    proof: 'Challenge · Sellable',
+    merchant: 'Connect a store · Sellable',
+    community: 'Community · Sellable',
+  };
   function route() {
     const target = document.getElementById(location.hash.slice(1));
     const batch=location.hash==='#batch';
@@ -10,6 +21,7 @@
     $('#inventoryNote').textContent=batch?'Open your catalog, set a per-order limit and import an order list. Everything stays in this tab.':'Preview a single basket against your inventory. Fix a failed check or export it as a test.';
     const privateOnly = !sandbox && ['check','shop','studio','proof','try'].includes(requested?.id);
     const pane = (privateOnly || !requested) ? $(sandbox ? '#check' : '#cart') : requested;
+    document.title = batch ? 'Order review · Sellable' : titles[pane.id] || titles.check;
     const inventory = !batch && ['cart','merchant'].includes(pane.id);
     for (const section of all('main > section')) {
       section.hidden = section !== pane && !(inventory && ['cart','merchant'].includes(section.id));
