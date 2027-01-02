@@ -24,8 +24,32 @@ aside{font-size:15px;color:#3045ad;margin:18px 0}ul{padding-left:19px}li{margin-
 </main>
 <script>
 const $=s=>document.querySelector(s);
-let token='',busy=false;
+let token='',busy=false,timer=null,lastSummary='',lastQueueKey='';
+const POLL_MS=3000;
 function element(tag,value){const el=document.createElement(tag);el.textContent=value;return el}
+function stopTimer(){clearTimeout(timer);timer=null}
+function schedule(){stopTimer();if(token&&!document.hidden)timer=setTimeout(()=>refresh(undefined,true),POLL_MS)}
+function buildCard(r,auditOk){
+ const card=element('article',''),top=element('div','');top.className='row';
+ card.dataset.id=r.id;card.dataset.key=r.state+':'+auditOk;
+ const cur=r.currency||'INR';
+ const amount=r.formatted_amount||(r.amount/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur});
+ const money=(text,paise)=>text||(paise/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur,minimumFractionDigits:r.minor_digits??2,maximumFractionDigits:r.minor_digits??2});
+ top.append(element('h2',r.state),element('strong',amount));
+ const list=element('ul','');
+ for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+') · '+money(item.formatted_unit,item.unit_paise)+' each · '+money(item.formatted_line,item.line_paise)));
+ card.append(top,element('small',r.mission+' / '+r.id),list,element('p','Expires '+new Date(r.expires*1000).toLocaleString()));
+ if(r.state==='PENDING'&&auditOk){
+  const controls=element('div','');controls.className='row';
+  const items=r.items.map(item=>item.qty+' × '+item.name).join(', ');
+  for(const [label,decision] of [['Approve once','APPROVED'],['Deny','DENIED']]){
+   const b=element('button',label);if(label==='Deny')b.className='deny';
+   b.setAttribute('aria-label',label+': '+items+', '+amount+', order '+r.id);
+   b.onclick=()=>refresh({id:r.id,decision});controls.append(b)
+  }card.append(controls)
+ }
+ return card
+}
 async function call(path,data={}){
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
  if(!response.ok){
@@ -34,41 +58,52 @@ async function call(path,data={}){
  }
  return response.json()
 }
-async function refresh(update){
+async function refresh(update,auto=false){
  if(busy||!token)return;
+ if(update)stopTimer();
  busy=true;
  try{
   if(update)await call('/decide',update);
   const result=await call('/reviews');
   $('form').hidden=true;$('#controls').hidden=false;
   $('details').hidden=false;$('pre').textContent=JSON.stringify(result.orders,null,2);
-  $('#status').textContent=(result.audit.ok?'Audit verified':'Audit damaged')+' · '+result.orders.length+' recorded orders · Updated '+new Date().toLocaleTimeString();
-  const q=$('#queue');q.replaceChildren();
-  if(!result.reviews.length)q.append(element('p','No proposals yet. Connect your agent and submit a basket.'));
-  for(const r of result.reviews){
-   const card=element('article',''),top=element('div','');top.className='row';
-   const cur=r.currency||'INR';
-   const amount=r.formatted_amount||(r.amount/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur});
-   const money=(text,paise)=>text||(paise/10**(r.minor_digits??2)).toLocaleString(cur==='INR'?'en-IN':'en-US',{style:'currency',currency:cur,minimumFractionDigits:r.minor_digits??2,maximumFractionDigits:r.minor_digits??2});
-   top.append(element('h2',r.state),element('strong',amount));
-   const list=element('ul','');
-   for(const item of r.items)list.append(element('li',item.qty+' × '+item.name+' ('+item.sku+') · '+money(item.formatted_unit,item.unit_paise)+' each · '+money(item.formatted_line,item.line_paise)));
-   card.append(top,element('small',r.mission+' / '+r.id),list,element('p','Expires '+new Date(r.expires*1000).toLocaleString()));
-   if(r.state==='PENDING'&&result.audit.ok){
-    const controls=element('div','');controls.className='row';
-    const items=r.items.map(item=>item.qty+' × '+item.name).join(', ');
-    for(const [label,decision] of [['Approve once','APPROVED'],['Deny','DENIED']]){
-     const b=element('button',label);if(label==='Deny')b.className='deny';
-     b.setAttribute('aria-label',label+': '+items+', '+amount+', order '+r.id);
-     b.onclick=()=>refresh({id:r.id,decision});controls.append(b)
-    }card.append(controls)
-   }q.append(card)
+  const summary=(result.audit.ok?'Audit verified':'Audit damaged')+' · '+result.orders.length+' recorded orders';
+  const queueKey=JSON.stringify([result.audit.ok,result.reviews.map(r=>[r.id,r.state])]);
+  if(!auto||summary!==lastSummary||queueKey!==lastQueueKey){
+   $('#status').textContent=summary+' · Updated '+new Date().toLocaleTimeString();
+   lastSummary=summary;lastQueueKey=queueKey;
   }
- }catch(e){$('#status').textContent=e.message}finally{
+  const q=$('#queue');
+  if(!result.reviews.length){
+   if(!q.querySelector('[data-empty]')){const p=element('p','No proposals yet. Connect your agent and submit a basket.');p.dataset.empty='1';q.replaceChildren(p)}
+  }else{
+   q.querySelector('[data-empty]')?.remove();
+   const wanted=new Set(result.reviews.map(r=>r.id));
+   for(const child of [...q.children])if(!wanted.has(child.dataset.id))child.remove();
+   const byId=new Map([...q.children].map(c=>[c.dataset.id,c]));
+   result.reviews.forEach((r,idx)=>{
+    const key=r.state+':'+result.audit.ok;
+    let card=byId.get(r.id);
+    if(!card||card.dataset.key!==key){
+     const next=buildCard(r,result.audit.ok);
+     if(card)card.replaceWith(next);
+     else q.insertBefore(next,q.children[idx]||null);
+     card=next;
+    }else if(q.children[idx]!==card){
+     q.insertBefore(card,q.children[idx]||null);
+    }
+   });
+  }
+ }catch(e){
+  if(e.message==='Review token rejected.'){token='';stopTimer()}
+  $('#status').textContent=e.message;
+ }finally{
   busy=false;
-  if(update)$('#status').focus()
+  if(update)$('#status').focus();
+  schedule();
  }
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTimer();else if(token)refresh(undefined,true)});
 $('form').onsubmit=e=>{e.preventDefault();token=$('#key').value;$('#key').value='';refresh()};
-$('#refresh').onclick=()=>refresh();$('#lock').onclick=()=>location.reload();
+$('#refresh').onclick=()=>refresh();$('#lock').onclick=()=>{token='';stopTimer();location.reload()};
 </script></body></html>
