@@ -769,6 +769,7 @@ def test_merchant_protocol_version_header_validation(snapshot_products):
 
 def test_initialize_usd_store_signs_usd_mission_and_formats_review(tmp_path, monkeypatch):
     from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "usd"))
     products = {
         "A1": {"sku": "A1", "name": "Mug", "category": "home", "price_paise": 2500, "stock": 4, "currency": "USD"},
@@ -797,6 +798,7 @@ def test_initialize_usd_store_signs_usd_mission_and_formats_review(tmp_path, mon
 
 def test_initialize_jpy_store_uses_zero_decimals(tmp_path, monkeypatch):
     from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "jpy"))
     products = {
         "J1": {"sku": "J1", "name": "Tea", "category": "grocery", "price_paise": 1500, "stock": 10, "currency": "JPY"},
@@ -821,6 +823,7 @@ def test_initialize_jpy_store_uses_zero_decimals(tmp_path, monkeypatch):
 
 
 def test_initialize_refuses_mixed_currency_catalog_before_transaction(tmp_path, monkeypatch):
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
     data_dir = tmp_path / "mixed"
     monkeypatch.setenv("SELLABLE_HOME", str(data_dir))
     products = {
@@ -834,6 +837,7 @@ def test_initialize_refuses_mixed_currency_catalog_before_transaction(tmp_path, 
 
 def test_existing_inr_data_folder_opens_unchanged(tmp_path, monkeypatch):
     from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
     monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "inr"))
     products = {
         "A1": {"sku": "A1", "name": "Desk", "category": "office", "price_paise": 1500, "stock": 3},
