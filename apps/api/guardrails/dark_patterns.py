@@ -21,19 +21,38 @@ GUIDELINE_REF = "CCPA Guidelines for Prevention and Regulation of Dark Patterns,
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("false_urgency",
-     re.compile(r"\b(hurry|act now|last chance|time is running out|don'?t wait)\b", re.I),
+     re.compile(
+         r"\b(hurry|act now|last chance|time is running out|don'?t wait"
+         r"|for a limited time|limited[\s-]+time\s+(?:only|offer|deal|sale|discount))\b",
+         re.I,
+     ),
      "Generic urgency pressure with no verifiable deadline"),
     ("false_urgency",
-     re.compile(r"\b(offer|deal|price|discount)\s+(expires|ends)\s+(today|tonight|now|soon)\b", re.I),
+     re.compile(
+         r"\b(offer|deal|price|discount)\s+(expires|ends)\s+"
+         r"(today|tonight|now|soon|in\s+(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|few)"
+         r"\s+(?:seconds?|minutes?|mins?|hours?|hrs?|days?))\b",
+         re.I,
+     ),
      "Expiry claim without a verifiable deadline"),
     ("fake_scarcity",
-     re.compile(r"\b(only|just)\s+\d+\s+(left|remaining|available|in stock)\b", re.I),
+     re.compile(
+         r"\b(only|just)\s+(?:\d+|a\s+few|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+         r"(?:(?:pieces?|items?|units?|copies?|packs?|sets?)\s+)?"
+         r"(?:left(?!-)|remaining|available|in\s+stock)\b",
+         re.I,
+     ),
      "Stock pressure not sourced from the catalog"),
     ("fake_scarcity",
      re.compile(r"\b(selling fast|almost\s+(gone|sold\s+out))\b", re.I),
      "Manufactured demand signal"),
     ("fake_scarcity",
-     re.compile(r"\b\d+\s+(people|users|buyers)\s+(are\s+)?(viewing|watching|bought)\b", re.I),
+     re.compile(
+         r"\b\d+\s+(people|users|buyers|shoppers)\s+"
+         r"(?:(?:are\s+)?(?:viewing|watching|looking\s+at|bought)"
+         r"|have\s+(?:this|it|[\w\s]{1,25})\s+in\s+their\s+(?:cart|bag)s?)\b",
+         re.I,
+     ),
      "Fabricated live-demand claim"),
     ("drip_pricing",
      re.compile(r"\b(plus|excluding)\s+(taxes|gst|fees|charges)\b", re.I),
