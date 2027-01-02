@@ -51,8 +51,20 @@ runs:
         result = json.loads(proc.stdout)
         line = json.dumps(result)
         print(line)
+        rupees = result["total_paise"] / 100
+        matched = "Yes" if result["matched"] else "No"
+        items = "Pass" if result["same_items"] else "Fail"
+        audit = "Pass" if result["audit_ok"] else "Fail"
+        summary_lines = [
+            "### Cart Replay",
+            "",
+            "| Matched | Decision | Total | Items | Audit |",
+            "| --- | --- | --- | --- | --- |",
+            f"| {matched} | `{result['decision']}` | `₹{rupees:,.2f}` | {items} | {audit} |",
+            "",
+        ]
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            print(line, file=summary)
+            summary.write("\n".join(summary_lines))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
             print("matched=" + json.dumps(result["matched"]), file=outputs)
             print("decision=" + result["decision"], file=outputs)
