@@ -70,6 +70,22 @@ def test_webhook_bad_signature_rejected(client):
     assert detail["error"]["error_code"] == "WEBHOOK_BAD_SIGNATURE"
 
 
+def test_webhook_non_ascii_signature_rejected(client):
+    body = _event()
+    resp = client.post(
+        "/webhook",
+        content=body,
+        headers=[
+            (b"content-type", b"application/json"),
+            (b"x-razorpay-signature", b"bad\xe9sig"),
+            (b"x-razorpay-event-id", b"evt-non-ascii"),
+        ],
+    )
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert detail["error"]["error_code"] == "WEBHOOK_BAD_SIGNATURE"
+
+
 def test_webhook_duplicate_is_idempotent(client):
     secret = os.environ["RAZORPAY_WEBHOOK_SECRET"]
     body = _event(order_id="ord_dup1")

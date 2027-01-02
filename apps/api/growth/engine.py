@@ -53,6 +53,8 @@ def evaluate_merchant_growth(
     preferred_sku: str | None = None,
 ) -> GrowthEvaluationResult:
     """Execute strategic merchant growth analysis: intent -> discovery -> bundling -> gateway check."""
+    if preferred_sku is not None and preferred_sku not in CATALOG:
+        raise ValueError(f"unknown sku {preferred_sku}")
     allowed = set(c.lower() for c in (allowed_categories or ["cricket"]))
     intent_lower = intent.lower()
 

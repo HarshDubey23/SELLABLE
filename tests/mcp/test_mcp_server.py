@@ -578,7 +578,9 @@ def test_list_missions_and_inspect_agree_on_status(setup):
     expected = {active: "active", exhausted: "exhausted", revoked: "revoked", expired: "expired"}
     listed = json.loads(cli(home, "mission", "list").stdout)["missions"]
     assert {m["mission_id"]: m["status"] for m in listed} == expected
-    assert c.tool("list_missions")["missions"] == listed
+    # The two calls can fall in different minutes, so the countdown may differ.
+    assert ([m | {"expires_in_minutes": 0} for m in c.tool("list_missions")["missions"]]
+            == [m | {"expires_in_minutes": 0} for m in listed])
     for mid, status in expected.items():
         assert json.loads(cli(home, "mission", "inspect", mid).stdout)["status"] == status.upper()
 
@@ -893,6 +895,13 @@ def test_shop_prompt_rejects_invalid_requests(setup):
         params = {"name": "shop-within-mission", "arguments": args}
         assert c.call("prompts/get", params)["error"]["code"] == -32602
     assert c.call("ping")["result"] == {}
+
+
+def test_shop_prompt_accepts_null_arguments(setup):
+    c, _, _ = setup
+    omitted = c.call("prompts/get", {"name": "shop-within-mission"})["result"]
+    params = {"name": "shop-within-mission", "arguments": None}
+    assert c.call("prompts/get", params)["result"] == omitted
 
 
 def read_resource(c: Client, uri: str) -> dict:
@@ -2130,6 +2139,59 @@ def test_doctor_writable_home_reports_writable(tmp_path):
     assert "[PASS] SELLABLE_HOME is writable" in r.stdout
 
 
+def test_doctor_preserves_existing_probe_sentinel_and_cleans_up(tmp_path):
+    sentinel = tmp_path / ".doctor-write-probe"
+    sentinel_bytes = b"pre-existing sentinel\n"
+    sentinel.write_bytes(sentinel_bytes)
+
+    for _ in range(2):
+        r = cli(tmp_path, "doctor")
+        assert r.returncode == 0, r.stderr
+        assert "[PASS] SELLABLE_HOME is writable" in r.stdout
+        assert sentinel.read_bytes() == sentinel_bytes
+        assert list(tmp_path.glob(".doctor-write-probe-*")) == []
+
+
+def test_doctor_cleans_up_probe_on_write_failure(tmp_path, monkeypatch, capsys):
+    import tempfile
+
+    from mcp_server import cli as cli_mod
+
+    sentinel = tmp_path / ".doctor-write-probe"
+    sentinel_bytes = b"pre-existing sentinel\n"
+    sentinel.write_bytes(sentinel_bytes)
+    real_named_temp = tempfile.NamedTemporaryFile
+    created: list[Path] = []
+
+    class _FailingTempFile:
+        def __init__(self, *args, **kwargs):
+            self._inner = real_named_temp(*args, **kwargs)
+            self.name = self._inner.name
+            created.append(Path(self.name))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._inner.close()
+
+        def write(self, _data):
+            raise OSError("simulated write failure")
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    monkeypatch.setattr(cli_mod.tempfile, "NamedTemporaryFile", _FailingTempFile)
+
+    rc = cli_mod._doctor()
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[FAIL] SELLABLE_HOME is not writable" in out
+    assert "Overall status: UNHEALTHY" in out
+    assert len(created) == 1
+    assert not created[0].exists()
+    assert sentinel.read_bytes() == sentinel_bytes
+    assert list(tmp_path.glob(".doctor-write-probe-*")) == []
+
+
 def test_doctor_unwritable_home_reports_failure(tmp_path):
     home_file = tmp_path / "notadir"
     home_file.write_text("x", encoding="utf-8")
@@ -2738,3 +2800,98 @@ def test_invalid_ids_through_tools_call(tmp_path):
         unknown = _call_mcp("get_order", {"order_id": "ord_missing"})["result"]
         assert unknown["structuredContent"] == {"error": "unknown order ord_missing"}
         assert _call_mcp("list_orders", {})["result"]["structuredContent"] == {"orders": []}
+
+
+@pytest.mark.parametrize("raw_id", ["m_nope", " m_nope ", "\tm_nope\n"])
+def test_list_orders_rejects_unknown_mission_id(setup, raw_id):
+    c, _, _ = setup
+    resp = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": raw_id}})
+    result = resp["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": "unknown mission m_nope"}
+
+
+@pytest.mark.parametrize("pad", [" {} ", "\t{}\t", "\n{}\n", *[f"{s}{{}}{s}" for s in INVISIBLE_SPACES]])
+def test_list_orders_ignores_spaces_around_valid_mission_id(setup, pad):
+    c, mid, _ = setup
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    order = c.tool("place_order", approval_id=proposal["approval_id"])
+
+    exact = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid}})["result"]
+    assert exact["isError"] is False
+    assert [o["order_id"] for o in exact["structuredContent"]["orders"]] == [order["order_id"]]
+
+    padded = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": pad.format(mid)}})["result"]
+    assert padded["isError"] is False
+    assert padded["structuredContent"] == exact["structuredContent"]
+
+
+def test_list_orders_does_not_trim_zero_width_space(setup):
+    c, mid, _ = setup
+    zw = f"\u200b{mid}\u200b"
+    result = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": zw}})["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": f"unknown mission {zw}"}
+
+
+def test_list_orders_known_empty_mission_and_omitted_mission(setup):
+    c, mid, home = setup
+    empty_res = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid}})["result"]
+    assert empty_res["isError"] is False
+    assert empty_res["structuredContent"] == {"orders": []}
+
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    order = c.tool("place_order", approval_id=proposal["approval_id"])
+
+    r2 = cli(home, "mission", "new", "--budget", "500", "--category", "books")
+    assert r2.returncode == 0, r2.stderr
+    mid2 = json.loads(r2.stdout)["mission_id"]
+
+    still_empty = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid2}})["result"]
+    assert still_empty["isError"] is False
+    assert still_empty["structuredContent"] == {"orders": []}
+
+    all_orders = c.call("tools/call", {"name": "list_orders", "arguments": {}})["result"]
+    assert all_orders["isError"] is False
+    assert [o["order_id"] for o in all_orders["structuredContent"]["orders"]] == [order["order_id"]]
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_doctor_json_private_data(tmp_path, monkeypatch, damaged):
+    import base64
+
+    marker = "fictional-private-mission-text"
+    credential = "fictional-private-api-credential"
+    monkeypatch.setenv("APP_API_KEY", credential)
+    assert cli(tmp_path, "mission", "new", "--budget", "100", "--category",
+               "books", "--intent", marker).returncode == 0
+    key = (tmp_path / "key").read_bytes()
+    if damaged:
+        (tmp_path / "audit.jsonl").write_text(marker + "\n", encoding="utf-8")
+    text = cli(tmp_path, "doctor")
+    result = cli(tmp_path, "doctor", "--json")
+    assert result.returncode == text.returncode == int(damaged)
+    data = json.loads(result.stdout)
+    assert set(data) == {"healthy", "checks"}
+    assert data["healthy"] is not damaged
+    names = ["python_version", "package_version", "sellable_home", "home_writable",
+             "signing_key", "active_missions", "audit_verification"]
+    assert [check["name"] for check in data["checks"]] == names
+    assert all(set(check) == {"name", "ok"} for check in data["checks"])
+    expected = [line.startswith("[PASS]") for line in text.stdout.splitlines()
+                if line.startswith(("[PASS]", "[FAIL]"))]
+    assert [check["ok"] for check in data["checks"]] == expected
+    assert all(type(check["ok"]) is bool for check in data["checks"])
+    for secret in (marker, credential, key.hex(), base64.b64encode(key).decode()):
+        assert secret not in result.stdout + result.stderr
+    assert str(tmp_path) not in result.stdout
+    assert not list(tmp_path.glob(".doctor-write-probe-*"))
+
+
+def test_doctor_json_fresh_install(tmp_path):
+    result = cli(tmp_path, "doctor", "--json")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["healthy"] is True
+    assert all(check["ok"] for check in data["checks"])
+    assert not (tmp_path / "key").exists()

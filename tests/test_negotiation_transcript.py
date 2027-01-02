@@ -95,6 +95,36 @@ def test_no_recorded_price_ever_escapes_the_merchant_bounds(client):
                 f"[{FLOOR}, {CEILING}] — the bounds layer did not hold")
 
 
+def test_qty_greater_than_one_keeps_all_offers_within_per_unit_bounds(client):
+    """With qty=2, turn-1 merchant offer stays at per-unit ceiling and all offers stay in [FLOOR, CEILING]."""
+    nid = _start(client, qty=2)
+    client.post(f"/negotiation/{nid}/run", json={"llm_enabled": False})
+
+    r = client.get(f"/negotiation/{nid}/transcript")
+    assert r.status_code == 200
+    t = r.json()
+
+    assert t["qty"] == 2
+    assert t["turns"], "a completed negotiation has turns"
+
+    turn1_merchant = t["turns"][0]["merchant_offer"]
+    assert turn1_merchant is not None
+    assert turn1_merchant["price_paise"] == CEILING
+    assert turn1_merchant["raw_price_paise"] == CEILING
+    assert turn1_merchant["clamped"] is False
+    assert turn1_merchant["qty"] == 2
+
+    for turn in t["turns"]:
+        for side in ("buyer_offer", "merchant_offer"):
+            offer = turn.get(side)
+            if offer is None:
+                continue
+            assert FLOOR <= offer["price_paise"] <= CEILING, (
+                f"{side} recorded {offer['price_paise']} outside "
+                f"[{FLOOR}, {CEILING}] for qty=2")
+            assert offer["qty"] == 2
+
+
 def test_clamped_turn_count_matches_the_offers(client):
     nid = _start(client)
     client.post(f"/negotiation/{nid}/run", json={"llm_enabled": False})

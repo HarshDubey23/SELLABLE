@@ -26,7 +26,9 @@ def verify_mission(canonical_blob: object, signature: str) -> bool:
         return False  # fail-closed: no key or missing signature, no trust
     raw_str = dumps(canonical_blob)
     expected = hmac.new(key.encode("utf-8"), raw_str.encode("utf-8"), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
+    return hmac.compare_digest(
+        expected.encode("utf-8"), signature.encode("utf-8", "surrogatepass")
+    )
 
 
 def sign_mission(canonical_blob: object) -> str:

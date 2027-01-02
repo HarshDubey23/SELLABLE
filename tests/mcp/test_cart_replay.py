@@ -114,3 +114,201 @@ def test_duplicate_keys_are_rejected(tmp_path, text):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(InputError, match="duplicate key"):
         read_json(path)
+
+
+EXPLAINED = [
+    # a changed quantity also moves the total away from the baseline
+    ({}, [{"sku": "PAD-21", "qty": 5}, {"sku": "INK-11", "qty": 1}], ["same_items", "total_paise"]),
+    ({"expected": "PENDING"}, None, ["decision"]),
+    ({"total_paise": 1}, None, ["total_paise"]),
+    ({"expected": "PENDING", "total_paise": 1}, [{"sku": "PAD-21", "qty": 5}],
+     ["same_items", "decision", "total_paise"]),
+    ({}, None, []),
+]
+
+
+@pytest.mark.parametrize(("changes", "proposal", "mismatches"), EXPLAINED)
+def test_explain_names_the_failed_comparisons(tmp_path, changes, proposal, mismatches):
+    case = json.loads((ROOT / "examples/cart.json").read_text(encoding="utf-8"))
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps({**case, **changes}), encoding="utf-8")
+    command = [sys.executable, "-m", "mcp_server.replay", str(path)]
+    if proposal is not None:
+        (tmp_path / "proposal").write_text(json.dumps(proposal), encoding="utf-8")
+        command += ["--proposal", str(tmp_path / "proposal")]
+    plain = subprocess.run(command, cwd=ROOT, capture_output=True, check=False)
+    explained = subprocess.run([*command, "--explain"], cwd=ROOT, capture_output=True, check=False)
+    assert plain.returncode == explained.returncode == int(bool(mismatches)), explained.stderr
+    default = json.loads(plain.stdout)
+    assert "mismatches" not in default
+    assert json.loads(explained.stdout) == {**default, "mismatches": mismatches}
+
+
+def test_explain_a_same_price_substitution():
+    result = subprocess.run([sys.executable, "-m", "mcp_server.replay", "examples/cart-substitution.json",
+                             "--proposal", "examples/agent-substitution.json", "--explain"],
+                            cwd=ROOT, capture_output=True, check=False)
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["mismatches"] == ["same_items"]
+    assert b"INK" not in result.stdout
+
+
+def test_explain_reports_a_failed_audit(monkeypatch):
+    from mcp_server import replay
+
+    monkeypatch.setattr(replay.store, "verify_audit", lambda: {"ok": False})
+    case = json.loads((ROOT / "examples/cart.json").read_text(encoding="utf-8"))
+    assert replay.replay(case, explain=True)["mismatches"] == ["audit_ok"]
+
+SCHEMA_PATH = ROOT / "docs" / "cart-v1.schema.json"
+FIXTURE_PATHS = (
+    ROOT / "examples" / "cart.json",
+    ROOT / "examples" / "cart-substitution.json",
+    ROOT / "examples" / "cart-cases" / "at-limit.json",
+    ROOT / "examples" / "cart-cases" / "over-budget.json",
+)
+
+
+def _cart_validator():
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+@pytest.mark.parametrize("fixture_path", FIXTURE_PATHS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_cart_schema_accepts_example_fixtures(fixture_path):
+    validator = _cart_validator()
+    case = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert list(validator.iter_errors(case)) == []
+
+
+@pytest.mark.parametrize("qty", [1, 50])
+def test_cart_schema_accepts_boundary_quantities(qty):
+    validator = _cart_validator()
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["items"][0]["qty"] = qty
+    assert list(validator.iter_errors(case)) == []
+
+
+def _mutate(case, fn):
+    import copy
+
+    updated = copy.deepcopy(case)
+    fn(updated)
+    return updated
+
+
+@pytest.mark.parametrize(("name", "mutator"), [
+    ("missing_required_field", lambda c: c.pop("expected")),
+    ("extra_top_level_key", lambda c: c.update(extra=True)),
+    ("extra_item_key", lambda c: c["items"][0].update(price=0)),
+    ("boolean_qty_true", lambda c: c["items"][0].update(qty=True)),
+    ("boolean_qty_false", lambda c: c["items"][0].update(qty=False)),
+    ("qty_zero", lambda c: c["items"][0].update(qty=0)),
+    ("qty_fifty_one", lambda c: c["items"][0].update(qty=51)),
+    ("allowed_leading_space", lambda c: c.update(allowed=" office")),
+    ("allowed_trailing_space", lambda c: c.update(allowed="office ")),
+    ("invalid_expected_enum", lambda c: c.update(expected="APPROVED")),
+    ("catalog_zero_price", lambda c: c["catalog"][0].update(price_paise=0)),
+    ("catalog_negative_stock", lambda c: c["catalog"][0].update(stock=-1)),
+])
+def test_cart_schema_rejects_malformed_fixtures(name, mutator):
+    from mcp_server.replay import InputError, replay
+
+    validator = _cart_validator()
+    base = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    invalid = _mutate(base, mutator)
+    assert list(validator.iter_errors(invalid)), f"schema accepted invalid case: {name}"
+    with pytest.raises(InputError):
+        replay(invalid)
+
+
+@pytest.mark.parametrize(("catalog_sku", "item_sku"), [
+    ("PAD-21", "pad-21"),
+    ("PAD-21", " PAD-21 "),
+    ("pad-21", "pad-21"),
+    (" PAD-21 ", " PAD-21 "),
+])
+def test_replay_normalizes_fixture_item_skus(monkeypatch, catalog_sku, item_sku):
+    from mcp_server import replay, server
+
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["catalog"][0]["sku"] = catalog_sku
+    case["items"][0]["sku"] = item_sku
+    received = []
+    propose = server.tool_propose_purchase
+
+    def record_propose(mid, items):
+        received.append(items)
+        return propose(mid, items)
+
+    monkeypatch.setattr(server, "tool_propose_purchase", record_propose)
+    result = replay.replay(case)
+    assert result["matched"] and result["same_items"] and result["audit_ok"]
+    assert case["items"][0]["sku"] == item_sku
+    assert received == [[{"sku": "PAD-21", "qty": 4}, {"sku": "INK-11", "qty": 1}]]
+
+
+@pytest.mark.parametrize(("fixture_sku", "proposal_sku"), [
+    ("PAD-21", "pad-21"),
+    ("PAD-21", " PAD-21 "),
+    ("pad-21", " PAD-21 "),
+])
+def test_replay_normalizes_proposal_item_skus(monkeypatch, fixture_sku, proposal_sku):
+    from mcp_server import replay, server
+
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["items"][0]["sku"] = fixture_sku
+    proposal = [{"sku": proposal_sku, "qty": 4}, {"sku": "INK-11", "qty": 1}]
+    received = []
+    propose = server.tool_propose_purchase
+
+    def record_propose(mid, items):
+        received.append(items)
+        return propose(mid, items)
+
+    monkeypatch.setattr(server, "tool_propose_purchase", record_propose)
+    result = replay.replay(case, proposal)
+    assert result["matched"] and result["same_items"] and result["audit_ok"]
+    assert case["items"][0]["sku"] == fixture_sku
+    assert proposal[0]["sku"] == proposal_sku
+    assert received == [[{"sku": "PAD-21", "qty": 4}, {"sku": "INK-11", "qty": 1}]]
+
+
+@pytest.mark.parametrize("target", ["items", "proposal"])
+def test_replay_rejects_case_variant_duplicate_skus(target):
+    from mcp_server.replay import InputError, replay
+
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    basket = [{"sku": "pad-21", "qty": 1}, {"sku": "PAD-21", "qty": 1}]
+    proposal = None
+    if target == "items":
+        case["items"] = basket
+    else:
+        proposal = basket
+    with pytest.raises(InputError, match=rf"{target}, row 2: sku must be unique") as exc_info:
+        replay(case, proposal)
+    assert "pad-21" not in str(exc_info.value) and "PAD-21" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("bad_sku", ["UNKNOWN", "   ", 123, None, ["PAD-21"]])
+def test_replay_rejects_invalid_item_skus(bad_sku):
+    from mcp_server.replay import InputError, replay
+
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["items"][0]["sku"] = bad_sku
+    with pytest.raises(InputError, match=r"items, row 1: sku"):
+        replay(case)
+
+
+@pytest.mark.parametrize("bad_qty", [0, 51, True])
+def test_replay_rejects_invalid_item_quantities_with_normalized_sku(bad_qty):
+    from mcp_server.replay import InputError, replay
+
+    case = json.loads((ROOT / "examples" / "cart.json").read_text(encoding="utf-8"))
+    case["items"][0] = {"sku": " pad-21 ", "qty": bad_qty}
+    with pytest.raises(InputError, match=r"items, row 1: qty"):
+        replay(case)
+

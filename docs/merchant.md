@@ -76,6 +76,25 @@ if proposal["decision"] == "PENDING":
     print(client.orders(), client.audit())
 ```
 
+To walk the whole catalog instead of one page, `iter_products` fetches each
+page only as you advance, keeps the same filters on every page, and stops at
+the last page. Breaking out early makes no further request:
+
+```python
+for product in client.iter_products("notebook", category="stationery", max_results=2):
+    print(product["sku"])
+```
+
+The async client has the matching helper:
+
+```python
+from mcp_server.client import AsyncClient
+
+async_client = AsyncClient(os.environ["SELLABLE_AGENT_TOKEN"])
+async for product in async_client.iter_products("notebook", max_results=2):
+    print(product["sku"])
+```
+
 ## TypeScript client
 
 Use Node 22, with the agent token in its server environment. Build with `cd sdk/typescript`, `npm ci --ignore-scripts` and `npm run build`. Run this as an ES module from that directory. The client ships in the repository with TypeScript declarations generated on build.

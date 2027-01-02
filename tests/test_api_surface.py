@@ -109,3 +109,30 @@ def test_get_product(client):
     product = data.get("product", data)
     assert product.get("sku") == "BAT-001"
     assert "price_paise" in product
+
+
+def test_validation_errors_handle_infinity_and_surrogates(client):
+    cases = [
+        ("/discovery/search", '{"query": "x", "budget_paise": Infinity}', "budget_paise"),
+        ("/discovery/search", '{"query": "x", "budget_paise": "\\ud800"}', "budget_paise"),
+        ("/demo/kill-switch", '{"confirm": Infinity}', "confirm"),
+        ("/demo/kill-switch", '{"confirm": "\\ud800"}', "confirm"),
+        ("/growth/evaluate", '{"intent": "x", "budget_paise": Infinity}', "budget_paise"),
+        ("/growth/evaluate", '{"intent": "x", "budget_paise": "\\ud800"}', "budget_paise"),
+    ]
+    for path, raw_body, expected_field in cases:
+        resp = client.post(
+            path,
+            content=raw_body,
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 422, f"{path} returned {resp.status_code}: {resp.text}"
+        detail = resp.json()["detail"]
+        assert isinstance(detail, list) and detail
+        assert any(expected_field in err.get("loc", []) for err in detail)
+        assert all("input" not in err for err in detail)
+
+    # Normal 422 still names the offending field.
+    normal = client.post("/discovery/search", json={"query": "x", "budget_paise": "not-a-number"})
+    assert normal.status_code == 422
+    assert any("budget_paise" in err.get("loc", []) for err in normal.json()["detail"])

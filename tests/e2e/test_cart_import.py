@@ -1,4 +1,6 @@
 """Run with Playwright and Chromium installed, or set PLAYWRIGHT_CHANNEL=chrome."""
+import csv
+import io
 import os
 from pathlib import Path
 
@@ -316,6 +318,163 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         browser.close()
 
 
+def test_order_review_shows_only_net_changes():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+        page.locator("#cap").fill("5000")
+        view = page.locator("#changedOrders")
+
+        def load(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        def edit(order, *buttons):
+            page.get_by_role("button", name=f"Inspect {order}").click()
+            for name in buttons:
+                page.get_by_role("button", name=name, exact=True).click()
+            page.locator("#updateOrder").click()
+            pw.expect(page.locator("#batchResults")).to_be_visible()
+
+        def changes():
+            pw.expect(view.locator("table")).to_be_visible()
+            return [row.split("\t") for row in view.locator("tbody tr").all_inner_texts()]
+
+        load("order_id,sku,qty\nA1,PAD-21,2\nA1,INK-11,1\nA2,PAD-21,1")
+        pw.expect(page.locator("#batchCount")).to_contain_text("2 orders")
+        pw.expect(view).to_be_hidden()
+
+        # Two edits of one order count once, against the imported file.
+        edit("A1", "Increase PAD-21")
+        edit("A1", "Increase PAD-21", "Remove INK-11")
+        pw.expect(view.locator("summary")).to_have_text("1 order differs from the imported file")
+        view.locator("summary").click()
+        assert changes() == [["A1", "PAD-21", "2", "4"], ["A1", "INK-11", "1", "Removed"]]
+
+        # A different order gets a product that it did not have. Undo takes only that back.
+        page.get_by_role("button", name="Inspect A2").click()
+        page.locator("#lookup").fill("INK-11")
+        page.locator("#add").click()
+        page.locator("#updateOrder").click()
+        pw.expect(view.locator("summary")).to_have_text("2 orders differ from the imported file")
+        assert changes()[2:] == [["A2", "INK-11", "Not in order", "1"]]
+        page.locator("#undoEdit").click()
+        pw.expect(view.locator("tbody tr")).to_have_count(2)
+
+        # Editing the order back to what was imported leaves nothing to show.
+        page.get_by_role("button", name="Inspect A1").click()
+        page.locator("#lookup").fill("INK-11")
+        page.locator("#add").click()
+        for _ in range(2):
+            page.get_by_role("button", name="Decrease PAD-21").click()
+        page.locator("#updateOrder").click()
+        pw.expect(page.locator("#draftInfo")).to_contain_text("3 edits")
+        pw.expect(view).to_be_hidden()
+
+        edit("A2", "Increase PAD-21")
+        pw.expect(view).to_be_visible()
+        load("order_id,sku,qty\nA2,PAD-21,1")
+        pw.expect(page.locator("#batchCount")).to_contain_text("1 orders")
+        pw.expect(view).to_be_hidden()
+        assert view.locator("tbody tr").count() == 0
+        browser.close()
+
+
+def test_order_review_lists_every_shared_stock_shortage():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(selector, body):
+            page.locator(selector).set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        catalog = ["sku,name,category,price_paise,stock"] + [
+            "S1,One,office,1000,3",
+            "S2,Two,office,1000,3",
+            "S3,Three,office,1000,2",
+            "S4,Four,office,1000,4",
+            "S5,Five,office,1000,5",
+            "S6,Six,office,1000,2",
+            "BIG,Big,office,500000,10",
+        ]
+        orders = [
+            "order_id,sku,qty",
+            "O1,S1,2", "O1,S2,3", "O1,S3,1", "O1,S4,3", "O1,S5,4", "O1,S6,2",
+            "O2,S1,2", "O2,S2,2", "O2,S3,2", "O2,S4,3", "O2,S5,2", "O2,S6,1",
+            "BLOCK,BIG,2", "BLOCK,S1,2",
+        ]
+        put("#file", "\n".join(catalog) + "\n")
+        pw.expect(page.locator("#source")).to_contain_text("7 SKUs")
+        put("#ordersFile", "\n".join(orders) + "\n")
+
+        count = page.locator("#batchCount")
+        warning = page.locator("#stockWarning")
+        details = page.locator("#stockDetails")
+        rows = page.locator("#shortageRows tr")
+
+        pw.expect(count).to_contain_text("1 blocked")
+        pw.expect(count).to_contain_text("2 ready for review")
+        pw.expect(warning).to_be_visible()
+        pw.expect(warning).to_contain_text("S1 needs 4, only 3 available")
+        pw.expect(warning).to_contain_text("and 2 more")
+        pw.expect(details).to_be_visible()
+        pw.expect(details.locator("summary")).to_have_text("Show all 6 shortages")
+        pw.expect(rows).to_have_count(6)
+
+        expected = {
+            "S1": ["S1", "4", "3", "1"],
+            "S2": ["S2", "5", "3", "2"],
+            "S3": ["S3", "3", "2", "1"],
+            "S4": ["S4", "6", "4", "2"],
+            "S5": ["S5", "6", "5", "1"],
+            "S6": ["S6", "3", "2", "1"],
+        }
+
+        def assert_shortages():
+            for sku, cells in expected.items():
+                row = page.locator("#shortageRows tr", has=page.locator("td:first-child", has_text=sku))
+                pw.expect(row.locator("td")).to_have_text(cells)
+
+        details.locator("summary").click()
+        pw.expect(rows).to_have_count(6)
+        assert_shortages()
+
+        page.get_by_role("button", name="Inspect O2").click()
+        page.get_by_role("button", name="Decrease S1").click()
+        page.locator("#updateOrder").click()
+        pw.expect(details.locator("summary")).to_have_text("Show all 5 shortages")
+        pw.expect(rows).to_have_count(5)
+        pw.expect(page.locator("#shortageRows tr", has=page.locator("td:first-child", has_text="S1"))).to_have_count(0)
+        pw.expect(details).to_be_visible()
+
+        page.locator("#undoEdit").click()
+        pw.expect(details.locator("summary")).to_have_text("Show all 6 shortages")
+        pw.expect(rows).to_have_count(6)
+        pw.expect(details).to_be_visible()
+        assert_shortages()
+
+        put("#ordersFile", "order_id,sku,qty\nFIT,S1,3\n")
+        pw.expect(page.locator("#stockWarningBox")).to_be_hidden()
+        pw.expect(warning).to_be_hidden()
+        pw.expect(details).to_be_hidden()
+        pw.expect(rows).to_have_count(0)
+        browser.close()
+        browser.close()
+
+
 def test_csv_errors_name_the_row_of_the_file():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
@@ -580,4 +739,273 @@ def test_catalog_csv_names_the_wrong_value():
             pw.expect(errors).to_contain_text(message)
 
         pw.expect(errors.locator("b")).to_have_count(0)
+        browser.close()
+
+
+def test_product_picker_shows_stock_and_in_stock_only_filter():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#file").set_input_files({
+            "name": "shop.csv", "mimeType": "text/csv",
+            "buffer": (
+                b"sku,name,category,price_inr,stock\n"
+                b"BASE,Base item,office,100,0\n"
+                b"ZERO,Zero item,office,100,0\n"
+                b"ONE,One item,office,100,1\n"
+                b"MANY,Many item,office,100,7\n"
+            ),
+        })
+
+        options = page.locator("#pick option")
+        basket = page.locator("#basket")
+        state = page.locator("#state")
+        # Zero-stock products stay selectable by default, with units shown.
+        pw.expect(page.locator("#inStockOnly")).not_to_be_checked()
+        pw.expect(options).to_have_text([
+            "ZERO · Zero item · 0 in stock",
+            "ONE · One item · 1 in stock",
+            "MANY · Many item · 7 in stock",
+        ])
+        pw.expect(basket).to_contain_text("BASE / office")
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        saved_basket = basket.text_content()
+        saved_total = page.locator("#gross").inner_text()
+
+        # Toggling during a search only filters the picker.
+        page.locator("#lookup").fill("item")
+        page.locator("#inStockOnly").check()
+        pw.expect(options).to_have_text([
+            "ONE · One item · 1 in stock",
+            "MANY · Many item · 7 in stock",
+        ])
+        pw.expect(basket).to_have_text(saved_basket)
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        pw.expect(page.locator("#gross")).to_have_text(saved_total)
+
+        # A search with only zero-stock matches has nothing to add while filtered.
+        page.locator("#lookup").fill("zero")
+        pw.expect(options).to_have_text(["No more matches"])
+        pw.expect(page.locator("#add")).to_be_disabled()
+        pw.expect(basket).to_have_text(saved_basket)
+        pw.expect(state).to_have_text("Blocked / STOCK")
+
+        # Unchecking brings the zero-stock product back for refusal fixtures.
+        page.locator("#inStockOnly").uncheck()
+        pw.expect(options).to_have_text(["ZERO · Zero item · 0 in stock"])
+        page.locator("#add").click()
+        pw.expect(basket).to_contain_text("ZERO / office")
+        pw.expect(state).to_have_text("Blocked / STOCK")
+        browser.close()
+
+
+def test_fixture_round_trip_mismatch_and_refusal(tmp_path):
+    import json
+
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        requests = []
+
+        # 1. Export a customized fixture from the first tab.
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.on("request", lambda req: requests.append(req.url))
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+        page.locator("#cap").fill("1500")
+        page.locator("#repair").wait_for(state="hidden")
+        page.get_by_role("button", name="Increase INK-11").click()
+        with page.expect_download() as saved:
+            page.locator("#exportCase").click()
+        fixture_path = tmp_path / "cart.json"
+        saved.value.save_as(fixture_path)
+        exported = json.loads(fixture_path.read_text(encoding="utf-8"))
+        expected_total = page.locator("#gross").inner_text()
+        expected_state = page.locator("#state").inner_text()
+        page.close()
+
+        # 2. Round-trip the exported fixture into a fresh tab.
+        fresh = browser.new_page()
+        fresh.set_default_timeout(4500)
+        fresh.on("request", lambda req: requests.append(req.url))
+        fresh.route("**/*", lambda route: route.abort())
+        fresh.set_content(landing("localhost:8765", True))
+        fresh.locator('nav a[href="#cart"]').click()
+        fresh.locator("#fixtureFile").set_input_files(fixture_path)
+
+        pw.expect(fresh.locator("#source")).to_have_text("Local fixture · 2 SKUs")
+        pw.expect(fresh.locator("#cap")).to_have_value("1500")
+        pw.expect(fresh.locator("#scope")).to_have_value("office")
+        pw.expect(fresh.locator("#basket .identity")).to_have_count(2)
+        pw.expect(fresh.locator("#gross")).to_have_text(expected_total)
+        pw.expect(fresh.locator("#state")).to_have_text(expected_state)
+        pw.expect(fresh.locator("#fixtureNotice")).to_be_hidden()
+        pw.expect(fresh.locator("#csvError")).to_have_text("")
+
+        # 3. Expectation mismatches are flagged while showing the recomputed verdict.
+        edited_total = {**exported, "total_paise": exported["total_paise"] + 5000}
+        fresh.locator("#fixtureFile").set_input_files({
+            "name": "edited-total.json", "mimeType": "application/json",
+            "buffer": json.dumps(edited_total).encode("utf-8"),
+        })
+        notice = fresh.locator("#fixtureNotice")
+        pw.expect(notice).to_be_visible()
+        pw.expect(notice).to_contain_text("expected total")
+        pw.expect(notice).to_contain_text("Showing recomputed result.")
+        pw.expect(fresh.locator("#gross")).to_have_text(expected_total)
+
+        edited_verdict = {**exported, "expected": "PENDING"}
+        fresh.locator("#fixtureFile").set_input_files({
+            "name": "edited-verdict.json", "mimeType": "application/json",
+            "buffer": json.dumps(edited_verdict).encode("utf-8"),
+        })
+        pw.expect(notice).to_be_visible()
+        pw.expect(notice).to_contain_text("expected verdict PENDING")
+        pw.expect(notice).to_contain_text("recomputed STOCK")
+        pw.expect(fresh.locator("#state")).to_have_text(expected_state)
+
+        # Editing the cart clears the mismatch notice.
+        fresh.get_by_role("button", name="Increase PAD-21").click()
+        pw.expect(notice).to_be_hidden()
+
+        # 4. Refused files leave the current custom catalog and basket untouched.
+        fresh.locator("#file").set_input_files({
+            "name": "shop.csv", "mimeType": "text/csv",
+            "buffer": "sku,name,category,price_inr,stock\nTEA,Café,drinks,110,3\nMUG,Mug,drinks,250,5\n".encode(),
+        })
+        pw.expect(fresh.locator("#source")).to_have_text("Local CSV · 2 SKUs")
+        pw.expect(fresh.locator("#basket .identity")).to_contain_text(["Café"])
+        saved_source = fresh.locator("#source").inner_text()
+        saved_pick = fresh.locator("#pick option").all_text_contents()
+        saved_basket = fresh.locator("#basket").text_content()
+        saved_total = fresh.locator("#gross").inner_text()
+
+        error = fresh.locator("#csvError")
+        bad_cases = [
+            ({**exported, "schema": "sellable/cart-v2"}, "Unsupported schema"),
+            (
+                {**exported, "items": [{"sku": "MISSING-9", "qty": 1}]},
+                'Unknown SKU "MISSING-9" in items.',
+            ),
+            (
+                {**exported, "items": [{"sku": "<b>x</b>", "qty": 1}]},
+                'Unknown SKU "<b>x</b>" in items.',
+            ),
+        ]
+        for payload, message in bad_cases:
+            fresh.locator("#fixtureFile").set_input_files({
+                "name": "bad.json", "mimeType": "application/json",
+                "buffer": json.dumps(payload).encode("utf-8"),
+            })
+            pw.expect(error).to_contain_text(message)
+            pw.expect(error).to_contain_text("Previous workspace retained.")
+            pw.expect(fresh.locator("#source")).to_have_text(saved_source)
+            assert fresh.locator("#pick option").all_text_contents() == saved_pick
+            pw.expect(fresh.locator("#basket")).to_have_text(saved_basket)
+            pw.expect(fresh.locator("#gross")).to_have_text(saved_total)
+
+        for raw, message in [
+            (b"{not-json", "Fixture is not valid JSON."),
+            (b"\xff\xfe", "This fixture is not valid UTF-8."),
+        ]:
+            fresh.locator("#fixtureFile").set_input_files({
+                "name": "bad.json", "mimeType": "application/json", "buffer": raw,
+            })
+            pw.expect(error).to_contain_text(message)
+            pw.expect(error).to_contain_text("Previous workspace retained.")
+            pw.expect(fresh.locator("#source")).to_have_text(saved_source)
+            assert fresh.locator("#pick option").all_text_contents() == saved_pick
+            pw.expect(fresh.locator("#basket")).to_have_text(saved_basket)
+            pw.expect(fresh.locator("#gross")).to_have_text(saved_total)
+
+        pw.expect(error.locator("b")).to_have_count(0)
+        assert not [url for url in requests if url.startswith(("http:", "https:"))]
+        browser.close()
+
+
+def test_filtered_order_review_export(tmp_path):
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        rows = ["order_id,sku,qty"]
+        expected_matches = [f"MATCH-{i:02d}" for i in range(1, 46)]
+        rows.extend(f"{oid},PAD-21,4" for oid in expected_matches)
+        rows.extend(f"OTHER-{i:02d},PAD-21,4" for i in range(1, 4))
+        rows.extend(["MATCH-46,INK-11,1", "MATCH-47,INK-11,1", 'BAD-1,"BAD""SKU",1'])
+        page.locator("#ordersFile").set_input_files({
+            "name": "orders.csv",
+            "mimeType": "text/csv",
+            "buffer": "\n".join(rows).encode("utf-8"),
+        })
+
+        def read_export(button_id, filename):
+            with page.expect_download() as saved:
+                page.locator(button_id).click()
+            target = tmp_path / filename
+            saved.value.save_as(target)
+            assert target.read_bytes().startswith(b"\xef\xbb\xbf")
+            return list(csv.DictReader(io.StringIO(target.read_text(encoding="utf-8-sig"))))
+
+        page.locator("#filter").select_option("R1_BUDGET")
+        page.locator("#findOrder").fill("MATCH-")
+        pw.expect(page.locator(".orderRow")).to_have_count(40)
+        pw.expect(page.locator("#showMore")).to_be_visible()
+
+        filtered = read_export("#saveFilteredReport", "filtered.csv")
+        assert [row["order_id"] for row in filtered] == expected_matches
+
+        full = read_export("#saveReport", "full.csv")
+        assert len(full) == 51
+
+        page.locator("#filter").select_option("INVALID")
+        page.locator("#findOrder").fill("BAD")
+        quoted = read_export("#saveFilteredReport", "quoted.csv")
+        assert [row["order_id"] for row in quoted] == ["BAD-1"]
+        assert 'BAD"SKU' in quoted[0]["reason"]
+
+        page.locator("#findOrder").fill("NO-SUCH-ORDER")
+        pw.expect(page.locator("#reviewRows")).to_contain_text("No matching orders.")
+        empty = read_export("#saveFilteredReport", "empty.csv")
+        assert empty == []
+        browser.close()
+
+
+def test_order_review_lists_every_invalid_line():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        rows = page.locator(".orderRow")
+        put("order_id,sku,qty\nA,NOPE,1\n\nA,PAD-21,0\nB,PAD-21,1")
+        pw.expect(rows.nth(0)).to_contain_text("Row 2: SKU NOPE is not in the catalog.")
+        pw.expect(rows.nth(0)).to_contain_text("Row 4: quantity 0")
+        pw.expect(page.get_by_role("button", name="Inspect B")).to_be_enabled()
+        pw.expect(page.locator("#saveDraft")).to_be_disabled()
+
+        put("order_id,sku,qty\n" + "A,NOPE,1\n" * 5)
+        pw.expect(rows.locator("small")).to_contain_text("And 2 more.")
+        pw.expect(rows.locator("li").last).to_be_hidden()
+        rows.get_by_text("Show all 5 errors").click()
+        pw.expect(rows.locator("li")).to_have_count(5)
+        pw.expect(rows.locator("li").last).to_contain_text("Row 6")
         browser.close()

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/ts/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
   pull_request:
-    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
+    paths: ['mcp_server/**', 'sdk/typescript/**', 'examples/ts/**', 'examples/merchant_check.py', 'examples/check_sources.py', 'examples/shop.csv', 'examples/langgraph_agent.py', 'tests/mcp/test_langgraph_example.py', 'tests/mcp/test_langgraph_agentprobe.py', 'pyproject.toml', 'sdk/frameworks.txt', '.github/workflows/merchant.yml']
 
 permissions:
   contents: read
@@ -34,6 +34,9 @@ jobs:
       - name: Compile Node client
         working-directory: sdk/typescript
         run: npm ci --ignore-scripts && npm run build && npm test && npm run pack:check
+      - name: Check TypeScript AI SDK MCP example (no API key)
+        working-directory: examples/ts
+        run: npm ci --ignore-scripts && npm run check
       - name: Run provider contracts, native tools and merchant acceptance tests
         run: |
           python examples/check_sources.py

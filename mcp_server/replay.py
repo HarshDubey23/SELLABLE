@@ -8,6 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from xml.etree import ElementTree
 
 from mcp_server import merchant, server, sources, store
 
@@ -28,15 +29,20 @@ def validate_items(items, products, label="items"):
     require(isinstance(items, list) and 1 <= len(items) <= 20,
             f"{label} must contain 1 to 20 entries")
     seen = set()
+    normalized = []
     for index, item in enumerate(items, 1):
         row = f"{label}, row {index}"
         require_fields(item, {"sku", "qty"}, row)
         sku = item["sku"]
-        require(isinstance(sku, str) and sku in products, f"{row}: sku must exist in catalog")
+        require(isinstance(sku, str), f"{row}: sku must be a string")
+        sku = sku.strip().upper()
+        require(sku in products, f"{row}: sku must exist in catalog")
         require(type(item["qty"]) is int and 1 <= item["qty"] <= 50,
                 f"{row}: qty must be from 1 to 50")
         require(sku not in seen, f"{row}: sku must be unique")
         seen.add(sku)
+        normalized.append({"sku": sku, "qty": item["qty"]})
+    return normalized
 
 
 @contextmanager
@@ -49,7 +55,7 @@ def isolated_snapshot(products):
             server.catalog_override.reset(token)
 
 
-def replay(case, proposal=None):
+def replay(case, proposal=None, explain=False):
     require_fields(case, {
         "schema", "budget_inr", "allowed", "catalog", "items", "expected", "total_paise"
     }, "fixture")
@@ -82,12 +88,10 @@ def replay(case, proposal=None):
                 f"{label}: category must be a nonempty string")
         sources.add(products, row["sku"], row["sku"], row["category"],
                     Decimal(row["price_paise"]) / 100, row["stock"])
-    items = case["items"]
-    validate_items(items, products)
+    items = validate_items(case["items"], products)
     expected_items = {i["sku"]: i["qty"] for i in items}
     if proposal is not None:
-        validate_items(proposal, products, "proposal")
-        items = proposal
+        items = validate_items(proposal, products, "proposal")
     same_items = expected_items == {i["sku"]: i["qty"] for i in items}
     categories = {r["category"] for r in products.values()}
     require(category in categories, "allowed must name a category in catalog")
@@ -100,8 +104,13 @@ def replay(case, proposal=None):
             verdict = server.tool_propose_purchase(mid, items)
             actual = verdict.get("rule_id") or verdict["decision"]
             audited = store.verify_audit()["ok"] and not store.orders()
-            return {"decision": actual, "total_paise": total, "audit_ok": audited, "same_items": same_items,
-                    "matched": audited and same_items and actual == case["expected"] and total == case["total_paise"]}
+            checks = {"same_items": same_items, "decision": actual == case["expected"],
+                      "total_paise": total == case["total_paise"], "audit_ok": audited}
+            result = {"decision": actual, "total_paise": total, "audit_ok": audited, "same_items": same_items,
+                      "matched": all(checks.values())}
+            if explain:
+                result["mismatches"] = [name for name, ok in checks.items() if not ok]
+            return result
 
 
 class InputError(ValueError):
@@ -133,10 +142,10 @@ def read_json(path):
         raise InputError(f"invalid JSON in {path.name!r}") from exc
 
 
-def run_case(path, proposal=None):
+def run_case(path, proposal=None, explain=False):
     case = read_json(path)
     try:
-        return replay(case, proposal)
+        return replay(case, proposal, explain)
     except InputError:
         raise
     except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
@@ -145,23 +154,46 @@ def run_case(path, proposal=None):
         raise InputError("cannot access temporary replay storage") from exc
 
 
-def run_folder(folder):
+def run_folder(folder, junit=None, explain=False):
     try:
         cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
     except OSError as exc:
         raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
     if not cases:
         raise InputError("no .json fixtures in directory")
+    suite = None
+    if junit is not None:
+        try:
+            if junit.exists() and any(junit.samefile(path) for path in cases):
+                raise InputError("JUnit report cannot overwrite a fixture")
+        except OSError as exc:
+            raise InputError("cannot access JUnit report path") from exc
+        suite = ElementTree.Element("testsuite", name="sellable-replay")
     matched = 0
     for path in cases:
         try:
-            result = run_case(path)
+            result = run_case(path, explain=explain)
         except InputError as exc:
             result = {"matched": False, "error": str(exc)}
         matched += int(result["matched"])
         print(json.dumps({"file": path.name, **result}))
+        if suite is not None:
+            name = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "\ufffd", path.name)
+            case = ElementTree.SubElement(suite, "testcase", name=name)
+            if "error" in result:
+                ElementTree.SubElement(case, "error", message="invalid cart fixture")
+            elif not result["matched"]:
+                ElementTree.SubElement(case, "failure", message="cart replay mismatch")
     failed = len(cases) - matched
     print(json.dumps({"summary": {"matched": matched, "failed": failed}}))
+    if suite is not None:
+        suite.attrib.update(tests=str(len(cases)),
+                            failures=str(len(suite.findall("testcase/failure"))),
+                            errors=str(len(suite.findall("testcase/error"))))
+        try:
+            ElementTree.ElementTree(suite).write(junit, encoding="utf-8", xml_declaration=True)
+        except OSError as exc:
+            raise InputError("cannot write JUnit report") from exc
     return int(failed > 0)
 
 
@@ -169,18 +201,23 @@ def main():
     parser = argparse.ArgumentParser(prog="sellable-replay", description=__doc__)
     parser.add_argument("fixture", type=Path, help="A cart-v1 file or directory of .json fixtures")
     parser.add_argument("--proposal", type=Path, help="Compare an agent's SKU/quantity array with this baseline")
+    parser.add_argument("--explain", action="store_true",
+                        help="add 'mismatches', the names of the comparisons that failed")
     parser.add_argument("--version", action="version", help="print the installed version and exit",
                         version=f"%(prog)s {server.SERVER_INFO['version']}")
+    parser.add_argument("--junit", type=Path, metavar="PATH", help="Write a JUnit XML report for a directory of fixtures")
     args = parser.parse_args()
     try:
         if args.fixture.is_dir():
             if args.proposal:
                 parser.error("--proposal requires a single fixture file")
-            return run_folder(args.fixture)
+            return run_folder(args.fixture, args.junit, args.explain)
+        if args.junit is not None:
+            parser.error("--junit requires a fixture directory")
         proposal = read_json(args.proposal) if args.proposal else None
         if args.proposal and not isinstance(proposal, list):
             parser.error("invalid proposal: expected a JSON array of SKU and quantity objects")
-        result = run_case(args.fixture, proposal)
+        result = run_case(args.fixture, proposal, args.explain)
     except InputError as exc:
         parser.error(str(exc))
     except OSError as exc:
