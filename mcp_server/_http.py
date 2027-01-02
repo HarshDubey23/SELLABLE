@@ -1,5 +1,6 @@
 """HTTP server shared by the MCP transport and the merchant service."""
 from http import server
+from pathlib import Path
 from socketserver import TCPServer
 from time import monotonic
 
@@ -45,6 +46,11 @@ def discard_body(handler: server.BaseHTTPRequestHandler) -> None:
 
 class ThreadingHTTPServer(server.ThreadingHTTPServer):
     """Use the bound address as the server name without a reverse DNS lookup."""
+
+    # Set by the merchant service after binding.
+    agent: str
+    operator: str
+    store_home: Path
 
     def server_bind(self) -> None:
         # HTTPServer.server_bind calls getfqdn, which can stall startup for tens of seconds.

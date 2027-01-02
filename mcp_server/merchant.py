@@ -186,14 +186,8 @@ def decide(aid: str, decision: str) -> dict[str, Any]:
     return {"state": decision}
 
 
-class _MerchantServer(ThreadingHTTPServer):
-    agent: str
-    operator: str
-    store_home: Path
-
-
 class Handler(BaseHTTPRequestHandler):
-    server: _MerchantServer
+    server: ThreadingHTTPServer
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
@@ -382,7 +376,7 @@ def main() -> None:
     except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
-        http = _MerchantServer(("127.0.0.1", args.port), Handler)
+        http = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except (OSError , OverflowError ) as error:
         parser.error(f"cannot listen on 127.0.0.1:{args.port}: {getattr(error, 'strerror', None) or error}")
     with http:
