@@ -29,3 +29,10 @@ def test_reviewer_input_border_contrasts_with_white():
 
     luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
     assert 1.05 / (luminance + 0.05) >= 3
+
+
+def test_review_page_explains_an_unreachable_merchant():
+    assert "Could not reach sellable-merchant. Check that it is still running, then refresh." in PAGE
+    # Only the failed fetch gets the new text; a refused decision keeps its own message.
+    assert "Could not complete request" in PAGE
+    assert "Review token rejected." in PAGE
