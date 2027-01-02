@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import tempfile
 from contextlib import contextmanager
 from decimal import Decimal
@@ -156,9 +157,14 @@ def run_case(path, proposal=None, explain=False):
 
 def run_folder(folder, junit=None, explain=False):
     try:
-        cases = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file())
+        entries = list(folder.iterdir())
+        cases = sorted(p for p in entries if p.suffix.lower() == ".json" and p.is_file())
+        skipped = sorted(p.name for p in entries if not p.name.startswith(".") and p.is_dir())
     except OSError as exc:
         raise InputError(f"cannot list fixtures: {exc.strerror}") from exc
+    if skipped:
+        names = ", ".join(ascii(name) for name in skipped)
+        print(f"sellable-replay: warning: subfolders are not read: {names}", file=sys.stderr)
     if not cases:
         raise InputError("no .json fixtures in directory")
     suite = None
