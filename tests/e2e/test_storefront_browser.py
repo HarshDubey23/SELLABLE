@@ -1,6 +1,7 @@
 """Exercise the shopping UI without sending traffic to a real shop."""
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -298,4 +299,25 @@ def test_store_check_downloads_the_completed_result_as_json():
         pw.expect(page.locator("#checkVerdict")).to_contain_text("no checks were run")
         pw.expect(button).to_be_hidden()
         assert len(posts) == 3
+        browser.close()
+
+
+def test_sample_csv_box_matches_the_other_code_boxes():
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=landing("localhost", True)))
+        page.goto("http://localhost/")
+        colours = """pre => [getComputedStyle(pre).color,
+                             getComputedStyle(pre.closest('.code')).backgroundColor]"""
+        csv = page.locator("#csv").evaluate(colours)
+        assert csv == page.locator("#sdk").evaluate(colours)
+
+        def luminance(colour):
+            r, g, b = (int(v) / 255 for v in re.findall(r"\d+", colour)[:3])
+            r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (r, g, b))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        dark, light = sorted(map(luminance, csv))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5  # WCAG AA for normal text
         browser.close()
