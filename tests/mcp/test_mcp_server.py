@@ -2955,3 +2955,12 @@ def test_doctor_json_fresh_install(tmp_path):
     assert data["healthy"] is True
     assert all(check["ok"] for check in data["checks"])
     assert not (tmp_path / "key").exists()
+
+
+def test_place_order_rejects_blank_or_non_text_approval_id(tmp_path, monkeypatch):
+    import mcp_server.server as srv
+
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path))
+    assert srv.tool_place_order("") == {"status": "REFUSED", "reason": "approval_id must not be blank."}
+    assert srv.tool_place_order("   ") == {"status": "REFUSED", "reason": "approval_id must not be blank."}
+    assert srv.tool_place_order(None) == {"status": "REFUSED", "reason": "approval_id must be text."}

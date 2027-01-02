@@ -699,8 +699,11 @@ def _confirm_refusal(approval_id: str, rec: dict[str, Any], basket: list[tuple[s
 def tool_place_order(approval_id: str) -> dict[str, Any]:
     catalog = _catalog()
     store.audit_entries()  # Refuse before changing local state.
-    if isinstance(approval_id, str):
-        approval_id = approval_id.strip()
+    if not isinstance(approval_id, str):
+        return {"status": "REFUSED", "reason": "approval_id must be text."}
+    approval_id = approval_id.strip()
+    if not approval_id:
+        return {"status": "REFUSED", "reason": "approval_id must not be blank."}
     approvals = store.approvals()
     a = approvals.get(approval_id)
     now = int(time.time())
