@@ -205,7 +205,19 @@ def cli_query(domain, data):
         return json.loads(result.stdout)
 
 
+def _shop_domain(domain) -> str:
+    """The shop a pasted address names: scheme, trailing slash, case and spaces removed.
+
+    The strict check after this stays as it is, because the access token is sent to
+    whatever host comes out of it.
+    """
+    text = str(domain or "").strip().lower()
+    text = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text)
+    return text.rstrip("/")
+
+
 def shopify(domain, token=None, fetch=request, errors=None):
+    domain = _shop_domain(domain)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.myshopify\.com", domain):
         raise ValueError("Expected shop.myshopify.com")
     url = f"https://{domain}/admin/api/2026-10/graphql.json"
