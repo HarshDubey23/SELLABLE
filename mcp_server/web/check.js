@@ -4,6 +4,10 @@
     button=get('runCheck'), cancel=get('cancelCheck');
   const names=new Intl.DisplayNames(['en'],{type:'region'});
   const codes=['US','GB','CA','AU','IN','DE','FR','ES','IT','NL','SE','DK','IE','PL','JP','SG','AE','BR','MX','NZ'];
+  // The server fills this with every country the check accepts. The common ones stay first.
+  const rest='{{COUNTRIES}}'.split(' ').filter(c=>!codes.includes(c))
+    .sort((a,b)=>names.of(a).localeCompare(names.of(b),'en'));
+  codes.push(...rest);
   country.replaceChildren(...codes.map(c=>new Option(names.of(c),c)));
   const asked=new URLSearchParams(location.search);
   store.value=asked.get('store')||'';
