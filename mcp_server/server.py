@@ -946,6 +946,8 @@ def handle_message(msg: dict[str, Any],
         if params.get("name") != SHOP_PROMPT["name"]:
             return _error(req_id, -32602, "unknown prompt")
         args = params.get("arguments", {})
+        if args is None:
+            args = {}
         allowed = {arg["name"] for arg in SHOP_PROMPT["arguments"]}
         if not isinstance(args, dict) or any(
             key not in allowed or not isinstance(value, str) for key, value in args.items()
