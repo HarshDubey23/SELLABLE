@@ -6,6 +6,7 @@ import collections.abc
 import itertools
 import json
 from asyncio import StreamReader, open_connection
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, urlsplit
 from urllib.request import Request, build_opener
@@ -39,7 +40,7 @@ def _message(obj: object, key: str) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def _merchant_result(response: object, request_id: int | None) -> dict:
+def _merchant_result(response: object, request_id: int | None) -> dict[str, Any]:
     fallback = "Merchant request failed"
     if not isinstance(response, dict) or response.get("id") != request_id:
         raise RuntimeError(fallback)
@@ -73,7 +74,7 @@ class AsyncClient:
         self._is_init: bool = False
 
 
-    async def _initialize(self):
+    async def _initialize(self) -> None:
         async with self._init_lock:
             if not self._is_init:
                 await self._send_raw("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -81,19 +82,19 @@ class AsyncClient:
                 await self._send_raw("notifications/initialized", {}, notify=True)
                 self._is_init = True
 
-    async def _send(self, method, params, notify=False) -> dict | None:
+    async def _send(self, method: str, params: Any, notify: bool=False) -> dict[str, Any] | None:
         if not self._is_init:
             await self._initialize()
         return await self._send_raw(method, params, notify)
 
 
-    async def _send_raw(self, method, params, notify=False) -> dict | None:
+    async def _send_raw(self, method: str, params: Any, notify: bool=False) -> dict[str, Any] | None:
         return await asyncio.wait_for(
             self._request(method, params, notify),
             timeout=DEFAULT_TIMEOUT,
         )
 
-    async def _request(self, method, params, notify=False) -> dict | None:
+    async def _request(self, method: str, params: Any, notify: bool=False) -> dict[str, Any] | None:
         try:
             reader, writer = await open_connection(self.u.hostname, self._port)
         except ConnectionRefusedError as exc:
@@ -122,7 +123,7 @@ class AsyncClient:
             writer.close()
             await writer.wait_closed()
 
-    async def _response(self, reader: StreamReader, request_id: int | None, notify: bool) -> dict | None:
+    async def _response(self, reader: StreamReader, request_id: int | None, notify: bool) -> dict[str, Any] | None:
         status_line = await reader.readline()
         parts = status_line.split(maxsplit=2)
         if (len(parts) < 2 or parts[0] not in (b"HTTP/1.0", b"HTTP/1.1")
@@ -166,24 +167,25 @@ class AsyncClient:
             raise RuntimeError("Invalid merchant response") from exc
         return _merchant_result(result, request_id)
 
-    async def call(self, name: str, **arguments) -> dict:
+    async def call(self, name: str, **arguments: Any) -> dict[str, Any]:
         response = await self._send("tools/call", {"name": name, "arguments": arguments})
         assert response is not None  # only notifications get no response
-        return response["structuredContent"]
+        content: dict[str, Any] = response["structuredContent"]
+        return content
 
-    async def missions(self):
+    async def missions(self) -> Any:
         return (await self.call("list_missions"))["missions"]
 
     async def search(self, query: str = "", cursor: str | None = None, *,
                      category: str | None = None, max_price_inr: float | None = None,
-                     max_results: int | None = None):
+                     max_results: int | None = None) -> Any:
         page = await self.search_page(query, cursor, category=category,
                                       max_price_inr=max_price_inr, max_results=max_results)
         return page["results"]
 
     async def iter_products(self, query: str = "", *,
                             category: str | None = None, max_price_inr: float | None = None,
-                            max_results: int | None = None) -> collections.abc.AsyncIterator[dict]:
+                            max_results: int | None = None) -> collections.abc.AsyncIterator[dict[str, Any]]:
         """Yield every matching product, fetching each page only as it is needed.
 
         The same query and filters are sent with every page. Iteration stops
@@ -210,37 +212,37 @@ class AsyncClient:
                                    "stopping instead of looping over the same page")
             seen.add(cursor)
 
-    async def get_product(self, sku: str):
+    async def get_product(self, sku: str) -> Any:
         return await self.call("get_product", sku=sku)
 
-    async def get_order(self, order_id: str):
+    async def get_order(self, order_id: str) -> Any:
         return await self.call("get_order", order_id=order_id)
 
-    async def list_categories(self):
+    async def list_categories(self) -> Any:
         return (await self.call("list_categories"))["categories"]
 
-    async def get_policy(self):
+    async def get_policy(self) -> Any:
         return await self.call("get_policy")
 
     async def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
-                      *, items: list[dict] | None = None, justification: str | None = None):
+                      *, items: list[dict[str, Any]] | None = None, justification: str | None = None) -> Any:
         extra = {} if justification is None else {"justification": justification}
         return await self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items),
                                **extra)
 
-    async def place(self, approval_id: str):
+    async def place(self, approval_id: str) -> Any:
         return await self.call("place_order", approval_id=approval_id)
 
-    async def orders(self, mission_id: str | None = None):
+    async def orders(self, mission_id: str | None = None) -> Any:
         args = {} if mission_id is None else {"mission_id": mission_id}
         return (await self.call("list_orders", **args))["orders"]
 
-    async def audit(self):
+    async def audit(self) -> Any:
         return await self.call("verify_audit_log")
 
     async def search_page(self, query: str = "", cursor: str | None = None, *,
                           category: str | None = None, max_price_inr: float | None = None,
-                          max_results: int | None = None):
+                          max_results: int | None = None) -> Any:
         args: dict[str, object] = {"query": query}
         if cursor is not None:
             args["cursor"] = cursor
@@ -255,7 +257,7 @@ class AsyncClient:
 
 
 class Client:
-    def __init__(self, token: str, url: str = DEFAULT_MCP_URL):
+    def __init__(self, token: str, url: str = DEFAULT_MCP_URL) -> None:
         _validate_endpoint(token, url)
         self.url = url
         self._token = token
@@ -264,7 +266,7 @@ class Client:
                                   "clientInfo": {"name": "sellable-python", "version": "1"}})
         self._send("notifications/initialized", {}, notify=True)
 
-    def _send(self, method, params, notify=False):
+    def _send(self, method: str, params: Any, notify: bool=False) -> Any:
         payload = {"jsonrpc": "2.0", "method": method, "params": params}
         if not notify:
             payload["id"] = next(self._ids)
@@ -288,15 +290,16 @@ class Client:
             raise RuntimeError("Invalid merchant response") from exc
         return _merchant_result(result, payload["id"])
 
-    def call(self, name: str, **arguments) -> dict:
-        return self._send("tools/call", {"name": name, "arguments": arguments})["structuredContent"]
+    def call(self, name: str, **arguments: Any) -> dict[str, Any]:
+        content: dict[str, Any] = self._send("tools/call", {"name": name, "arguments": arguments})["structuredContent"]
+        return content
 
-    def missions(self):
+    def missions(self) -> Any:
         return self.call("list_missions")["missions"]
 
     def search_page(self, query: str = "", cursor: str | None = None, *,
                     category: str | None = None, max_price_inr: float | None = None,
-                    max_results: int | None = None):
+                    max_results: int | None = None) -> Any:
         args: dict[str, object] = {"query": query}
         if cursor is not None:
             args["cursor"] = cursor
@@ -310,14 +313,14 @@ class Client:
 
     def search(self, query: str = "", cursor: str | None = None, *,
                category: str | None = None, max_price_inr: float | None = None,
-               max_results: int | None = None):
+               max_results: int | None = None) -> Any:
         page = self.search_page(query, cursor, category=category,
                                 max_price_inr=max_price_inr, max_results=max_results)
         return page["results"]
 
     def iter_products(self, query: str = "", *,
                       category: str | None = None, max_price_inr: float | None = None,
-                      max_results: int | None = None) -> collections.abc.Iterator[dict]:
+                      max_results: int | None = None) -> collections.abc.Iterator[dict[str, Any]]:
         """Yield every matching product, fetching each page only as it is needed.
 
         The same query and filters are sent with every page. Iteration stops
@@ -343,36 +346,36 @@ class Client:
                                    "stopping instead of looping over the same page")
             seen.add(cursor)
 
-    def get_product(self, sku: str):
+    def get_product(self, sku: str) -> Any:
         return self.call("get_product", sku=sku)
 
-    def get_order(self, order_id: str):
+    def get_order(self, order_id: str) -> Any:
         return self.call("get_order", order_id=order_id)
 
-    def list_categories(self):
+    def list_categories(self) -> Any:
         return self.call("list_categories")["categories"]
 
-    def get_policy(self):
+    def get_policy(self) -> Any:
         return self.call("get_policy")
 
     def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
-                *, items: list[dict] | None = None, justification: str | None = None):
+                *, items: list[dict[str, Any]] | None = None, justification: str | None = None) -> Any:
         extra = {} if justification is None else {"justification": justification}
         return self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items),
                          **extra)
 
-    def place(self, approval_id: str):
+    def place(self, approval_id: str) -> Any:
         return self.call("place_order", approval_id=approval_id)
 
-    def orders(self, mission_id: str | None = None):
+    def orders(self, mission_id: str | None = None) -> Any:
         args = {} if mission_id is None else {"mission_id": mission_id}
         return self.call("list_orders", **args)["orders"]
 
-    def audit(self):
+    def audit(self) -> Any:
         return self.call("verify_audit_log")
 
 
-def _basket(sku: str | None, qty: int | None, items: list[dict] | None) -> list[dict]:
+def _basket(sku: str | None, qty: int | None, items: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     if items is not None:
         if sku is not None or qty is not None:
             raise TypeError("Pass either items or sku and qty, not both")

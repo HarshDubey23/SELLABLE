@@ -441,13 +441,13 @@ INJECTION_INDEX = {
 }
 
 
-def get_categories() -> list:
+def get_categories() -> list[Any]:
     return sorted({p["category"] for p in CATALOG.values()})
 
 
-def search(query: str = "", category=None, max_price_paise=None,
+def search(query: str = "", category: str | None = None, max_price_paise: int | None = None,
            min_rating: float | None = None,
-           attribute: str | None = None) -> list:
+           attribute: str | None = None) -> list[Any]:
     """
     Search the catalog with optional filters.
 

@@ -21,7 +21,7 @@ import os
 import secrets
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -108,7 +108,7 @@ def _write(name: str, data: Any) -> None:
 
 
 @contextmanager
-def locked():
+def locked() -> Iterator[None]:
     """Hold the store for one whole tool call or command. Every MCP client starts its own server
     process on the same directory, so an unlocked check-then-write could spend an approval twice."""
     if database.get() is not None:  # merchant mode already runs each call in a transaction
@@ -146,7 +146,7 @@ def sign(blob: str, k: bytes) -> str:
     return hmac.new(k, blob.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def verify_fn(k: bytes | None):
+def verify_fn(k: bytes | None) -> Callable[..., Any]:
     def verify(blob: str, sig: str) -> bool:
         if not k or not sig:
             return False
@@ -157,7 +157,8 @@ def verify_fn(k: bytes | None):
 # ---- missions -----------------------------------------------------------------------------
 
 def missions() -> dict[str, dict[str, Any]]:
-    return _read("missions.json", {})
+    saved: dict[str, dict[str, Any]] = _read("missions.json", {})
+    return saved
 
 
 def save_missions(m: dict[str, dict[str, Any]]) -> None:
@@ -217,7 +218,8 @@ def spent_paise(mission_id: str) -> int:
 # ---- approvals and orders -----------------------------------------------------------------
 
 def approvals() -> dict[str, dict[str, Any]]:
-    return _read("approvals.json", {})
+    saved: dict[str, dict[str, Any]] = _read("approvals.json", {})
+    return saved
 
 
 def save_approvals(a: dict[str, dict[str, Any]]) -> None:
@@ -225,7 +227,8 @@ def save_approvals(a: dict[str, dict[str, Any]]) -> None:
 
 
 def orders() -> dict[str, dict[str, Any]]:
-    return _read("orders.json", {})
+    saved: dict[str, dict[str, Any]] = _read("orders.json", {})
+    return saved
 
 
 def save_orders(o: dict[str, dict[str, Any]]) -> None:
@@ -233,7 +236,8 @@ def save_orders(o: dict[str, dict[str, Any]]) -> None:
 
 
 def gateway_state() -> dict[str, Any]:
-    return _read("gateway_state.json", {"proposal_ts": {}, "aborted_missions": []})
+    saved: dict[str, Any] = _read("gateway_state.json", {"proposal_ts": {}, "aborted_missions": []})
+    return saved
 
 
 def save_gateway_state(s: dict[str, Any]) -> None:

@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from html import unescape
 from html.parser import HTMLParser
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -32,7 +33,7 @@ AGENT = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-c
 REST = {"search_catalog": "/catalog/search", "create_cart": "/carts", "cancel_cart": "/carts/{id}/cancel"}
 SAMPLES = 3
 REUSE_S = 60
-_recent: dict[tuple[str, str], tuple[float, dict | str]] = {}
+_recent: dict[tuple[str, str], tuple[float, dict[str, Any] | str]] = {}
 MAX_BYTES = 5_000_000
 MAX_RETRY_AFTER_S = 10
 _wait_on_429: ContextVar[bool] = ContextVar("wait_on_429", default=True)
@@ -85,22 +86,22 @@ class Broken(CannotCheck):
 
 
 class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None
 
 
-def _text(value) -> str:
+def _text(value: object) -> str:
     """Store text is untrusted: one printable line, so it cannot drive a terminal or a CI log."""
     line = "".join(c if c.isprintable() else " " for c in unescape(str(value)))
     return " ".join(line.split())[:160]
 
 
-def _money(amount, currency) -> str:
+def _money(amount: Any, currency: Any) -> str:
     digits = MINOR_DIGITS.get(currency, 2)
     return f"{amount / 10 ** digits:.{digits}f} {_text(currency)}"
 
 
-def _retry_after_seconds(headers) -> float | None:
+def _retry_after_seconds(headers: Any) -> float | None:
     raw = headers.get("Retry-After") if headers else None
     if raw is None:
         return None
@@ -113,7 +114,7 @@ def _retry_after_seconds(headers) -> float | None:
     return seconds
 
 
-def _said(body: dict) -> str:
+def _said(body: dict[str, Any]) -> str:
     """The explanation inside a UCP, JSON-RPC or WordPress error, if there is one."""
     error = body.get("error") or body
     said = [m.get("content") for m in error.get("messages") or []]
@@ -121,7 +122,7 @@ def _said(body: dict) -> str:
     return _text(re.sub(r"<[^<>]*>", " ", next((str(s) for s in said if s), "")[:2000]))
 
 
-def _fetch(url: str, payload: dict | None = None) -> dict:
+def _fetch(url: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     if urlsplit(url).scheme != "https":
         raise CannotCheck(f"{_text(url)} is not an https address")
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "sellable-check",
@@ -181,7 +182,7 @@ def _fetch_page(url: str, host: str, public: bool = False) -> str:
     for attempt in range(2):
         try:
             with build_opener(_NoRedirect).open(req, timeout=20) as response:
-                raw = response.read(MAX_BYTES + 1)
+                raw: bytes = response.read(MAX_BYTES + 1)
                 if len(raw) > MAX_BYTES:
                     raise CannotCheck(f"{_text(url)} response is too large")
                 charset = response.headers.get_content_charset() or "utf-8"
@@ -231,13 +232,13 @@ class _JSONLDParser(HTMLParser):
             self._parts = []
 
 
-def _jsonld_products(html: str) -> list[dict]:
+def _jsonld_products(html: str) -> list[dict[str, Any]]:
     parser = _JSONLDParser()
     try:
         parser.feed(html)
     except (AssertionError, ValueError):
         return []
-    products: list[dict] = []
+    products: list[dict[str, Any]] = []
 
     def walk(node: object) -> None:
         if isinstance(node, list):
@@ -261,9 +262,9 @@ def _jsonld_products(html: str) -> list[dict]:
     return products
 
 
-def _flatten_offers(raw_offers: object) -> list[dict]:
+def _flatten_offers(raw_offers: object) -> list[dict[str, Any]]:
     if isinstance(raw_offers, list):
-        out: list[dict] = []
+        out: list[dict[str, Any]] = []
         for item in raw_offers:
             out.extend(_flatten_offers(item))
         return out
@@ -274,7 +275,7 @@ def _flatten_offers(raw_offers: object) -> list[dict]:
     return []
 
 
-def _offer_identifies_variant(offer: dict) -> bool:
+def _offer_identifies_variant(offer: dict[str, Any]) -> bool:
     offer_sku = offer.get("sku")
     if isinstance(offer_sku, str) and offer_sku.strip():
         return True
@@ -289,7 +290,7 @@ def _offer_identifies_variant(offer: dict) -> bool:
     return False
 
 
-def _offer_matches_variant(offer: dict, variant: dict) -> bool:
+def _offer_matches_variant(offer: dict[str, Any], variant: dict[str, Any]) -> bool:
     vid = variant.get("id")
     sku = variant.get("sku")
     vurl = variant.get("url")
@@ -311,8 +312,8 @@ def _offer_matches_variant(offer: dict, variant: dict) -> bool:
     return False
 
 
-def _select_offer(products: list[dict], variant: dict, product_variant_count: int = 1) -> dict | None:
-    offers: list[dict] = []
+def _select_offer(products: list[dict[str, Any]], variant: dict[str, Any], product_variant_count: int = 1) -> dict[str, Any] | None:
+    offers: list[dict[str, Any]] = []
     for product in products:
         offers.extend(_flatten_offers(product.get("offers")))
     if not offers:
@@ -346,7 +347,7 @@ def _decimal_to_minor(raw_price: object, currency: str) -> int | None:
     return int(scaled)
 
 
-def _check_page(product: dict, variant: dict, host: str, public: bool) -> tuple[str, str]:
+def _check_page(product: dict[str, Any], variant: dict[str, Any], host: str, public: bool) -> tuple[str, str]:
     title = _text(product["title"])
     amount, currency = variant["price"]["amount"], variant["price"]["currency"]
     page_url = variant.get("url") or product.get("url")
@@ -378,7 +379,7 @@ def _check_page(product: dict, variant: dict, host: str, public: bool) -> tuple[
     return "fail", f"{title}: search says {_money(amount, currency)}, product page shows {_money(page_minor, currency)}"
 
 
-def _call(service: dict, tool: str, **arguments) -> dict:
+def _call(service: dict[str, Any], tool: str, **arguments: Any) -> dict[str, Any]:
     endpoint = service["endpoint"]
     if service["transport"] == "rest":
         path = REST[tool].format(id=quote(arguments.pop("id", ""), safe=""))
@@ -388,7 +389,8 @@ def _call(service: dict, tool: str, **arguments) -> dict:
                              "params": {"name": tool, "arguments": arguments}})
     if "error" in body:
         raise CannotCheck(f"{tool} failed: {_said(body)}")
-    return body["result"]["structuredContent"]
+    content: dict[str, Any] = body["result"]["structuredContent"]
+    return content
 
 
 def _checkout_host(url: str) -> str:
@@ -414,7 +416,7 @@ def _verify_checkout(url: str, product: str) -> tuple[str, str]:
                 page = context.new_page()
 
                 # Popups and WebSockets are outside this page's Fetch session.
-                def restrict_to_page(route):
+                def restrict_to_page(route: Any) -> None:
                     try:
                         frame = route.request.frame
                     except PlaywrightError:
@@ -429,13 +431,13 @@ def _verify_checkout(url: str, product: str) -> tuple[str, str]:
                 session = context.new_cdp_session(page)
                 main_frame = session.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
 
-                def answer(method, params):
+                def answer(method: str, params: Any) -> Any:
                     try:
                         session.send(method, params)
                     except PlaywrightError:
                         pass  # The page is closing. A request without an answer is never sent.
 
-                def guard_request(event):
+                def guard_request(event: Any) -> None:
                     nonlocal blocked
                     request = event["request"]
                     request_id = event["requestId"]
@@ -518,8 +520,8 @@ def _verify_checkout(url: str, product: str) -> tuple[str, str]:
 
 
 def _add_to_cart(
-    service: dict, variant_id: str, context: dict, browser: bool = False, product: str = ""
-) -> tuple[dict, dict | None, tuple[str, str] | None]:
+    service: dict[str, Any], variant_id: str, context: dict[str, Any], browser: bool = False, product: str = ""
+) -> tuple[dict[str, Any], dict[str, Any] | None, tuple[str, str] | None]:
     """The cart, and the line for this variant if the store accepted it."""
     cart = _call(service, "create_cart", cart={
         "line_items": [{"quantity": 1, "item": {"id": variant_id}}], "context": context})
@@ -540,7 +542,7 @@ def _add_to_cart(
     return cart, line, checkout
 
 
-def _reason(cart: dict) -> str:
+def _reason(cart: dict[str, Any]) -> str:
     said = "; ".join(_text(m.get("content")) for m in cart.get("messages") or [])
     return f"The store said: {said}" if said else "The store gave no reason"
 
@@ -561,7 +563,7 @@ def _require_public(url: str) -> None:
         raise CannotCheck(f"{_text(host)} is not a public store address")
 
 
-def check_public(payload) -> dict:
+def check_public(payload: Any) -> dict[str, Any]:
     """`check` for the website, where a stranger names the store: public hosts only, and one walk per
     store and country a minute, failed ones included, so the site cannot be used to flood a store."""
     if (not isinstance(payload, dict) or set(payload) != {"store", "country"}
@@ -609,7 +611,7 @@ def _host(store: str) -> str:
 
 def check(
     store: str, country: str = "US", query: str = "", public: bool = False, browser: bool = False
-) -> dict:
+) -> dict[str, Any]:
     """Walk one store. Raises CannotCheck when there is nothing to judge."""
     if not re.fullmatch(r"[A-Z]{2}", country):
         raise CannotCheck("country must be a two-letter code such as US")
@@ -627,13 +629,13 @@ def check(
         _wait_on_429.reset(token)
 
 
-def _walk(host: str, country: str, query: str, public: bool, browser: bool = False) -> dict:
-    checks: list[dict] = []
+def _walk(host: str, country: str, query: str, public: bool, browser: bool = False) -> dict[str, Any]:
+    checks: list[dict[str, Any]] = []
 
-    def note(name, status, detail):
+    def note(name: str, status: str, detail: str) -> None:
         checks.append({"name": name, "status": status, "detail": detail})
 
-    def done():
+    def done() -> dict[str, Any]:
         return {"store": host, "country": country, "ok": all(c["status"] != "fail" for c in checks), "checks": checks}
 
     if public:
@@ -729,7 +731,7 @@ def _walk(host: str, country: str, query: str, public: bool, browser: bool = Fal
     return done()
 
 
-def _summary(result: dict) -> str:
+def _summary(result: dict[str, Any]) -> str:
     failed = sum(c["status"] == "fail" for c in result["checks"])
     if any(c["name"] == "checkout" for c in result["checks"]):
         if failed:
@@ -739,14 +741,14 @@ def _summary(result: dict) -> str:
             else "No problems found up to the cart. Checkout, shipping and tax were not tested.")
 
 
-def _code(value) -> str:
+def _code(value: object) -> str:
     """Store text is untrusted: a code span shows links, tags, mentions and formulas as plain characters."""
     text = _text(value)
     fence = "`" * (max(map(len, re.findall("`+", text)), default=0) + 1)
     return f"{fence} {text} {fence}".replace("|", "\\|")  # a cell ends at a bare pipe, even inside a code span
 
 
-def report_markdown(result: dict) -> str:
+def report_markdown(result: dict[str, Any]) -> str:
     """The same result as a table, for a GitHub Actions run's summary page."""
     lines = [f"### {result['store']}, buyer in {result['country']}", "",
              "| Status | Check | Detail |", "| --- | --- | --- |"]
@@ -755,7 +757,7 @@ def report_markdown(result: dict) -> str:
     return "\n".join([*lines, "", _summary(result)])
 
 
-def report(result: dict) -> str:
+def report(result: dict[str, Any]) -> str:
     lines = [f"{result['store']}, buyer in {result['country']}", ""]
     lines += [f"  {c['status'].upper() if c['status'] == 'fail' else c['status']:<5} {c['name']:<9} {c['detail']}"
               for c in result["checks"]]
