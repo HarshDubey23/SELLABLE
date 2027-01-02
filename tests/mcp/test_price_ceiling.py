@@ -69,3 +69,26 @@ def test_whole_rupee_ceiling_keeps_an_item_priced_exactly_at_the_limit():
 def test_ceiling_with_more_decimals_than_paise_truncates_the_fraction(tiny_catalog):
     # 0.294 rupees is 29.4 paise: the 29-paise item is inside it, the 30-paise one is not.
     assert _skus(server.tool_search_catalog(max_price_inr=0.294)) == ["T28", "T29"]
+
+
+def test_mission_new_warns_on_ineffective_price_or_budget_limits(tmp_path) -> None:
+    from tests.mcp.test_mcp_server import cli
+
+    home = tmp_path / "home"
+    home.mkdir()
+
+    r1 = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--max-item-price", "3000")
+    assert r1.returncode == 0
+    assert "Warning:" in r1.stderr and "max-item-price" in r1.stderr
+
+    r2 = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--max-item-price", "1")
+    assert r2.returncode == 0
+    assert "Warning:" in r2.stderr and "nothing can be bought" in r2.stderr
+
+    r3 = cli(home, "mission", "new", "--budget", "5", "--category", "books")
+    assert r3.returncode == 0
+    assert "Warning:" in r3.stderr and "nothing can be bought" in r3.stderr
+
+    r4 = cli(home, "mission", "new", "--budget", "100", "--category", "books", "--currency", "USD")
+    assert r4.returncode == 0
+    assert "cheapest matching item" not in r4.stderr

@@ -45,7 +45,7 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def test_cli_mission_new_prints_json_on_stdout(tmp_path):
-    r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
+    r = cli(tmp_path, "mission", "new", "--budget", "2000", "--category", "books")
     assert r.returncode == 0, r.stderr
     mission_id = json.loads(r.stdout)["mission_id"]
     assert mission_id

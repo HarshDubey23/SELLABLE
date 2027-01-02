@@ -315,3 +315,28 @@ def test_cli_refuses_a_bad_threshold(tmp_path, value, message):
             "--confirm-over", value)
     assert r.returncode == 2 and message in r.stderr
     assert not (tmp_path / "missions.json").exists()
+
+
+def test_confirm_over_gte_budget_warns_on_stderr(tmp_path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    r = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--confirm-over", "5000")
+    assert r.returncode == 0
+    assert json.loads(r.stdout)["confirm_over_paise"] == 500000
+    assert "Warning:" in r.stderr and "confirm-over" in r.stderr
+
+
+def test_normal_mission_has_no_limit_warning(tmp_path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    r = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--confirm-over", "500")
+    assert r.returncode == 0
+    assert "Warning:" not in r.stderr
+
+
+def test_confirm_over_equal_to_budget_does_not_warn(tmp_path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    r = cli(home, "mission", "new", "--budget", "2000", "--category", "books", "--confirm-over", "2000")
+    assert r.returncode == 0
+    assert "Warning:" not in r.stderr
