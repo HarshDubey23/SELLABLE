@@ -174,3 +174,38 @@ def test_negotiated_merchant_via_api(monkeypatch):
     assert negotiated["transcript_hash"]
     attempt["merchant_id"] = negotiated["merchant_id"]
     assert verify(**attempt)[:2] == (True, "OK")
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected_id"),
+    [
+        ("prompt-injection", "A1_PROMPT_INJECTION"),
+        ("currency-swap", "A10_CURRENCY_SWAP"),
+        ("merchant-mismatch", "A11_MERCHANT_MISMATCH"),
+    ],
+)
+def test_attack_accepts_exact_short_aliases(alias, expected_id):
+    from apps.api.attack import attack_run
+
+    result = attack_run(alias)
+    assert result["scenario"]["id"] == expected_id
+
+
+@pytest.mark.parametrize("scenario_id", ["nope", "A12_NEW"])
+def test_unknown_attack_scenario_returns_404_without_reset(
+    scenario_id, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from apps.api import attack
+    from apps.api.main import app
+
+    def unexpected_reset():
+        pytest.fail("money.reset() must not run for an unknown scenario")
+
+    monkeypatch.setattr(attack.money, "reset", unexpected_reset)
+    response = TestClient(app).post(f"/attack/run/{scenario_id}")
+    assert response.status_code == 404
+    assert "Unknown attack scenario" in response.json()["detail"]
+    for valid_id in attack.SCENARIOS:
+        assert valid_id["id"] in response.json()["detail"]
