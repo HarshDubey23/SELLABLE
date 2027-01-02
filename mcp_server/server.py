@@ -825,6 +825,16 @@ def _list_resources() -> list[dict[str, Any]]:
     return [{**resource, "mimeType": "application/json"} for resource in fixed + missions]
 
 
+def _list_resource_templates() -> list[dict[str, Any]]:
+    return [{
+        "uriTemplate": "sellable://missions/{mission_id}",
+        "name": "mission",
+        "title": "Mission",
+        "description": "A signed shopping mission, including its current status.",
+        "mimeType": "application/json",
+    }]
+
+
 def _read_resource(uri: str) -> dict[str, Any] | None:
     """The data behind a resource, or None if there is no such resource."""
     if uri == POLICY_URI:
@@ -916,7 +926,7 @@ def _listed_tools(version: str | None) -> list[dict[str, Any]]:
 
 
 def _handle_resources(req_id: Any, method: str, params: dict[str, Any]) -> str:
-    """Answer resources/list or resources/read. Neither one changes the store."""
+    """Answer resource discovery, template discovery, or reads. None changes the store."""
     uri = params.get("uri")
     if method == "resources/read" and not isinstance(uri, str):
         return _error(req_id, -32602, "invalid params: uri must be a string")
@@ -924,6 +934,8 @@ def _handle_resources(req_id: Any, method: str, params: dict[str, Any]) -> str:
         with store.locked():
             if method == "resources/list":
                 return _result(req_id, {"resources": _list_resources()})
+            if method == "resources/templates/list":
+                return _result(req_id, {"resourceTemplates": _list_resource_templates()})
             data = _read_resource(str(uri))
     except store.StoreError as exc:
         return _error(req_id, -32603, f"resource error: {exc}")
@@ -979,7 +991,7 @@ def handle_message(msg: dict[str, Any],
         return _result(req_id, {"messages": [
             {"role": "user", "content": {"type": "text", "text": text}}
         ]})
-    if method in ("resources/list", "resources/read"):
+    if method in ("resources/list", "resources/read", "resources/templates/list"):
         return _handle_resources(req_id, method, params or {})
     if method == "tools/list":
         return _result(req_id, {"tools": _listed_tools(version)})
