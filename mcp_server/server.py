@@ -1150,10 +1150,17 @@ def read_catalog(path: Path, data: bytes | None = None) -> dict[str, dict[str, A
 
 def _apply_catalog(path_text: str) -> None:
     path = Path(path_text).expanduser().resolve()
+    if not path.exists():
+        raise SystemExit(f"--catalog: {path_text} does not exist")
+    if path.is_dir():
+        raise SystemExit(f"--catalog: {path_text} is a folder, not a CSV file")
     try:
         data = path.read_bytes()
+    except OSError as exc:
+        raise SystemExit(f"--catalog: {path_text} cannot be read: {exc.strerror or exc}") from None
+    try:
         products = read_catalog(path, data)
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError) as exc:
         raise SystemExit(f'--catalog: {exc}') from None
     digest = hashlib.sha256(os.fsencode(path) + b'\0' + data).hexdigest()
     base = Path(os.environ.get('SELLABLE_HOME') or Path.home() / '.sellable')
