@@ -1201,12 +1201,25 @@ def _apply_catalog(path_text: str) -> None:
 def _extract_catalog(argv: list[str]) -> list[str]:
     argv = list(argv)
     start = 2 if argv[:2] == ['mission', 'new'] else 1 if argv[:1] == ['serve'] else 0
-    if (start or argv[:1] == ['--catalog']) and '--catalog' in argv[start:]:
-        index = argv.index('--catalog', start)
-        if len(argv) <= index + 1:
-            raise SystemExit('--catalog requires a CSV path')
-        _apply_catalog(argv[index + 1])
-        del argv[index:index + 2]
+    if not (start or (argv and (argv[0] == '--catalog' or argv[0].startswith('--catalog=')))):
+        return argv
+    for index in range(start, len(argv)):
+        arg = argv[index]
+        if arg == '--':
+            break
+        if arg == '--catalog':
+            if len(argv) <= index + 1:
+                raise SystemExit('--catalog requires a CSV path')
+            _apply_catalog(argv[index + 1])
+            del argv[index:index + 2]
+            return argv
+        if arg.startswith('--catalog='):
+            value = arg.split('=', 1)[1]
+            if not value:
+                raise SystemExit('--catalog requires a CSV path')
+            _apply_catalog(value)
+            del argv[index]
+            return argv
     return argv
 
 

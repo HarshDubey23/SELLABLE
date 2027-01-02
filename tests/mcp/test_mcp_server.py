@@ -2999,3 +2999,44 @@ def test_doctor_json_fresh_install(tmp_path):
     assert data["healthy"] is True
     assert all(check["ok"] for check in data["checks"])
     assert not (tmp_path / "key").exists()
+
+
+def test_cli_catalog_accepts_space_and_equals_forms(tmp_path):
+    csv_file = tmp_path / "shop.csv"
+    csv_file.write_text(
+        "sku,name,category,price_paise,stock\nA1,Book,custom_books,1500,3\n",
+        encoding="utf-8",
+    )
+    home = tmp_path / "home"
+    spaced = cli(home, "--catalog", str(csv_file), "catalog", "categories")
+    equals = cli(home, f"--catalog={csv_file}", "catalog", "categories")
+    assert spaced.returncode == 0, spaced.stderr
+    assert equals.returncode == 0, equals.stderr
+    assert json.loads(spaced.stdout) == json.loads(equals.stdout)
+    assert json.loads(equals.stdout)["categories"] == {"custom_books": 1}
+
+    mission_equals = cli(
+        home, "mission", "new", "--budget", "100", "--category", "custom_books",
+        f"--catalog={csv_file}",
+    )
+    assert mission_equals.returncode == 0, mission_equals.stderr
+    assert json.loads(mission_equals.stdout)["allowed_categories"] == ["custom_books"]
+
+    missing_value = cli(home, "--catalog=")
+    assert missing_value.returncode != 0
+    assert "--catalog requires a CSV path" in missing_value.stderr
+
+
+def test_cli_catalog_help_and_misplaced_flag_message(tmp_path):
+    top_help = cli(tmp_path, "--help")
+    mission_help = cli(tmp_path, "mission", "new", "--help")
+    assert top_help.returncode == 0, top_help.stderr
+    assert mission_help.returncode == 0, mission_help.stderr
+    assert "--catalog FILE" in top_help.stdout
+    assert "--catalog FILE" in mission_help.stdout
+
+    for extra in (["--catalog", "shop.csv"], ["--catalog=shop.csv"]):
+        misplaced = cli(tmp_path, "catalog", "categories", *extra)
+        assert misplaced.returncode == 2
+        assert "--catalog must go before the command" in misplaced.stderr
+        assert "mission new" in misplaced.stderr
