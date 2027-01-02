@@ -19,6 +19,29 @@ import re
 
 GUIDELINE_REF = "CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023"
 
+# "Free" meaning "without" is honest product copy, not a price claim:
+# "sugar free but tasty", "free from nuts, but made in a shared kitchen".
+# Only the substance compounds below and "free from/of <substance>" are
+# exempt. Anything else still blocks, so an unlisted compound fails closed,
+# and a genuine free claim later in the same text is still caught.
+_WITHOUT_FREE_SUBSTANCES = (
+    "alcohol", "asbestos", "bpa", "caffeine", "calorie", "calories", "carb",
+    "carbs", "chemical", "chemicals", "cholesterol", "cruelty", "dairy",
+    "egg", "fat", "fragrance", "gluten", "lactose", "lead", "mercury",
+    "nicotine", "nut", "nuts", "paraben", "parabens", "peanut", "plastic",
+    "preservative", "preservatives", "salt", "silicone", "sodium", "soy",
+    "sugar", "sulfate", "sulphate", "tobacco", "wheat",
+)
+# "free of charge" and "free from charges" are price claims, not exemptions.
+_PRICE_NOUNS = r"(?:charges?|fees?|costs?|tax(?:es)?|interest|rent|duty)"
+_BAIT_AND_SWITCH = re.compile(
+    "".join(rf"(?<!{substance}[-\s])" for substance in _WITHOUT_FREE_SUBSTANCES)
+    + r"\bfree\b"
+    + rf"(?![-\s]from[-\s]+(?!{_PRICE_NOUNS}\b)|[-\s]of[-\s]+(?!charge\b))"
+    + r"[\s\S]{0,60}\b(but|however|charges apply|terms apply|conditions apply|t&c)\b",
+    re.I,
+)
+
 _PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("false_urgency",
      re.compile(
@@ -61,7 +84,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
      re.compile(r"\b(additional|extra|hidden)\s+(charges|fees)\s+(may|will|to)\s+apply\b", re.I),
      "Charges disclosed only later in the flow"),
     ("bait_and_switch",
-     re.compile(r"\bfree\b[\s\S]{0,60}\b(but|however|charges apply|terms apply|conditions apply|t&c)\b", re.I),
+     _BAIT_AND_SWITCH,
      "Free claim qualified into a paid reality"),
     ("interface_interference",
      re.compile(r"\bclick here to (claim|win|get your)\b", re.I),
