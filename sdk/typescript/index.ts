@@ -67,10 +67,20 @@ export class Sellable {
   }
   private async send(method: string, params: object, notify = false) {
     const id = notify ? undefined : ++this.#id;
-    const response = await fetch(this.#url, {method:"POST", redirect:"error",
-      signal:AbortSignal.timeout(15000), headers:{Authorization:"Bearer "+this.#token,
-        "Content-Type":"application/json", Accept:"application/json, text/event-stream"},
-      body:JSON.stringify({jsonrpc:"2.0", id, method, params})});
+    let response: Response;
+    try {
+      response = await fetch(this.#url, {method:"POST", redirect:"error",
+        signal:AbortSignal.timeout(15000), headers:{Authorization:"Bearer "+this.#token,
+          "Content-Type":"application/json", Accept:"application/json, text/event-stream"},
+        body:JSON.stringify({jsonrpc:"2.0", id, method, params})});
+    } catch (error) {
+      // Only for a refused connection, where nothing was sent. After any other failure the
+      // merchant may have acted on the request, so that error is left alone.
+      if (error instanceof Error && (error.cause as {code?: unknown} | null | undefined)?.code === "ECONNREFUSED")
+        throw new Error(`No merchant service is running at ${this.#url}. Start sellable-merchant and try again.`,
+          {cause: error});
+      throw error;
+    }
     if (!response.ok) throw new Error("HTTP "+response.status);
     if (notify) return;
     let msg: any;
