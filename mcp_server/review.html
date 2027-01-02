@@ -27,7 +27,13 @@ const $=s=>document.querySelector(s);
 let token='',busy=false;
 function element(tag,value){const el=document.createElement(tag);el.textContent=value;return el}
 async function call(path,data={}){
- const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+ let response;
+ try{
+  response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+ }catch(error){
+  // A stopped service is the common case here; the browser's own text says nothing useful.
+  throw Error('Could not reach sellable-merchant. Check that it is still running, then refresh.');
+ }
  if(!response.ok){
   const reason=path==='/decide'&&response.status===400?(await response.json()).error:'Could not complete request';
   throw Error(response.status===401?'Review token rejected.':reason+'. Refresh to check the latest state.')
