@@ -33,6 +33,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from contextvars import ContextVar
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -369,6 +370,16 @@ def _index_entry(
     return name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t
 
 
+def _rupees_to_paise(rupees: float) -> int:
+    """Exact inclusive ceiling in paise, so a 0.29 limit keeps a 29-paise item.
+
+    Multiplying a binary float by 100 can land just below the integer a decimal
+    ceiling names: 0.29 * 100 is 28.999999999999996, which dropped 29-paise
+    items from a 0.29 search. Converting the decimal the caller wrote avoids it.
+    """
+    return int(Decimal(str(rupees)) * 100)
+
+
 def tool_search_catalog(query: str = "", category: str | None = None,
                         max_price_inr: float | None = None, max_results: int = 8,
                         cursor: str | None = None) -> dict[str, Any]:
@@ -400,7 +411,7 @@ def tool_search_catalog(query: str = "", category: str | None = None,
     for sku, p in catalog.items():
         if cat and p["category"] != cat:
             continue
-        if max_price_inr is not None and p["price_paise"] > max_price_inr * 100:
+        if max_price_inr is not None and p["price_paise"] > _rupees_to_paise(max_price_inr):
             continue
         # Built per call: the active catalog can change after import.
         name_t, fam_t, cat_t, attr_t, desc_t, sku_t, all_t = _index_entry(sku, p)
@@ -763,6 +774,8 @@ def tool_list_orders(mission_id: str | None = None) -> dict[str, Any]:
         mission_id = mission_id.strip()
         if not mission_id:
             return {"error": "mission_id must not be blank."}
+        if mission_id not in store.missions():
+            return {"error": f"unknown mission {mission_id}"}
     os_ = [o for o in store.orders().values() if not mission_id or o["mission_id"] == mission_id]
     return {"orders": sorted(os_, key=lambda o: o["created_at"])}
 
@@ -938,6 +951,8 @@ def handle_message(msg: dict[str, Any],
         if params.get("name") != SHOP_PROMPT["name"]:
             return _error(req_id, -32602, "unknown prompt")
         args = params.get("arguments", {})
+        if args is None:
+            args = {}
         allowed = {arg["name"] for arg in SHOP_PROMPT["arguments"]}
         if not isinstance(args, dict) or any(
             key not in allowed or not isinstance(value, str) for key, value in args.items()

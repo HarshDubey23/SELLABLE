@@ -72,7 +72,8 @@ COUNTRIES = frozenset(
 # "XK" is not an ISO code, but Shopify uses it for Kosovo, so stores accept it.
 ACCEPTED_COUNTRIES = COUNTRIES | {"XK"}
 
-HOST = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}", re.I)
+# The last part is letters, or "xn--" for an ending such as .भारत (.xn--h2brj9c).
+HOST = re.compile(r"^[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]*[a-z0-9])", re.I)
 
 
 class CannotCheck(Exception):
@@ -596,6 +597,11 @@ def _host(store: str) -> str:
     # Keep non-default ports visible to HOST for rejection.
     default_port = ":80" if address.scheme == "http" else ":443"
     host = address.netloc.lower().removesuffix(default_port).removesuffix(".")
+    try:
+        # www.müller.de is www.xn--mller-kva.de on the network.
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise CannotCheck(f"{_text(store)} is not a store address") from exc
     if not HOST.fullmatch(host):
         raise CannotCheck(f"{_text(store)} is not a store address")
     return host

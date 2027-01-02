@@ -52,12 +52,69 @@ def test_opening_reads_the_mission_and_signs_a_ceiling(negotiation):
     ("within 99.9999999 LAC", 999999999),
     ("within 101 lakh", 10**9),
     ("a cricket bat", -1),
+    ("5000 mein bat chahiye", 500000),
+    ("headphones between 2000 and 5000", 500000),
+    ("headphones between 5000 and 2000", 500000),
+    ("under 5k", 500000),
+    ("₹2,500", 250000),
+    ("5000₹ bat", 500000),
+    ("50 rupees bat", 5000),
+    ("5 hazaar mein bat chahiye", 500000),
+    ("5 hazar mein bat chahiye", 500000),
+    ("5 thousand mein bat chahiye", 500000),
+    ("size 6 ka bat chahiye 3000 tak", 300000),
+    ("2 cricket bats", -1),
+    ("cricket kit for 2 kids", -1),
+    ("bat for 15 year old", -1),
+    ("pack of 12 cricket balls", -1),
+    ("between 10 and 12 years old", -1),
+    ("bat 4500", 450000),
+    ("charger 65W", -1),
 ])
 def test_buyer_reads_paise_without_rounding_up(sentence, expected):
     from apps.api.market.agents.buyer import parse_budget_paise
 
     budget = parse_budget_paise(sentence, default_paise=-1)
     assert type(budget) is int and budget == expected
+
+
+def test_opening_reports_budget_source_and_caps_unrecognized_numbers():
+    for text, expected_paise, expected_source in (
+        ("5000 mein bat chahiye", 500000, "text"),
+        ("5 hazaar mein bat chahiye", 500000, "text"),
+        ("headphones between 2000 and 5000", 500000, "text"),
+        ("size 6 ka bat chahiye 3000 tak", 300000, "text"),
+        ("2 cricket bats", 600000, "default"),
+        ("cricket kit for 2 kids", 600000, "default"),
+        ("cricket bat", 600000, "default"),
+        ("cricket bat for 15 year old", 600000, "default"),
+        ("pack of 12 cricket balls", 600000, "default"),
+        ("cricket bat 4500", 450000, "capped_default"),
+        ("cricket bat 9000", 600000, "default"),
+    ):
+        row = asyncio.run(neg.open_negotiation(mission_text=text, allow_llm=False))
+        planner = json.loads(row["planner_json"])
+        assert row["budget_paise"] == expected_paise, text
+        assert planner["budget_source"] == expected_source, text
+
+
+def test_model_budget_is_capped_by_unrecognized_number_in_text(monkeypatch):
+    from apps.api.market.agents import buyer
+    from apps.api.products import CATALOG
+
+    async def propose(**kwargs):
+        plan = buyer.MissionPlan(skus=["BAT-001"], budget_paise=600000, weights={})
+        return buyer.llm_mod.LLMResult(ok=True, parsed=plan)
+
+    monkeypatch.setattr(buyer.llm_mod, "ask_model", propose)
+    plan, provenance = asyncio.run(
+        buyer.plan_mission(mission_text="cricket bat 4500", catalog=CATALOG))
+    assert plan is not None and plan.budget_paise == 450000
+    assert provenance["budget_source"] == "capped_default"
+    assert provenance["budget_overridden"] == {
+        "model_said_paise": 600000,
+        "text_says_paise": 450000,
+    }
 
 
 def test_buyer_refuses_a_ceiling_below_one_paisa(monkeypatch):

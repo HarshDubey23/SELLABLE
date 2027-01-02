@@ -15,6 +15,7 @@ from pathlib import Path
 
 from mcp_server import server, sources, store
 from mcp_server._http import ThreadingHTTPServer, discard_body
+from mcp_server.http_server import parse_protocol_version, unsupported_protocol_version_error
 
 
 @contextmanager
@@ -269,6 +270,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Invalid JSON"})
         if not isinstance(msg, dict):
             return self.reply(400, {"error": "Expected one JSON object"})
+        if self.path == "/mcp":
+            version, _ = parse_protocol_version(self.headers)
+            if version is None:
+                return self.reply(400, unsupported_protocol_version_error())
+        else:
+            version = None
         if self.path == "/decide":
             for field in ("id", "decision"):
                 if field not in msg:
@@ -283,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = decide(msg["id"], msg["decision"])
                 else:
                     # No sessions here: the client names its version on each request.
-                    raw = server.handle_message(msg, version=self.headers.get("MCP-Protocol-Version"))
+                    raw = server.handle_message(msg, version=version)
                     result = json.loads(raw) if raw else None
                     if result and result.get("result", {}).get("isError"):
                         store.database.get().rollback()

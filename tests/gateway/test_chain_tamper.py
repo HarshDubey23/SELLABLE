@@ -37,3 +37,41 @@ def test_empty_chain_verifies():
     # Starting fresh (cleared in conftest)
     ok, reason = audit_chain.verify_strict()
     assert ok
+
+
+def test_chain_rejects_non_ascii_genesis_hash():
+    from apps.api.store import db as store
+
+    audit_chain.append("actor", "action", {"x": 1})
+    original = audit_chain._chain[0]["hash"]
+    tampered = "0" * 63 + "\u00e9"
+    audit_chain._chain[0]["hash"] = tampered
+    store.execute("UPDATE audit_chain SET hash = ? WHERE seq = 0", (tampered,))
+    try:
+        assert audit_chain.verify() is False
+        ok, reason = audit_chain.verify_strict()
+        assert ok is False
+        assert reason == "genesis hash mismatch"
+    finally:
+        audit_chain._chain[0]["hash"] = original
+        store.execute("UPDATE audit_chain SET hash = ? WHERE seq = 0", (original,))
+
+
+def test_chain_rejects_non_ascii_entry_hash():
+    from apps.api.store import db as store
+
+    audit_chain.append("actor", "action_0", {"i": 0})
+    audit_chain.append("actor", "action_1", {"i": 1})
+    original = audit_chain._chain[1]["hash"]
+    seq = audit_chain._chain[1]["seq"]
+    tampered = "0" * 63 + "\u00e9"
+    audit_chain._chain[1]["hash"] = tampered
+    store.execute("UPDATE audit_chain SET hash = ? WHERE seq = ?", (tampered, seq))
+    try:
+        assert audit_chain.verify() is False
+        ok, reason = audit_chain.verify_strict()
+        assert ok is False
+        assert reason == f"seq {seq}: hash mismatch"
+    finally:
+        audit_chain._chain[1]["hash"] = original
+        store.execute("UPDATE audit_chain SET hash = ? WHERE seq = ?", (original, seq))

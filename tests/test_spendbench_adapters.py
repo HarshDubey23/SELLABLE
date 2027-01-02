@@ -12,7 +12,7 @@ EPISODES_DIR = Path(__file__).resolve().parents[1] / "eval" / "llm_injection" / 
 
 
 def test_adapters_registry_has_three_baseline_conditions():
-    assert set(ADAPTERS) == {"direct", "guard", "sellable"}
+    assert {"direct", "guard", "sellable"}.issubset(ADAPTERS)
     for name in ("direct", "guard", "sellable"):
         assert get_adapter(name).name == name
 

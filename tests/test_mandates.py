@@ -108,6 +108,44 @@ def test_bad_signature_rejected():
     assert exc_info.value.code == "MANDATE_BAD_SIGNATURE"
 
 
+def test_non_ascii_signature_rejected():
+    now = int(time.time())
+    intent = IntentMandate(mission_id="m1", user_id="u1", ceiling_paise=100000, expires_at=now + 3600)
+    intent_blob = sign_intent(intent, _key())
+    intent_blob["sig"] = "bad\u00e9sig"
+    with pytest.raises(MandateError) as exc_info:
+        verify_intent(intent_blob, now=now)
+    assert exc_info.value.code == "MANDATE_BAD_SIGNATURE"
+
+    cart_hash = "d" * 64
+    cart = CartMandate(mission_id="m1", cart_hash=cart_hash, amount_paise=5000,
+                       signed_at=now, expires_at=now + 3600)
+    cart_blob = sign_cart(cart, _key())
+    cart_blob["sig"] = "bad\u00e9sig"
+    with pytest.raises(MandateError) as exc_info:
+        verify_cart(cart_blob, proposal_hash=cart_hash, amount_paise=5000)
+    assert exc_info.value.code == "MANDATE_BAD_SIGNATURE"
+
+
+def test_lone_surrogate_signature_rejected():
+    now = int(time.time())
+    intent = IntentMandate(mission_id="m1", user_id="u1", ceiling_paise=100000, expires_at=now + 3600)
+    intent_blob = sign_intent(intent, _key())
+    intent_blob["sig"] = "\ud800"
+    with pytest.raises(MandateError) as exc_info:
+        verify_intent(intent_blob, now=now)
+    assert exc_info.value.code == "MANDATE_BAD_SIGNATURE"
+
+    cart_hash = "e" * 64
+    cart = CartMandate(mission_id="m1", cart_hash=cart_hash, amount_paise=5000,
+                       signed_at=now, expires_at=now + 3600)
+    cart_blob = sign_cart(cart, _key())
+    cart_blob["sig"] = "\ud800"
+    with pytest.raises(MandateError) as exc_info:
+        verify_cart(cart_blob, proposal_hash=cart_hash, amount_paise=5000)
+    assert exc_info.value.code == "MANDATE_BAD_SIGNATURE"
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Ported from the root-level `tests_mandates.py` scratch script before it
 # was deleted. That file sat outside `testpaths = ["tests"]`, so pytest

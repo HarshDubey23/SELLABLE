@@ -106,6 +106,7 @@ def test_async_client_against_merchant(tmp_path):
 
 @pytest.mark.parametrize(("tool", "args", "message"), [
     ("get_order", {"order_id": "nope"}, "unknown order nope"),
+    ("list_orders", {"mission_id": "m_nope"}, "unknown mission m_nope"),
     ("missing_tool", {}, "unknown tool: missing_tool"),
 ])
 def test_clients_preserve_merchant_errors(tmp_path, tool, args, message):
@@ -208,7 +209,9 @@ def test_search_options_and_orders_by_mission(tmp_path):
         review(url, approval)
         order = sync_client.place(approval)
         assert [o["order_id"] for o in sync_client.orders(mission)] == [order["order_id"]]
-        assert sync_client.orders("M-UNKNOWN") == []
+        assert [o["order_id"] for o in sync_client.orders(f" {mission} ")] == [order["order_id"]]
+        with pytest.raises(RuntimeError, match="^unknown mission M-UNKNOWN$"):
+            sync_client.orders("M-UNKNOWN")
         assert sync_client.orders() == sync_client.orders(mission)
 
         async def run():
@@ -217,7 +220,9 @@ def test_search_options_and_orders_by_mission(tmp_path):
             assert {p["sku"] for p in await client.search("", max_price_inr=300)} == {"PAD-21", "INK-11"}
             assert len((await client.search_page("", max_results=1))["results"]) == 1
             assert [o["order_id"] for o in await client.orders(mission)] == [order["order_id"]]
-            assert await client.orders("M-UNKNOWN") == []
+            assert [o["order_id"] for o in await client.orders(f" {mission} ")] == [order["order_id"]]
+            with pytest.raises(RuntimeError, match="^unknown mission M-UNKNOWN$"):
+                await client.orders("M-UNKNOWN")
 
         asyncio.run(run())
 

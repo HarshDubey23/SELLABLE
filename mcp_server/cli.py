@@ -5,7 +5,7 @@
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
     sellable-mcp mission new --from mission.json
-    sellable-mcp mission list
+    sellable-mcp mission list [--status active|expired|revoked|exhausted]
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
     sellable-mcp catalog search [--query "..."] [--category books] [--max-price 500] [--limit 8]
@@ -29,6 +29,7 @@ import platform
 import re
 import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
@@ -245,7 +246,9 @@ def _run(argv: list[str]) -> int:
     new.add_argument("--intent", default=argparse.SUPPRESS, help="describe what the mission should buy")
     new.add_argument("--currency", default=argparse.SUPPRESS,
                      help="uppercase ISO 4217 currency code (default: INR)")
-    command(m, "list", "list signed missions and their status")
+    ls = command(m, "list", "list signed missions and their status")
+    ls.add_argument("--status", choices=["active", "expired", "revoked", "exhausted"],
+                    help="show only missions with this status (default: all)")
     rv = command(m, "revoke", "revoke a signed mission")
     rv.add_argument("mission_id", help="ID of the mission to revoke")
     inspect = command(m, "inspect", "show a mission and its spending history")
@@ -280,7 +283,8 @@ def _run(argv: list[str]) -> int:
         help="choose the target MCP client")
     command(sub, "demo", "offline run in a throwaway directory: two simulated proposals, "
             "one approved and one rejected, audit verified")
-    command(sub, "doctor", "diagnose the local MCP installation")
+    doctor = command(sub, "doctor", "diagnose the local MCP installation")
+    doctor.add_argument("--json", action="store_true", help="emit machine-readable check outcomes")
     a = ap.parse_args(argv)
 
     if a.cmd == "check":
@@ -288,25 +292,38 @@ def _run(argv: list[str]) -> int:
         countries = list(dict.fromkeys(a.country or ["US"]))
         several = len(countries) > 1
         results = []
+        checked_ok = True
+        cannot_check = False
         for country in countries:
             try:
-                results.append(check(a.store, country, a.query, browser=a.browser))
+                res = check(a.store, country, a.query, browser=a.browser)
+                results.append(res)
+                if not res["ok"]:
+                    checked_ok = False
             except CannotCheck as exc:
+                cannot_check = True
                 print(f"Could not check{f' for {country}' if several else ''}: {exc}", file=sys.stderr)
+                if a.json:
+                    results.append({
+                        "store": a.store,
+                        "country": country,
+                        "ok": False,
+                        "error": str(exc),
+                    })
         if a.json and several:
             _print(results)
         elif a.json and results:
             _print(results[0])
         elif results:
             print("\n\n".join(map(report_markdown if a.markdown else report, results)))
-        if not all(r["ok"] for r in results):
+        if not checked_ok:
             return 1
-        return 0 if len(results) == len(countries) else 2
+        return 2 if cannot_check else 0
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()
     if a.cmd == "doctor":
-        return _doctor()
+        return _doctor(json_output=a.json)
     if a.cmd == "mission" and a.action == "new":
         _mission_arguments(ap, a)
         return _new_mission(ap, a)
@@ -314,17 +331,17 @@ def _run(argv: list[str]) -> int:
         return _local(ap, a)
 
 
-def _doctor() -> int:
+def _doctor(*, json_output: bool = False) -> int:
     """Diagnose the local MCP installation. Read-only; never prints secrets."""
     import importlib.metadata
 
-    failures = 0
-    print("SELLABLE MCP Doctor")
-    print("===================")
-    print()
+    checks: list[tuple[str, bool, str]] = []
+
+    def record(name: str, ok: bool, message: str) -> None:
+        checks.append((name, ok, message))
 
     # Check 1: Python version
-    print(f"[PASS] Python version: {platform.python_version()}")
+    record("python_version", True, f"Python version: {platform.python_version()}")
 
     # Check 2: Package version
     version = None
@@ -339,10 +356,9 @@ def _doctor() -> int:
     except Exception:
         version = None
     if version:
-        print(f"[PASS] Package version: {version}")
+        record("package_version", True, f"Package version: {version}")
     else:
-        print("[FAIL] Package version: unavailable")
-        failures += 1
+        record("package_version", False, "Package version: unavailable")
 
     # Check 3: SELLABLE_HOME
     home = None
@@ -357,25 +373,37 @@ def _doctor() -> int:
             home = None
         home_ok = home is not None and home.exists() and home.is_dir()
     if home_ok and home is not None:
-        print(f"[PASS] SELLABLE_HOME: {home}")
-        probe = home / ".doctor-write-probe"
+        record("sellable_home", True, f"SELLABLE_HOME: {home}")
+        probe_path: Path | None = None
         writable = False
         try:
-            probe.write_text("probe", encoding="utf-8")
-            probe.unlink()
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                prefix=".doctor-write-probe-",
+                dir=home,
+                delete=False,
+            ) as probe:
+                probe_path = Path(probe.name)
+                probe.write("probe")
+            probe_path.unlink()
+            probe_path = None
             writable = True
         except OSError:
             writable = False
+        finally:
+            if probe_path is not None:
+                try:
+                    probe_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if writable:
-            print("[PASS] SELLABLE_HOME is writable")
+            record("home_writable", True, "SELLABLE_HOME is writable")
         else:
-            print("[FAIL] SELLABLE_HOME is not writable")
-            failures += 1
+            record("home_writable", False, "SELLABLE_HOME is not writable")
     else:
-        print(f"[FAIL] SELLABLE_HOME: {home} (does not exist or is not a directory)")
-        failures += 1
-        print("[FAIL] SELLABLE_HOME is not writable")
-        failures += 1
+        record("sellable_home", False, f"SELLABLE_HOME: {home} (does not exist or is not a directory)")
+        record("home_writable", False, "SELLABLE_HOME is not writable")
 
     # Check 4: Signing key (existence only, never contents)
     key, new_install = None, False
@@ -386,12 +414,11 @@ def _doctor() -> int:
     except Exception:
         pass
     if key is not None:
-        print("[PASS] Signing key exists")
+        record("signing_key", True, "Signing key exists")
     elif new_install:
-        print("[PASS] Signing key: none yet, `sellable-mcp mission new` creates it")
+        record("signing_key", True, "Signing key: none yet, `sellable-mcp mission new` creates it")
     else:
-        print("[FAIL] Signing key missing")
-        failures += 1
+        record("signing_key", False, "Signing key missing")
 
     # Check 5: Active missions
     try:
@@ -399,29 +426,36 @@ def _doctor() -> int:
 
         missions = tool_list_missions().get("missions", [])
         active = sum(1 for m in missions if m.get("status") == "active")
-        print(f"[PASS] Active missions: {active}")
+        record("active_missions", True, f"Active missions: {active}")
     except Exception:
-        print("[FAIL] Active missions: store damaged or unreadable")
-        failures += 1
+        record("active_missions", False, "Active missions: store damaged or unreadable")
 
     # Check 6: Audit verification
     try:
         report = store.verify_audit()
         if report.get("ok"):
-            print("[PASS] Audit verification passed")
+            record("audit_verification", True, "Audit verification passed")
         else:
-            print("[FAIL] Audit verification failed")
-            failures += 1
+            record("audit_verification", False, "Audit verification failed")
     except Exception:
-        print("[FAIL] Audit verification failed")
-        failures += 1
+        record("audit_verification", False, "Audit verification failed")
 
-    print()
-    if failures == 0:
-        print("Overall status: HEALTHY")
-        return 0
-    print("Overall status: UNHEALTHY")
-    return 1
+    healthy = all(ok for _, ok, _ in checks)
+    if json_output:
+        # Only allowlisted names and booleans are serialized. The text
+        # diagnostics can contain local paths; never include them in JSON.
+        _print({"healthy": healthy, "checks": [
+            {"name": name, "ok": ok} for name, ok, _ in checks
+        ]})
+    else:
+        print("SELLABLE MCP Doctor")
+        print("===================")
+        print()
+        for _, ok, message in checks:
+            print(f"[{'PASS' if ok else 'FAIL'}] {message}")
+        print()
+        print("Overall status: HEALTHY" if healthy else "Overall status: UNHEALTHY")
+    return 0 if healthy else 1
 
 
 def _unique_json_object(pairs):
@@ -593,7 +627,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     """The commands that use the local store."""
     if a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
-        _print(tool_list_missions())
+        listed = tool_list_missions()
+        if a.status:
+            listed["missions"] = [view for view in listed["missions"] if view["status"] == a.status]
+        _print(listed)
     elif a.cmd == "mission" and a.action in ("revoke", "inspect") and not a.mission_id.strip():
         print("mission id is required", file=sys.stderr)
         return 2

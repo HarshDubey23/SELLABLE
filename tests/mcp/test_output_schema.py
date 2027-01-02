@@ -110,6 +110,7 @@ def test_read_tools_match_their_schemas(home):
     assert _checked("get_policy")["rules"]
     assert "error" in _checked("get_order", order_id="ord_missing")
     assert _checked("list_orders")["orders"] == []
+    assert "error" in _checked("list_orders", mission_id="m_missing")
     assert _checked("verify_audit_log")["ok"] is True
 
 

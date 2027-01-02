@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,8 +9,10 @@ from dotenv import load_dotenv
 # .env from project root (2 levels up from apps/api/main.py)
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 
 from .agent.runner import router as agent_router
 from .attack import router as attack_router
@@ -89,6 +92,40 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="SELLABLE Merchant Storefront API", version="1.0.0", lifespan=lifespan)
 
+
+def _json_safe(value: object) -> object:
+    """Convert arbitrary validation error values into strict UTF-8 JSON-safe data."""
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, str):
+        return value.encode("utf-8", errors="replace").decode("utf-8")
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {
+            str(k).encode("utf-8", errors="replace").decode("utf-8"): _json_safe(v)
+            for k, v in value.items()
+        }
+    return str(value).encode("utf-8", errors="replace").decode("utf-8")
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(_request: Request, exc: RequestValidationError):
+    """Return HTTP 422 without echoing raw Infinity/NaN or lone UTF-16 surrogates."""
+    safe_errors = []
+    for err in exc.errors():
+        item = {
+            "type": err.get("type"),
+            "loc": _json_safe(list(err.get("loc", ()))),
+            "msg": _json_safe(err.get("msg", "")),
+        }
+        if "ctx" in err:
+            item["ctx"] = _json_safe(err["ctx"])
+        safe_errors.append(item)
+    return JSONResponse(status_code=422, content={"detail": safe_errors})
+
 # Mount GZip Compression Middleware (Performance)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -144,14 +181,39 @@ def health():
     }
 
 
+# Largest page GET /audit will return. The chain grows with every write, so a
+# caller that does not need the whole log walks it page by page, oldest first,
+# using the last seq it saw as the next after.
+AUDIT_PAGE_MAX = 1000
+
+
 @app.get("/audit")
-def get_audit_chain():
+def get_audit_chain(
+    limit: int | None = Query(default=None, ge=1, le=AUDIT_PAGE_MAX),
+    after: int | None = Query(default=None, ge=0),
+):
+    """The audit chain, optionally paged.
+
+    ``after`` is a sequence number: the page holds entries whose seq is
+    greater. ``limit`` caps how many are returned. Out-of-range values are
+    rejected by FastAPI's own validation, so the 422 is the framework's
+    standard answer. Without either parameter the whole chain is returned
+    exactly as before. ``verified`` always covers the whole chain, never just
+    the page, so a tampered entry that is not in the page still reports the
+    chain as unverified.
+    """
     ok, reason = audit_chain.verify_strict()
+    entries = audit_chain.entries()
+    page = entries
+    if after is not None:
+        page = [entry for entry in page if entry["seq"] > after]
+    if limit is not None:
+        page = page[:limit]
     return {
-        "entries": audit_chain.entries(),
+        "entries": page,
         "verified": ok,
         "reason": reason,
-        "entry_count": len(audit_chain.entries()),
+        "entry_count": len(entries),
     }
 
 

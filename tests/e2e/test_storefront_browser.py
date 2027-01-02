@@ -1,5 +1,8 @@
 """Exercise the shopping UI without sending traffic to a real shop."""
+import json
 import os
+import re
+from pathlib import Path
 
 import pytest
 
@@ -96,6 +99,98 @@ def test_store_check_shows_every_result_and_explains_a_refusal():
         browser.close()
 
 
+def test_store_check_cancel_ignores_late_response():
+    def respond(route):
+        route.fulfill(content_type="text/html", body=landing("localhost", True))
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.add_init_script("""
+            window.__checkRequests = [];
+            window.fetch = (url, options) => {
+                if (url !== '/check') return Promise.reject(new Error('unexpected fetch: ' + url));
+                return new Promise((resolve, reject) => {
+                    window.__checkRequests.push({resolve, reject, options});
+                });
+            };
+        """)
+        page.route("**/*", respond)
+        page.goto("http://localhost/?store=first.example&country=GB")
+        store = page.locator("#checkStore")
+        run = page.locator("#runCheck")
+        cancel = page.locator("#cancelCheck")
+        notice = page.locator("#checkNotice")
+
+        run.click()
+        pw.expect(run).to_be_disabled()
+        pw.expect(cancel).to_be_visible()
+        pw.expect(cancel).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.keyboard.press("Enter")
+        pw.expect(notice).to_have_text("Check cancelled. You can try again now.")
+        pw.expect(run).to_be_enabled()
+        pw.expect(cancel).to_be_hidden()
+        pw.expect(store).to_be_focused()
+        assert page.evaluate("window.__checkRequests[0].options.signal.aborted")
+
+        store.fill("second.example")
+        run.click()
+        pw.expect(cancel).to_be_visible()
+        assert page.evaluate("window.__checkRequests.length") == 2
+
+        def finish(index, name):
+            page.evaluate("""([index, name]) => {
+                window.__checkRequests[index].resolve(new Response(JSON.stringify({
+                    store: name, country: 'GB',
+                    checks: [{name: 'profile', status: 'ok', detail: name}],
+                }), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }""", [index, name])
+
+        finish(1, "second.example")
+        expected = "second.example: no problems found up to the cart (1 completed, 0 skipped)"
+        pw.expect(page.locator("#checkVerdict")).to_have_text(expected)
+        pw.expect(run).to_be_enabled()
+        pw.expect(cancel).to_be_hidden()
+        finish(0, "first.example")
+        page.evaluate("() => new Promise(resolve => setTimeout(resolve, 0))")
+        pw.expect(page.locator("#checkVerdict")).to_have_text(expected)
+        pw.expect(page.locator("#checkList")).to_contain_text("second.example")
+        pw.expect(page.locator("#checkList")).not_to_contain_text("first.example")
+        pw.expect(notice).to_have_text("")
+        browser.close()
+
+
+def test_store_check_timeout_message():
+    def respond(route):
+        route.fulfill(content_type="text/html", body=landing("localhost", True))
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.clock.install()
+        page.add_init_script("""
+            window.fetch = (url, options) => new Promise((resolve, reject) => {
+                options.signal.addEventListener('abort', () => {
+                    reject(new DOMException('Aborted', 'AbortError'));
+                });
+            });
+        """)
+        page.route("**/*", respond)
+        page.goto("http://localhost/?store=shop.example&country=GB")
+        page.locator("#runCheck").click()
+        pw.expect(page.locator("#cancelCheck")).to_be_visible()
+        page.clock.fast_forward(70_000)
+        pw.expect(page.locator("#checkNotice")).to_have_text(
+            "No answer in time. The store may be slow or blocking us. Try again in a few minutes."
+        )
+        pw.expect(page.locator("#runCheck")).to_be_enabled()
+        pw.expect(page.locator("#cancelCheck")).to_be_hidden()
+        browser.close()
+
+
 @pytest.mark.parametrize(("statuses", "verdict"), [
     (["skip", "skip"], "no checks were run (0 completed, 2 skipped)"),
     (["ok", "skip"], "no problems found up to the cart (1 completed, 1 skipped)"),
@@ -157,4 +252,72 @@ def test_shared_check_link_selects_country_code():
             pw.expect(page.locator("#checkStore")).to_have_value("shop.example")
             pw.expect(country).to_have_value(expected_code)
             pw.expect(country.locator("option:checked")).to_have_text(expected_name)
+        browser.close()
+
+
+def test_store_check_downloads_the_completed_result_as_json():
+    rows = [
+        {"name": "profile", "status": "ok", "detail": "agents can connect"},
+        {"name": "cart", "status": "fail", "detail": "Caf\u00e9 \u20b9499 \u6771\u4eac <b>refused</b>"},
+        {"name": "sold-out", "status": "skip", "detail": "Search listed nothing sold out"},
+    ]
+    result = {"store": "shop.example", "country": "GB", "ok": False, "extra": "private",
+              "checks": [{**row, "extra": "private"} for row in rows]}
+    skipped = {**result, "checks": [rows[2]]}
+    replies = [(200, result), (422, {"error": "shop.example answered HTTP 429."}), (200, skipped)]
+    posts = []
+
+    def respond(route):
+        if route.request.method == "GET":
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        posts.append(route.request.url)
+        status, body = replies.pop(0)
+        route.fulfill(status=status, json=body)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.route("**/*", respond)
+        page.goto("http://localhost/?store=shop.example&country=GB#check")
+        button = page.locator("#downloadCheck")
+        pw.expect(button).to_be_hidden()
+        page.click("#runCheck")
+        with page.expect_download() as info:
+            button.click()
+        assert info.value.suggested_filename == "sellable-check-shop.example-GB.json"
+        report = json.loads(Path(info.value.path()).read_text(encoding="utf-8"))
+        assert report == {"store": "shop.example", "country": "GB", "checks": rows}
+        assert len(posts) == 1
+
+        page.click("#runCheck")
+        pw.expect(page.locator("#checkNotice")).to_contain_text("HTTP 429")
+        pw.expect(button).to_be_hidden()
+        assert button.evaluate("b => b.onclick === null")
+
+        page.click("#runCheck")
+        pw.expect(page.locator("#checkVerdict")).to_contain_text("no checks were run")
+        pw.expect(button).to_be_hidden()
+        assert len(posts) == 3
+        browser.close()
+
+
+def test_sample_csv_box_matches_the_other_code_boxes():
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=landing("localhost", True)))
+        page.goto("http://localhost/")
+        colours = """pre => [getComputedStyle(pre).color,
+                             getComputedStyle(pre.closest('.code')).backgroundColor]"""
+        csv = page.locator("#csv").evaluate(colours)
+        assert csv == page.locator("#sdk").evaluate(colours)
+
+        def luminance(colour):
+            r, g, b = (int(v) / 255 for v in re.findall(r"\d+", colour)[:3])
+            r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (r, g, b))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        dark, light = sorted(map(luminance, csv))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5  # WCAG AA for normal text
         browser.close()

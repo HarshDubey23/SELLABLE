@@ -1,4 +1,5 @@
 """Tests for Merchant Growth & Competitive Market Intelligence Engine."""
+import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.growth.engine import evaluate_merchant_growth
@@ -88,6 +89,37 @@ def test_growth_api_endpoints():
     radar_resp = client.get("/growth/market-radar")
     assert radar_resp.status_code == 200
     assert radar_resp.json()["count"] >= 10
+
+
+def test_growth_evaluate_rejects_unknown_preferred_sku():
+    """An unknown preferred_sku is a 404 that names the SKU, not a silent swap."""
+    resp = client.post("/growth/evaluate", json={
+        "intent": "Buy cricket bat",
+        "budget_paise": 250000,
+        "preferred_sku": "NOPE",
+    })
+    assert resp.status_code == 404
+    assert "NOPE" in resp.json()["detail"]
+
+
+def test_growth_evaluate_without_preferred_sku_uses_intent():
+    """Without preferred_sku, the intent-based choice still works as before."""
+    resp = client.post("/growth/evaluate", json={
+        "intent": "Buy cricket bat",
+        "budget_paise": 250000,
+    })
+    assert resp.status_code == 200
+    assert resp.json()["base_sku"] == "BAT-001"
+
+
+def test_growth_engine_rejects_unknown_preferred_sku_directly():
+    """Direct engine callers also get an error instead of a different product."""
+    with pytest.raises(ValueError, match="NOPE"):
+        evaluate_merchant_growth(
+            intent="Buy cricket bat",
+            budget_paise=250000,
+            preferred_sku="NOPE",
+        )
 
 
 def test_growth_closed_loop_end_to_end():
