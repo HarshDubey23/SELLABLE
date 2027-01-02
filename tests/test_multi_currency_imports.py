@@ -198,3 +198,21 @@ def test_cli_mission_new_with_currency_and_mcp_display_and_r14(tmp_path, monkeyp
         )
         assert mixed["decision"] == "REJECT"
         assert mixed["rule_id"] == "R14_CURRENCY"
+
+
+def test_mission_new_non_inr_currency_warns_on_stderr(tmp_path) -> None:
+    import json
+
+    from tests.mcp.test_mcp_server import cli
+
+    home = tmp_path / "home"
+    home.mkdir()
+
+    r_usd = cli(home, "mission", "new", "--budget", "50", "--category", "books", "--currency", "USD")
+    assert r_usd.returncode == 0
+    assert json.loads(r_usd.stdout)["currency"] == "USD"
+    assert "Warning:" in r_usd.stderr and "USD" in r_usd.stderr
+
+    r_inr = cli(home, "mission", "new", "--budget", "500", "--category", "books", "--currency", "INR")
+    assert r_inr.returncode == 0
+    assert "Warning:" not in r_inr.stderr
