@@ -62,7 +62,12 @@ async def _shop(session: ClientSession) -> None:
         "propose_purchase", {"mission_id": mission_id, "items": [{"sku": BOOK, "qty": 1}]}))
     assert verdict["decision"] == "APPROVE", verdict
 
-    order = _data(await session.call_tool("place_order", {"approval_id": verdict["approval_id"]}))
+    # As if that reply was lost: place with the ID from the list.
+    found, = _data(await session.call_tool("list_approvals", {"mission_id": mission_id}))["approvals"]
+    assert found["approval_id"] == verdict["approval_id"], found
+    assert found["items"] == [{"sku": BOOK, "qty": 1}], found
+
+    order = _data(await session.call_tool("place_order", {"approval_id": found["approval_id"]}))
     assert order["status"] == "PAID", order
 
     # A refusal is a normal tool result for the model to read, not a protocol error.

@@ -231,6 +231,10 @@ class AsyncClient:
     async def place(self, approval_id: str):
         return await self.call("place_order", approval_id=approval_id)
 
+    async def approvals(self, mission_id: str) -> list[dict]:
+        """Approvals not used or expired yet, for when the reply to propose was lost."""
+        return (await self.call("list_approvals", mission_id=mission_id))["approvals"]
+
     async def orders(self, mission_id: str | None = None):
         args = {} if mission_id is None else {"mission_id": mission_id}
         return (await self.call("list_orders", **args))["orders"]
@@ -363,6 +367,10 @@ class Client:
 
     def place(self, approval_id: str):
         return self.call("place_order", approval_id=approval_id)
+
+    def approvals(self, mission_id: str) -> list[dict]:
+        """Approvals not used or expired yet, for when the reply to propose was lost."""
+        return self.call("list_approvals", mission_id=mission_id)["approvals"]
 
     def orders(self, mission_id: str | None = None):
         args = {} if mission_id is None else {"mission_id": mission_id}

@@ -23,6 +23,7 @@ Keep agent tokens on the server; do not expose them in browser code.
 ```ts
 import {
   Sellable,
+  type Approval,
   type BasketItem,
   type Mission,
   type Order,
@@ -53,6 +54,15 @@ if (proposal.decision === "PENDING") {
 
 console.log(categories, policy.rules.length, await client.audit());
 ```
+
+If the reply to `propose` was lost, don't propose the basket again. Its approval may still hold budget, and `approvals` finds it:
+
+```ts
+const open: Approval[] = await client.approvals(missions[0].mission_id);
+for (const a of open) console.log(a.approval_id, a.decision, a.items, a.amount, a.expires_in_seconds);
+```
+
+It lists the mission's approvals that are not used or expired yet. Pass the matching `approval_id` to `place`.
 
 `Sellable.connect(token, url?)` accepts only non-empty tokens and private loopback `http://127.0.0.1[:port]/mcp` URLs with no credentials, query string, or hash fragment.
 

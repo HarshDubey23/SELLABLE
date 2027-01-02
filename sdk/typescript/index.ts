@@ -34,6 +34,15 @@ export type ProposalLine = BasketItem & {unit: string; line: string};
 export type Proposal =
   | {decision: "PENDING"; approval_id: string; expires_in_seconds: number; total: string; lines: ProposalLine[]}
   | {decision: "REJECT"; reason: string; rule_id: string; hint?: string; total?: string; lines?: ProposalLine[]};
+export type Approval = {
+  approval_id: string;
+  decision: "APPROVE" | "PENDING";
+  items: BasketItem[];
+  amount_paise: number;
+  amount: string;
+  expires_in_seconds: number;
+  currency?: string;
+};
 export type Policy = {thesis: string; agent_cannot: string[]; rules: {id: string; summary: string}[]};
 export type Order = {status: "PAID"; provider: "simulated"; order_id: string; amount_paise: number};
 export type SearchOptions = {category?: string; maxPriceInr?: number; maxResults?: number};
@@ -134,6 +143,10 @@ export class Sellable {
   }
   place(approval_id: string) {
     return this.call<Order | {status:"REFUSED"; reason:string}>("place_order",{approval_id});
+  }
+  /** Approvals not used or expired yet, for when the reply to propose was lost. */
+  async approvals(missionId: string) {
+    return (await this.call<{approvals:Approval[]}>("list_approvals", {mission_id:missionId})).approvals;
   }
   async orders(missionId?: string) {
     return (await this.call<{orders:Order[]}>("list_orders", {mission_id:missionId})).orders;

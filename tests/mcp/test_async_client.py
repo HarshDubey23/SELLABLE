@@ -77,6 +77,40 @@ def test_async_basket_and_tool_helpers(tmp_path):
         asyncio.run(run())
 
 
+@pytest.mark.parametrize("client_cls", [Client, AsyncClient])
+def test_a_lost_approval_is_found_and_placed_once(tmp_path, client_cls):
+    catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
+    with service(str(tmp_path), "csv", str(catalog)) as (url, _):
+        client = client_cls(AGENT, url + "/mcp")
+
+        def call(name, *args, **kwargs):
+            result = getattr(client, name)(*args, **kwargs)
+            return asyncio.run(result) if client_cls is AsyncClient else result
+
+        mission = call("missions")[0]["mission_id"]
+        assert call("approvals", mission) == []
+        items = [{"sku": "PAD-21", "qty": 2}, {"sku": "INK-11", "qty": 1}]
+        call("propose", mission, items=items)  # the reply is lost
+
+        found, = call("approvals", mission)
+        approval = found["approval_id"]
+        assert found["decision"] == "PENDING"
+        assert found["items"] == items
+        assert found["amount_paise"] == 64000
+        assert call("place", approval)["status"] == "REFUSED"  # listing it does not approve it
+
+        review(url, approval)
+        found, = call("approvals", mission)
+        assert (found["approval_id"], found["decision"]) == (approval, "APPROVE")
+        assert call("place", found["approval_id"])["status"] == "PAID"
+        assert call("approvals", mission) == []
+        assert call("place", approval)["status"] == "REFUSED"
+        assert len(call("orders", mission)) == 1
+
+        with pytest.raises(RuntimeError, match="^unknown mission m_nope$"):
+            call("approvals", "m_nope")
+
+
 def test_async_client_against_merchant(tmp_path):
     catalog = Path(__file__).resolve().parents[2] / "examples" / "shop.csv"
     with service(str(tmp_path), "csv", str(catalog)) as (url, sync_client):

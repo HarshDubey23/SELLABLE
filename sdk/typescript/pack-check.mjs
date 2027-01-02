@@ -96,7 +96,7 @@ try {
     join(consumerDir, "smoke.ts"),
     [
       'import { Sellable } from "@sellable/merchant-client";',
-      'import type { BasketItem, Mission, Order, Policy, Product, Proposal, SearchOptions } from "@sellable/merchant-client";',
+      'import type { Approval, BasketItem, Mission, Order, Policy, Product, Proposal, SearchOptions } from "@sellable/merchant-client";',
       "",
       "export async function smoke(token: string, opts: SearchOptions, basket: BasketItem[]) {",
       "  const client: Sellable = await Sellable.connect(token);",
@@ -121,6 +121,8 @@ try {
       "  const usdMission: Mission = { ...legacyMission, currency: \"USD\" };",
       "  const policy: Policy = await client.getPolicy();",
       "  const proposal: Proposal = await client.propose(missions[0].mission_id, basket);",
+      "  const approvals: Approval[] = await client.approvals(missions[0].mission_id);",
+      "  if (approvals.length) await client.place(approvals[0].approval_id);",
       "  if (proposal.decision === \"PENDING\") {",
       "    const placed: Order | { status: \"REFUSED\"; reason: string } = await client.place(proposal.approval_id);",
       "    return { products, product, policy, placed, price, currency, rating, description, budget, spent, pending, remaining, missionCurrency, maxItemPrice, confirmOver, legacyProduct, usdProduct, legacyMission, usdMission };",
