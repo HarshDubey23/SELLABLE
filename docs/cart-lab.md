@@ -66,8 +66,14 @@ The CLI reads direct children ending in `.json` in filename order. It prints
 one JSON line per file, followed by the summary. A malformed case counts as
 a failure and the remaining cases still run. Exit 0 means all matched, 1
 means at least one failed and 2 means a command error such as an empty folder.
-Use non-sensitive filenames because they appear in the output. Keep proposal
-arrays outside this folder. The `--proposal` option takes a single baseline.
+Subfolders are not read recursively. The CLI prints a warning to stderr
+listing skipped non-hidden subfolders, including empty ones. Hidden subfolders
+such as `.git` are ignored silently. The warning does not change JSON output,
+JUnit reports or exit codes.
+
+Use non-sensitive filenames and subfolder names because they appear in the
+output. Keep proposal arrays outside this folder. The `--proposal` option
+takes a single baseline.
 
 For CI, optionally write a JUnit XML report with:
 

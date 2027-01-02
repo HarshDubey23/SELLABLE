@@ -43,7 +43,9 @@ def test_folder_reports_every_case_in_order(tmp_path, monkeypatch, capsys):
     (tmp_path / "nested").mkdir()
     (tmp_path / "nested" / "ignored.json").touch()
     status, rows, err = invoke(monkeypatch, capsys, tmp_path)
-    assert status == 1 and not err
+    assert status == 1
+    assert "nested" in err
+    assert "subfolders are not read" in err
     assert [r["file"] for r in rows[:-1]] == ["a.json", "b.json", "c.json"]
     assert not rows[0]["matched"] and rows[0]["audit_ok"]
     assert "invalid JSON" in rows[1]["error"]
@@ -273,3 +275,51 @@ def test_junit_and_explain_together(tmp_path, monkeypatch, capsys):
     assert rows[-1] == {"summary": {"matched": 1, "failed": 2}}
     # The names go to the JSON lines only: the report is the same with and without --explain.
     assert explained.read_bytes() == plain.read_bytes()
+
+
+@pytest.mark.parametrize("subfolders", [
+    (),
+    ("nested",),
+    ("empty",),
+    (".git",),
+    ("nested", "empty", ".git"),
+])
+def test_folder_warns_about_skipped_subfolders(
+    tmp_path, monkeypatch, capsys, subfolders
+):
+    (tmp_path / "case.json").write_bytes(SAMPLE.read_bytes())
+    report = tmp_path / "report.xml"
+
+    status, baseline, err = invoke(
+        monkeypatch, capsys, tmp_path, "--junit", report
+    )
+    assert status == 0 and not err
+    baseline_xml = report.read_bytes()
+
+    for name in subfolders:
+        folder = tmp_path / name
+        folder.mkdir()
+        if name != "empty":
+            (folder / "ignored.json").write_text(
+                "{", encoding="utf-8"
+            )
+
+    status, rows, err = invoke(
+        monkeypatch, capsys, tmp_path, "--junit", report
+    )
+
+    assert status == 0
+    assert rows == baseline
+    assert report.read_bytes() == baseline_xml
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 0}}
+
+    visible = [name for name in subfolders if not name.startswith(".")]
+    if visible:
+        assert "subfolders are not read" in err
+        assert len(err.splitlines()) == 1
+        for name in visible:
+            assert name in err
+    else:
+        assert not err
+
+    assert ".git" not in err
