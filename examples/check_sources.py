@@ -83,6 +83,32 @@ class SourceContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             woo("https://example.invalid", "x", "y", lambda *_: ({"value": "ZZZ"}, {}))
 
+    def test_woo_handles_lowercase_missing_and_invalid_total_pages_header(self):
+        row = dict(type="simple", sku="PEN", name="Pen", categories=[{"slug": "office"}],
+                   price="5.00", stock_status="instock", manage_stock=True, stock_quantity=4)
+
+        def fetch_lower(url, headers):
+            if "settings/" in url:
+                return {"value": "INR"}, {}
+            return [row], {"x-wp-totalpages": "1"}
+
+        self.assertEqual(woo("https://example.invalid", "x", "y", fetch_lower)["PEN"]["price_paise"], 500)
+
+        def fetch_missing(url, headers):
+            if "settings/" in url:
+                return {"value": "INR"}, {}
+            return [row], {}
+
+        self.assertEqual(woo("https://example.invalid", "x", "y", fetch_missing)["PEN"]["price_paise"], 500)
+
+        def fetch_invalid(url, headers):
+            if "settings/" in url:
+                return {"value": "INR"}, {}
+            return [row], {"X-WP-TotalPages": "not-a-number"}
+
+        with self.assertRaisesRegex(ValueError, "X-WP-TotalPages"):
+            woo("https://example.invalid", "x", "y", fetch_invalid)
+
 
 if __name__ == "__main__":
     unittest.main()

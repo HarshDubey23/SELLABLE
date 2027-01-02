@@ -60,6 +60,86 @@ def test_storefront_recheck_changes_and_budget():
         browser.close()
 
 
+@pytest.mark.parametrize(("failure", "message"), [
+    ("timeout", "The store took too long to answer. Try again."),
+    ("offline", "You appear to be offline. Reconnect, then try again."),
+    ("network", "Could not reach the store. Check your connection and try again."),
+    ("not-json", "The store sent a reply we could not read. Try again shortly."),
+    ("wrong-shape", "The store sent a reply we could not read. Try again shortly."),
+    ("store-error", "<b>Wait a minute before trying again.</b>"),
+    ("no-error-text", "Store unavailable. Try again shortly."),
+])
+@pytest.mark.parametrize("action", ["search", "reprice"])
+def test_storefront_failure_keeps_basket_and_allows_retry(action, failure, message):
+    item = dict(name="Watch", sku="123", option="Black", paise=50000, image="", handle="watch")
+    failing = [False]
+    posts = []
+
+    def respond(route):
+        if route.request.method == "GET":
+            return route.fulfill(content_type="text/html", body=landing("localhost", True))
+        posts.append(route.request.post_data_json)
+        if failing[0]:
+            if failure == "timeout":
+                return None  # Never answer: the page has to abort it.
+            if failure in ("offline", "network"):
+                return route.abort()
+            if failure == "not-json":
+                return route.fulfill(status=502, content_type="text/html", body="<h1>Bad gateway</h1>")
+            if failure == "wrong-shape":
+                return route.fulfill(json={})
+            return route.fulfill(status=429, json={"error": message} if failure == "store-error" else {})
+        if "term" in posts[-1]:
+            return route.fulfill(json={"products": [[item]]})
+        route.fulfill(json={"variants": [item], "subtotal": item["paise"]})
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.set_default_timeout(5000)
+        page.clock.install()
+        page.route("**/*", respond)
+        page.goto("http://localhost/#shop")
+        page.click("#findProducts")
+        page.click(".itemPrice button")
+        page.click("#reprice")
+        pw.expect(page.locator("#handoff")).to_be_visible()
+        basket = page.locator("#picks").inner_text()
+
+        button = "#findProducts" if action == "search" else "#reprice"
+        status = "#shopNotice" if action == "search" else "#quoteNote"
+        failing[0] = True
+        if failure == "offline":
+            page.context.set_offline(True)
+        before = len(posts)
+        page.click(button)
+        if failure == "timeout":
+            pw.expect(page.locator("#shop")).to_have_attribute("aria-busy", "true")
+            page.evaluate("document.getElementById('reprice').click()")
+            page.clock.fast_forward(15_000)
+
+        pw.expect(page.locator(status)).to_have_text(message)
+        assert page.locator(f"{status} *").count() == 0
+        assert page.locator("#shop").get_attribute("aria-busy") is None
+        for area in ("shopping", "finder", "suggestions"):
+            assert not page.evaluate("id => document.getElementById(id).inert", area)
+        assert page.locator("#picks").inner_text() == basket
+        assert page.locator("#handoff").get_attribute("href") is None
+        pw.expect(page.locator("#handoff")).to_be_hidden()
+        assert len(posts) == before + 1
+
+        failing[0] = False
+        page.context.set_offline(False)
+        page.click(button)
+        if action == "search":
+            pw.expect(page.locator(status)).to_contain_text("Available matches")
+        else:
+            pw.expect(page.locator("#handoff")).to_be_visible()
+        assert page.locator("#picks").inner_text() == basket
+        assert len(posts) == before + 2
+        browser.close()
+
+
 def test_store_check_shows_every_result_and_explains_a_refusal():
     result = {"store": "shop.example", "country": "GB", "ok": False, "checks": [
         {"name": "profile", "status": "ok", "detail": "agents can connect"},

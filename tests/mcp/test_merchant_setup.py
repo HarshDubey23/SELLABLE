@@ -650,6 +650,31 @@ def test_snapshot_missing_state_has_own_error(snapshot_products, missing):
         assert db.execute("SELECT hash, config FROM snapshot").fetchone() == saved
 
 
+def test_restart_refuses_expired_mission_without_extending_it(snapshot_products):
+    products = snapshot_products
+    merchant.initialize(products, 1000, ["office"], [], 1)
+    with merchant.transaction():
+        missions = merchant.store.missions()
+        mission, = missions.values()
+    expires_at = mission["expires_at"]
+
+    # A valid restart before expiry reuses the same signed mission.
+    merchant.initialize(products, 1000, ["office"], [], 1, now=expires_at - 1)
+    with merchant.transaction():
+        assert merchant.store.missions() == missions
+
+    for hours in (1, 48):
+        with pytest.raises(ValueError) as caught:
+            merchant.initialize(products, 1000, ["office"], [], hours, now=expires_at + 1)
+        message = str(caught.value)
+        assert "Mission expired at " in message
+        assert f"({expires_at})" in message
+        assert "new private data directory" in message
+        assert "Snapshot or policy changed" not in message
+    with merchant.transaction():
+        assert merchant.store.missions() == missions
+
+
 def test_snapshot_reports_ten_changes_and_omitted_count(snapshot_products):
     products = snapshot_products
     merchant.initialize(products, 1000, ["office"], [], 24)
@@ -765,3 +790,93 @@ def test_merchant_protocol_version_header_validation(snapshot_products):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_initialize_usd_store_signs_usd_mission_and_formats_review(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "usd"))
+    products = {
+        "A1": {"sku": "A1", "name": "Mug", "category": "home", "price_paise": 2500, "stock": 4, "currency": "USD"},
+    }
+    merchant.initialize(products, 50, ["home"], [], 24)
+    with merchant.transaction():
+        missions = store.missions()
+        assert len(missions) == 1
+        mission = next(iter(missions.values()))
+        assert mission["currency"] == "USD"
+        assert mission["budget_paise"] == 5000
+        # Seed a pending approval in that signed USD mission and verify reviews() output
+        store._write("approvals.json", {
+            "ap_usd": {
+                "id": "ap_usd", "mission_id": mission["mission_id"], "items": [["A1", 1]],
+                "amount_paise": 2500, "used": False, "expires_at": int(time.time()) + 600,
+                "review": "PENDING",
+            }
+        })
+        payload = merchant.reviews()
+    row = payload["reviews"][0]
+    assert row["currency"] == "USD"
+    assert row["minor_digits"] == 2
+    assert row["formatted_amount"] == "$25.00"
+
+
+def test_initialize_jpy_store_uses_zero_decimals(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "jpy"))
+    products = {
+        "J1": {"sku": "J1", "name": "Tea", "category": "grocery", "price_paise": 1500, "stock": 10, "currency": "JPY"},
+    }
+    merchant.initialize(products, 5000, ["grocery"], [], 24)
+    with merchant.transaction():
+        mission = next(iter(store.missions().values()))
+        assert mission["currency"] == "JPY"
+        assert mission["budget_paise"] == 5000
+        store._write("approvals.json", {
+            "ap_jpy": {
+                "id": "ap_jpy", "mission_id": mission["mission_id"], "items": [["J1", 1]],
+                "amount_paise": 1500, "used": False, "expires_at": int(time.time()) + 600,
+                "review": "PENDING",
+            }
+        })
+        payload = merchant.reviews()
+    row = payload["reviews"][0]
+    assert row["currency"] == "JPY"
+    assert row["minor_digits"] == 0
+    assert row["formatted_amount"] == "¥1,500"
+
+
+def test_initialize_refuses_mixed_currency_catalog_before_transaction(tmp_path, monkeypatch):
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    data_dir = tmp_path / "mixed"
+    monkeypatch.setenv("SELLABLE_HOME", str(data_dir))
+    products = {
+        "A1": {"sku": "A1", "name": "Desk", "category": "office", "price_paise": 1500},
+        "B1": {"sku": "B1", "name": "Lamp", "category": "office", "price_paise": 2500, "currency": "USD"},
+    }
+    with pytest.raises(ValueError, match=r"mixes currencies.*INR.*USD"):
+        merchant.initialize(products, 1000, ["office"], [], 24)
+    assert not (data_dir / "merchant.sqlite3").exists()
+
+
+def test_existing_inr_data_folder_opens_unchanged(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "inr"))
+    products = {
+        "A1": {"sku": "A1", "name": "Desk", "category": "office", "price_paise": 1500, "stock": 3},
+    }
+    merchant.initialize(products, 1000, ["office"], [], 24)
+    with merchant.transaction() as db:
+        first_snapshot = db.execute("SELECT hash, config FROM snapshot").fetchone()
+        first_mission = next(iter(store.missions().values()))
+        assert first_mission.get("currency") is None
+        assert first_mission["budget_paise"] == 100_000
+    # Re-opening the same INR folder succeeds with identical snapshot and mission
+    merchant.initialize(products, 1000, ["office"], [], 24)
+    with merchant.transaction() as db:
+        assert db.execute("SELECT hash, config FROM snapshot").fetchone() == first_snapshot
+        second_mission = next(iter(store.missions().values()))
+        assert second_mission["mission_id"] == first_mission["mission_id"]
+        assert second_mission.get("currency") is None

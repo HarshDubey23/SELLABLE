@@ -44,6 +44,21 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, encoding="utf-8")
 
 
+@pytest.mark.parametrize("args", [
+    ["mission", "new", "--budget", "2000", "--category", "book"],
+    ["mission", "new", "--budget", "2000"],
+    ["mission", "new", "--budget", "2000", "--category", "books", "--hours", "100000"],
+    ["mission", "new", "--from", "nofile.json"],
+])
+def test_mission_new_errors_show_the_mission_new_usage(tmp_path, args):
+    args = [a if a != "nofile.json" else str(tmp_path / "nofile.json") for a in args]
+    r = cli(tmp_path, *args)
+    assert r.returncode == 2, r.stderr
+    assert "usage: sellable-mcp mission new" in r.stderr
+    assert "usage: sellable-mcp [" not in r.stderr
+    assert not (tmp_path / "missions.json").exists()
+
+
 def test_cli_mission_new_prints_json_on_stdout(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
     assert r.returncode == 0, r.stderr
@@ -1001,6 +1016,17 @@ def test_resources_are_advertised_and_listed(setup):
     assert all(r["name"] and r["mimeType"] == "application/json" for r in resources)
 
 
+def test_mission_resource_template_can_be_filled_and_read(setup):
+    c, mid, _ = setup
+    template, = c.call("resources/templates/list")["result"]["resourceTemplates"]
+    assert template["uriTemplate"] == "sellable://missions/{mission_id}"
+    assert template["name"] and template["title"] and template["description"]
+    assert template["mimeType"] == "application/json"
+
+    uri = template["uriTemplate"].replace("{mission_id}", mid)
+    assert read_resource(c, uri)["mission_id"] == mid
+
+
 def test_resources_return_the_same_data_as_the_tools(setup):
     c, mid, _ = setup
     assert read_resource(c, "sellable://policy") == c.tool("get_policy")
@@ -1820,6 +1846,45 @@ def test_search_keeps_filler_only_queries(setup, query):
     result = c.tool("search_catalog", query=query, max_results=25)
     browse = c.tool("search_catalog", max_results=25)
     assert result["count"] < browse["count"]
+
+
+@pytest.mark.parametrize("one,two", [
+    ("powerbank", "power bank"), ("smartwatch", "smart watch"), ("earbuds", "ear buds"),
+    ("backpack", "back pack"), ("headphones", "head phones"),
+])
+def test_search_finds_a_compound_written_as_one_word_or_two(setup, one, two):
+    c, _, _ = setup
+    joined, split = (
+        [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] for q in (one, two)
+    )
+    assert len(joined) >= 3
+    assert joined == split
+    # It also works next to other words.
+    brand = c.tool("get_product", sku=joined[0])["name"].split()[0]
+    for q in (f"{brand} {one}", f"{brand} {two}", f"{two} {brand}", f"a {two} for {brand}"):
+        assert joined[0] in [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]], q
+
+
+def test_search_joins_only_whole_neighbouring_words(monkeypatch):
+    from mcp_server import server
+
+    def product(name, **attributes):
+        return {"name": name, "category": "x", "price_paise": 100, "rating": 4, "stock": 1, "attributes": attributes}
+
+    catalog = {"A": product("Power Bank"), "B": product("Battery Pack"), "C": product("Bank of Power Tools"),
+               "D": product("Speaker 1.5 m"), "E": product("Note Book Stand 15 cm")}
+    monkeypatch.setattr(server, "_catalog", lambda: catalog)
+    monkeypatch.setattr(server, "_product", lambda sku, p, **_: {"sku": sku})
+
+    def skus(query):
+        return sorted(r["sku"] for r in server.tool_search_catalog(query=query)["results"])
+
+    assert skus("powerbank") == ["A"]
+    assert skus("power bank") == ["A", "C"]  # two words may still stand apart, as before
+    assert skus("bat") == skus("batterypackx") == skus("ower bank") == []
+    assert skus("bankpower") == []  # a word was left out between them
+    assert skus("15") == ["E"] and skus("1 5") == ["D"]  # 1.5 is not 15
+    assert skus("notebook stand") == skus("note bookstand") == ["E"]
 
 
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
@@ -2973,3 +3038,44 @@ def test_doctor_json_fresh_install(tmp_path):
     assert data["healthy"] is True
     assert all(check["ok"] for check in data["checks"])
     assert not (tmp_path / "key").exists()
+
+
+def test_cli_catalog_accepts_space_and_equals_forms(tmp_path):
+    csv_file = tmp_path / "shop.csv"
+    csv_file.write_text(
+        "sku,name,category,price_paise,stock\nA1,Book,custom_books,1500,3\n",
+        encoding="utf-8",
+    )
+    home = tmp_path / "home"
+    spaced = cli(home, "--catalog", str(csv_file), "catalog", "categories")
+    equals = cli(home, f"--catalog={csv_file}", "catalog", "categories")
+    assert spaced.returncode == 0, spaced.stderr
+    assert equals.returncode == 0, equals.stderr
+    assert json.loads(spaced.stdout) == json.loads(equals.stdout)
+    assert json.loads(equals.stdout)["categories"] == {"custom_books": 1}
+
+    mission_equals = cli(
+        home, "mission", "new", "--budget", "100", "--category", "custom_books",
+        f"--catalog={csv_file}",
+    )
+    assert mission_equals.returncode == 0, mission_equals.stderr
+    assert json.loads(mission_equals.stdout)["allowed_categories"] == ["custom_books"]
+
+    missing_value = cli(home, "--catalog=")
+    assert missing_value.returncode != 0
+    assert "--catalog requires a CSV path" in missing_value.stderr
+
+
+def test_cli_catalog_help_and_misplaced_flag_message(tmp_path):
+    top_help = cli(tmp_path, "--help")
+    mission_help = cli(tmp_path, "mission", "new", "--help")
+    assert top_help.returncode == 0, top_help.stderr
+    assert mission_help.returncode == 0, mission_help.stderr
+    assert "--catalog FILE" in top_help.stdout
+    assert "--catalog FILE" in mission_help.stdout
+
+    for extra in (["--catalog", "shop.csv"], ["--catalog=shop.csv"]):
+        misplaced = cli(tmp_path, "catalog", "categories", *extra)
+        assert misplaced.returncode == 2
+        assert "--catalog must go before the command" in misplaced.stderr
+        assert "mission new" in misplaced.stderr

@@ -15,6 +15,9 @@ belongs to that session alone. Payments are always simulated.
 """
 from __future__ import annotations
 
+import base64
+import gzip
+import hashlib
 import ipaddress
 import json
 import os
@@ -27,6 +30,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -275,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         if self._body_pending:
             self.send_header("Connection", "close")
         self.send_header("Content-Type", ctype)
-        if code != 204:  # RFC 9110 section 8.6 forbids Content-Length on 204 responses.
+        if code not in (204, 304):  # RFC 9110 forbids Content-Length/body on 204 and body on 304.
             self.send_header("Content-Length", str(len(data)))
         self.send_header("Access-Control-Allow-Origin", self._allowed_origin() or "null")
         self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
@@ -283,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        if self.command != "HEAD":
+        if self.command != "HEAD" and code not in (204, 304):
             self.wfile.write(data)
 
     def _allowed_origin(self) -> str | None:
@@ -343,8 +347,18 @@ class Handler(BaseHTTPRequestHandler):
                 stats = {**_stats, "active_sessions": len(_sessions)}
             return self._send(200, json.dumps(stats))
         if path in ("/", "/index.html"):
-            return self._send(200, landing(self.headers.get("Host", "localhost"), self.sandbox),
-                              "text/html; charset=utf-8")
+            raw, gz, etag = _landing_payload(self.headers.get("Host", "localhost"), self.sandbox)
+            headers = {
+                "ETag": etag,
+                "Cache-Control": "no-cache",
+                "Vary": "Accept-Encoding",
+            }
+            if _etag_matches(self.headers.get("If-None-Match", ""), etag):
+                return self._send(304, b"", "text/html; charset=utf-8", headers=headers)
+            if _accepts_gzip(self.headers.get("Accept-Encoding", "")):
+                return self._send(200, gz, "text/html; charset=utf-8",
+                                  headers={**headers, "Content-Encoding": "gzip"})
+            return self._send(200, raw, "text/html; charset=utf-8", headers=headers)
         self._send(404, json.dumps({"error": "not found"}))
 
     def do_DELETE(self) -> None:
@@ -502,15 +516,11 @@ def _serves_plain_http(host: str) -> bool:
     return True
 
 
-def landing(host: str, sandbox: bool) -> str:
-    scheme = "http" if _serves_plain_http(host) else "https"
-    url = f"{scheme}://{host}/mcp"
-    cfg = json.dumps({"mcpServers": {"sellable": {"url": url}}}, indent=2)
-    mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
-            "stationery, with electronics forbidden. Payments are simulated; nothing is charged."
-            if sandbox else "Private server. Requests need the bearer token the operator set.")
-    import base64
+LANDING_CACHE_SIZE = 32
 
+
+@lru_cache(maxsize=1)
+def _landing_template() -> str:
     web = Path(__file__).with_name("web")
     page = (web.parent / "landing.html").read_text(encoding="utf-8")
     style = (web / "site.css").read_text(encoding="utf-8")
@@ -537,10 +547,65 @@ def landing(host: str, sandbox: bool) -> str:
     buyer = json.dumps((web / "buyer.py.txt").read_text(encoding="utf-8")).replace("<", r"\u003c")
     studio = (web / "studio.js").read_text(encoding="utf-8").replace("{{BUYER_SOURCE}}", buyer)
     script = script.replace("{{STUDIO_JS}}", studio)
-    page = page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
+    return page.replace("{{STYLE}}", style).replace("{{SCRIPT}}", script)
 
-    return (page.replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
-                .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
+
+def landing(host: str, sandbox: bool) -> str:
+    scheme = "http" if _serves_plain_http(host) else "https"
+    url = f"{scheme}://{host}/mcp"
+    cfg = json.dumps({"mcpServers": {"sellable": {"url": url}}}, indent=2)
+    mode = ("Public sandbox. Every connection gets its own signed ₹2,000 mission for books and "
+            "stationery, with electronics forbidden. Payments are simulated; nothing is charged."
+            if sandbox else "Private server. Requests need the bearer token the operator set.")
+    return (_landing_template().replace("{{URL}}", url).replace("{{CFG}}", cfg.replace("<", "&lt;"))
+            .replace("{{MODE}}", mode).replace("{{SANDBOX}}", "true" if sandbox else "false"))
+
+
+@lru_cache(maxsize=LANDING_CACHE_SIZE)
+def _landing_payload(host: str, sandbox: bool) -> tuple[bytes, bytes, str]:
+    raw = landing(host, sandbox).encode("utf-8")
+    gz = gzip.compress(raw, compresslevel=6, mtime=0)
+    etag = f'W/"{hashlib.sha256(raw).hexdigest()[:16]}"'
+    return raw, gz, etag
+
+
+def _accepts_gzip(header: str) -> bool:
+    """True when Accept-Encoding allows gzip with a positive quality value."""
+    explicit: float | None = None
+    wildcard: float | None = None
+    for part in header.split(","):
+        pieces = [p.strip() for p in part.split(";") if p.strip()]
+        if not pieces:
+            continue
+        coding = pieces[0].lower()
+        q = 1.0
+        for param in pieces[1:]:
+            if param.lower().startswith("q="):
+                try:
+                    q = float(param[2:].strip())
+                except ValueError:
+                    q = 0.0
+        if coding in ("gzip", "x-gzip"):
+            explicit = q if explicit is None else max(explicit, q)
+        elif coding == "*":
+            wildcard = q if wildcard is None else max(wildcard, q)
+    if explicit is not None:
+        return explicit > 0
+    return wildcard is not None and wildcard > 0
+
+
+def _etag_matches(if_none_match: str, etag: str) -> bool:
+    """RFC 9110 weak comparison for If-None-Match against a single ETag."""
+    if not if_none_match:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for raw_tag in if_none_match.split(","):
+        candidate = raw_tag.strip()
+        if candidate == "*":
+            return True
+        if candidate.removeprefix("W/").strip() == target:
+            return True
+    return False
 
 
 class _IPv6ThreadingHTTPServer(ThreadingHTTPServer):

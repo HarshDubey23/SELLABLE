@@ -210,10 +210,19 @@ def _run(argv: list[str]) -> int:
     )
     ap.add_argument("--version", action="version", help="print the installed version and exit",
                     version=f"%(prog)s {SERVER_INFO['version']}")
+    ap.add_argument("--catalog", metavar="FILE",
+                    help="load products from a CSV file (place before the command, "
+                         "or after 'mission new' or 'serve')")
 
     # Show the same summary in the parent listing and the command's own --help.
+    # Every subparser, by its full prog, so a command can report a mistake against its
+    # own usage line instead of the top-level one.
+    parsers: dict[str, argparse.ArgumentParser] = {}
+
     def command(group, name, summary):
-        return group.add_parser(name, help=summary, description=summary)
+        parser = group.add_parser(name, help=summary, description=summary)
+        parsers[parser.prog] = parser
+        return parser
 
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
@@ -229,6 +238,8 @@ def _run(argv: list[str]) -> int:
     missions = command(sub, "mission", "create and manage signed shopping missions")
     m = missions.add_subparsers(dest="action", required=True)
     new = command(m, "new", "sign a new mission with your local key")
+    new.add_argument("--catalog", metavar="FILE", default=argparse.SUPPRESS,
+                     help="load products from a CSV file before signing the mission")
     new.add_argument("--from", dest="mission_file", action="append",
                      help="sign a reviewed JSON mission file instead of using flags")
     new.add_argument("--budget", type=_rupees("--budget"), default=argparse.SUPPRESS,
@@ -285,7 +296,13 @@ def _run(argv: list[str]) -> int:
             "one approved and one rejected, audit verified")
     doctor = command(sub, "doctor", "diagnose the local MCP installation")
     doctor.add_argument("--json", action="store_true", help="emit machine-readable check outcomes")
-    a = ap.parse_args(argv)
+    a, extras = ap.parse_known_args(argv)
+    if extras:
+        if any(arg == "--catalog" or arg.startswith("--catalog=") for arg in extras):
+            ap.error("--catalog must go before the command "
+                     "(for example: sellable-mcp --catalog FILE catalog categories), "
+                     "or after 'mission new' or 'serve'")
+        ap.error(f"unrecognized arguments: {' '.join(extras)}")
 
     if a.cmd == "check":
         from mcp_server.check import CannotCheck, check, report, report_markdown
@@ -325,8 +342,9 @@ def _run(argv: list[str]) -> int:
     if a.cmd == "doctor":
         return _doctor(json_output=a.json)
     if a.cmd == "mission" and a.action == "new":
-        _mission_arguments(ap, a)
-        return _new_mission(ap, a)
+        mission_new = parsers[f"{ap.prog} mission new"]
+        _mission_arguments(mission_new, a)
+        return _new_mission(mission_new, a)
     with store.locked():
         return _local(ap, a)
 
@@ -620,6 +638,11 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                                  "forbidden_categories", "expires_at")
             if k in rec})
     print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
+    if eff_currency != "INR":
+        print(
+            f"Warning: no product in the built-in catalog is priced in {eff_currency} (catalog uses INR).",
+            file=sys.stderr,
+        )
     return 0
 
 

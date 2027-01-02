@@ -298,3 +298,50 @@ def test_audit_page_still_verifies_the_whole_chain(client):
         assert empty_page["entries"] == []
     finally:
         tampered["payload_hash"] = original
+
+
+@pytest.mark.parametrize("path, maximum", [
+    ("/tools/search_products", 100),
+    ("/executions", 1000),
+])
+@pytest.mark.parametrize("limit", [-1, 0, "over", 99999999999999999999999, "abc", "1.5"])
+def test_list_limits_reject_invalid_requests(client, monkeypatch, path, maximum, limit):
+    from apps.api import execution_api, tools
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("invalid limit must be rejected before reading results")
+
+    monkeypatch.setattr(tools, "catalog_search", unexpected_read)
+    monkeypatch.setattr(execution_api.ex, "list_executions", unexpected_read)
+    resp = client.get(path, params={"limit": maximum + 1 if limit == "over" else limit})
+    assert resp.status_code == 422
+    assert any(error["loc"] == ["query", "limit"] for error in resp.json()["detail"])
+
+
+@pytest.mark.parametrize("limit, expected", [(None, 10), (1, 1), (3, 3), (100, 100)])
+def test_product_search_limit_and_default(client, limit, expected):
+    from apps.api.tools import catalog_search
+
+    available = len(catalog_search(""))
+    resp = client.get("/tools/search_products", params={} if limit is None else {"limit": limit})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] == len(data["results"]) == min(expected, available)
+
+
+@pytest.mark.parametrize("limit, expected", [(None, 50), (1, 1), (3, 3), (1000, 1000)])
+def test_execution_list_limit_and_default(client, monkeypatch, limit, expected):
+    from apps.api import execution_api
+
+    original = execution_api.ex.list_executions
+    seen = []
+
+    def record_limit(*, state, limit):
+        seen.append(limit)
+        return original(state=state, limit=limit)
+
+    monkeypatch.setattr(execution_api.ex, "list_executions", record_limit)
+    resp = client.get("/executions", params={} if limit is None else {"limit": limit})
+    assert resp.status_code == 200
+    assert seen == [expected]
+    assert len(resp.json()["executions"]) <= expected
