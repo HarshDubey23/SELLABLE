@@ -893,7 +893,8 @@ def test_filtered_order_review_export(tmp_path):
                 page.locator(button_id).click()
             target = tmp_path / filename
             saved.value.save_as(target)
-            return list(csv.DictReader(io.StringIO(target.read_text(encoding="utf-8"))))
+            assert target.read_bytes().startswith(b"\xef\xbb\xbf")
+            return list(csv.DictReader(io.StringIO(target.read_text(encoding="utf-8-sig"))))
 
         page.locator("#filter").select_option("R1_BUDGET")
         page.locator("#findOrder").fill("MATCH-")

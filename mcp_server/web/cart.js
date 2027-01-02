@@ -504,7 +504,7 @@
   function exportReport(rows,filename){
     const lines=['order_id,total_paise,decision,reason'];
     for(const r of rows)lines.push([r.id,r.total??'',r.rule,'"'+r.reason.replaceAll('"','""')+'"'].join(','));
-    download(filename,lines.join('\r\n')+'\r\n','text/csv');
+    download(filename,'\ufeff'+lines.join('\r\n')+'\r\n','text/csv');
   }
   $('#saveReport').onclick=()=>exportReport(results,'order-review.csv');
   $('#saveFilteredReport').onclick=()=>exportReport(filteredOrders(),'order-review-filtered.csv');
