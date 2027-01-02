@@ -44,6 +44,21 @@ def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, encoding="utf-8")
 
 
+@pytest.mark.parametrize("args", [
+    ["mission", "new", "--budget", "2000", "--category", "book"],
+    ["mission", "new", "--budget", "2000"],
+    ["mission", "new", "--budget", "2000", "--category", "books", "--hours", "100000"],
+    ["mission", "new", "--from", "nofile.json"],
+])
+def test_mission_new_errors_show_the_mission_new_usage(tmp_path, args):
+    args = [a if a != "nofile.json" else str(tmp_path / "nofile.json") for a in args]
+    r = cli(tmp_path, *args)
+    assert r.returncode == 2, r.stderr
+    assert "usage: sellable-mcp mission new" in r.stderr
+    assert "usage: sellable-mcp [" not in r.stderr
+    assert not (tmp_path / "missions.json").exists()
+
+
 def test_cli_mission_new_prints_json_on_stdout(tmp_path):
     r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books")
     assert r.returncode == 0, r.stderr
