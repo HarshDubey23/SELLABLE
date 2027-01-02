@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 # .env from project root (2 levels up from apps/api/main.py)
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -181,14 +181,39 @@ def health():
     }
 
 
+# Largest page GET /audit will return. The chain grows with every write, so a
+# caller that does not need the whole log walks it page by page, oldest first,
+# using the last seq it saw as the next after.
+AUDIT_PAGE_MAX = 1000
+
+
 @app.get("/audit")
-def get_audit_chain():
+def get_audit_chain(
+    limit: int | None = Query(default=None, ge=1, le=AUDIT_PAGE_MAX),
+    after: int | None = Query(default=None, ge=0),
+):
+    """The audit chain, optionally paged.
+
+    ``after`` is a sequence number: the page holds entries whose seq is
+    greater. ``limit`` caps how many are returned. Out-of-range values are
+    rejected by FastAPI's own validation, so the 422 is the framework's
+    standard answer. Without either parameter the whole chain is returned
+    exactly as before. ``verified`` always covers the whole chain, never just
+    the page, so a tampered entry that is not in the page still reports the
+    chain as unverified.
+    """
     ok, reason = audit_chain.verify_strict()
+    entries = audit_chain.entries()
+    page = entries
+    if after is not None:
+        page = [entry for entry in page if entry["seq"] > after]
+    if limit is not None:
+        page = page[:limit]
     return {
-        "entries": audit_chain.entries(),
+        "entries": page,
         "verified": ok,
         "reason": reason,
-        "entry_count": len(audit_chain.entries()),
+        "entry_count": len(entries),
     }
 
 

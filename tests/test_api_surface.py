@@ -136,3 +136,165 @@ def test_validation_errors_handle_infinity_and_surrogates(client):
     normal = client.post("/discovery/search", json={"query": "x", "budget_paise": "not-a-number"})
     assert normal.status_code == 422
     assert any("budget_paise" in err.get("loc", []) for err in normal.json()["detail"])
+
+
+def _seed_audit_chain(count: int = 5) -> None:
+    from apps.api.audit import chain as audit_chain
+
+    for index in range(count):
+        audit_chain.append(actor="pager", action=f"PAGE_{index}", payload={"index": index})
+
+
+def test_audit_without_parameters_returns_the_whole_log(client):
+    from apps.api.audit import chain as audit_chain
+
+    _seed_audit_chain(5)
+
+    resp = client.get("/audit")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert list(data) == ["entries", "verified", "reason", "entry_count"]
+    assert data["reason"] == "ok"
+    assert data["entries"] == audit_chain.entries()
+    assert data["entry_count"] == 6
+    assert data["verified"] is True
+
+
+def test_audit_first_page(client):
+    _seed_audit_chain()
+
+    resp = client.get("/audit", params={"limit": 3})
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert [entry["seq"] for entry in data["entries"]] == [0, 1, 2]
+    assert data["entry_count"] == 6
+    assert data["verified"] is True
+
+
+def test_audit_middle_page(client):
+    _seed_audit_chain()
+
+    resp = client.get("/audit", params={"after": 2, "limit": 2})
+
+    assert resp.status_code == 200
+    assert [entry["seq"] for entry in resp.json()["entries"]] == [3, 4]
+
+
+def test_audit_last_page_and_after_the_end(client):
+    _seed_audit_chain()
+
+    last = client.get("/audit", params={"after": 4})
+    assert [entry["seq"] for entry in last.json()["entries"]] == [5]
+
+    past_end = client.get("/audit", params={"after": 99})
+    assert past_end.status_code == 200
+    assert past_end.json()["entries"] == []
+    assert past_end.json()["entry_count"] == 6
+    assert past_end.json()["verified"] is True
+
+
+def test_audit_omitted_after_starts_at_genesis_and_after_zero_does_not(client):
+    _seed_audit_chain(3)
+
+    whole = client.get("/audit").json()
+    assert [entry["seq"] for entry in whole["entries"]] == [0, 1, 2, 3]
+
+    from_zero = client.get("/audit", params={"after": 0}).json()
+    assert [entry["seq"] for entry in from_zero["entries"]] == [1, 2, 3]
+
+
+def test_audit_rejects_out_of_range_paging(client):
+    _seed_audit_chain(1)
+
+    for params in ({"limit": 0}, {"limit": 1001}, {"after": -1}):
+        resp = client.get("/audit", params=params)
+        assert resp.status_code == 422, params
+
+    assert client.get("/audit", params={"limit": 1000}).status_code == 200
+
+
+def test_audit_cursor_walk_reaches_every_entry_once(client):
+    _seed_audit_chain(5)
+
+    seen: list[int] = []
+    cursor = None
+    for _ in range(10):
+        params = {"limit": 2}
+        if cursor is not None:
+            params["after"] = cursor
+        data = client.get("/audit", params=params).json()
+        assert data["entry_count"] == 6
+        assert data["verified"] is True
+        if not data["entries"]:
+            break
+        assert len(data["entries"]) <= 2, "a page longer than limit means limit was ignored"
+        seen.extend(entry["seq"] for entry in data["entries"])
+        cursor = data["entries"][-1]["seq"]
+
+    assert seen == [0, 1, 2, 3, 4, 5]
+
+
+def test_audit_limit_boundaries(client):
+    from apps.api.audit import chain as audit_chain
+
+    # More entries than the cap, so a cap of 999 and a cap of 1000 cannot both
+    # pass this test, and the comparison is by entry, so returning the last
+    # thousand or repeating one entry cannot pass it either.
+    _seed_audit_chain(1005)
+
+    smallest = client.get("/audit", params={"limit": 1}).json()
+    assert [entry["seq"] for entry in smallest["entries"]] == [0]
+
+    largest = client.get("/audit", params={"limit": 1000})
+    assert largest.status_code == 200
+    assert largest.json()["entries"] == audit_chain.entries()[:1000]
+    assert largest.json()["entry_count"] == 1006
+
+    whole = client.get("/audit").json()
+    assert whole["entries"] == audit_chain.entries()
+
+
+def test_audit_invalid_values_use_fastapi_validation(client):
+    # The maintainer asked for FastAPI's own validation rather than a hand-built
+    # error body, so every invalid value is the framework's list-shaped 422 and
+    # none of them is a 500 or a silently clamped page.
+    _seed_audit_chain(1)
+
+    for params in (
+        {"limit": 0},
+        {"limit": 1001},
+        {"after": -1},
+        {"limit": "abc"},
+        {"after": "abc"},
+    ):
+        resp = client.get("/audit", params=params)
+        assert resp.status_code == 422, params
+        assert isinstance(resp.json()["detail"], list), params
+
+
+def test_audit_page_still_verifies_the_whole_chain(client):
+    from apps.api.audit import chain as audit_chain
+
+    _seed_audit_chain(4)
+    # The endpoint verifies the live chain, so tamper the live entry rather
+    # than the database row: the point of the test is that the page is small
+    # and the verification is not.
+    tampered = audit_chain._chain[4]
+    original = tampered["payload_hash"]
+
+    try:
+        tampered["payload_hash"] = "forged"
+        data = client.get("/audit", params={"limit": 1}).json()
+        # Verification of the whole chain already held before this change; the
+        # assertion below is a regression guard for that behaviour, and it is
+        # deliberately first so the paging assertion cannot hide behind it.
+        assert data["verified"] is False
+        assert [entry["seq"] for entry in data["entries"]] == [0]
+
+        empty_page = client.get("/audit", params={"after": 99}).json()
+        assert empty_page["verified"] is False
+        assert empty_page["entries"] == []
+    finally:
+        tampered["payload_hash"] = original
