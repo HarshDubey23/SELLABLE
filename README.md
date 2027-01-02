@@ -79,6 +79,8 @@ sellable-mcp mission new --from mission.json
 
 The file uses the [reviewed mission schema](docs/mission.schema.json). Only `budget_inr` and `categories` are required; other fields use the same defaults as flags, including the optional per-item cap and per-basket confirmation limit. The CLI refuses unknown or duplicate keys, invalid values and any mix of `--from` with mission flags. The human running the CLI still signs with the local key; no approval or payment is performed by importing the file.
 
+`mission inspect` shows `budget_inr` in the mission's currency (the name is kept for compatibility) and adds a `currency` field when the mission records one. `budget_paise` is the integer amount in that currency's minor unit.
+
 Then ask the agent to buy a book under ₹500. It can only propose SKUs and quantities. SELLABLE prices the basket, checks it against your signed mission and places one simulated order. Run `sellable-mcp --help` for every command.
 
 ## Try it with your own data

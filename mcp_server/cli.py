@@ -123,8 +123,10 @@ def _inspect(mission_id: str) -> dict | None:
     budget = rec["budget_paise"]
     remaining = max(0, budget - spent - pending)  # same figure list_missions shows
     status = _mission_status(rec, remaining, now).upper()
-    return {"mission_id": mission_id, "status": status, "budget_paise": budget,
-            "budget_inr": _inr(budget), "spent_paise": spent,
+    ccy = rec.get("currency")
+    return {"mission_id": mission_id, "status": status,
+            **({} if ccy is None else {"currency": ccy}), "budget_paise": budget,
+            "budget_inr": _inr(budget, ccy), "spent_paise": spent,
             "committed_paise": spent + pending, "remaining_paise": remaining,
             "order_ids": [o["order_id"] for o in orders], "approval_ids": list(apvs)}
 
