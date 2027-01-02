@@ -1106,3 +1106,102 @@ def test_cart_picker_show_more_reaches_every_match():
         upload()
         showing(100, 125)
         browser.close()
+
+
+def test_cart_and_order_review_name_all_blocked_items():
+    catalog_rows = ["sku,name,category,price_paise,stock"]
+    for i in range(1, 8):
+        catalog_rows.append(f"BAD-{i},Blocked {i},electronics,100,10")
+    for i in range(1, 8):
+        catalog_rows.append(f"LOW-{i},Short {i},office,100,1")
+    catalog_bytes = "\n".join(catalog_rows).encode()
+
+    orders_rows = [
+        "order_id,sku,qty",
+        "CAT1,BAD-1,1",
+        "CAT2,BAD-1,1",
+        "CAT2,BAD-2,1",
+        "CAT7,BAD-1,1",
+        "CAT7,BAD-2,1",
+        "CAT7,BAD-3,1",
+        "CAT7,BAD-4,1",
+        "CAT7,BAD-5,1",
+        "CAT7,BAD-6,1",
+        "CAT7,BAD-7,1",
+        "STK1,LOW-1,2",
+        "STK2,LOW-1,2",
+        "STK2,LOW-2,2",
+        "STK7,LOW-1,2",
+        "STK7,LOW-2,2",
+        "STK7,LOW-3,2",
+        "STK7,LOW-4,2",
+        "STK7,LOW-5,2",
+        "STK7,LOW-6,2",
+        "STK7,LOW-7,2",
+    ]
+    orders_bytes = "\n".join(orders_rows).encode()
+
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#cart"]').click()
+
+        page.locator("#file").set_input_files({
+            "name": "blocked.csv",
+            "mimeType": "text/csv",
+            "buffer": catalog_bytes,
+        })
+        pw.expect(page.locator("#source")).to_contain_text("14 SKUs")
+        page.locator("#scope").select_option("office")
+        page.locator("#cap").fill("10000")
+
+        # 1 blocked category item in Cart Lab
+        pw.expect(page.locator("#reason")).to_contain_text(
+            "BAD-1 is outside the allowed category."
+        )
+
+        # 2 blocked category items in Cart Lab
+        page.locator("#pick").select_option("BAD-2")
+        page.locator("#add").click()
+        pw.expect(page.locator("#reason")).to_contain_text(
+            "Outside the allowed category: BAD-1, BAD-2."
+        )
+
+        # 7 blocked category items in Cart Lab
+        for i in range(3, 8):
+            page.locator("#pick").select_option(f"BAD-{i}")
+            page.locator("#add").click()
+        pw.expect(page.locator("#reason")).to_contain_text(
+            "Outside the allowed category: BAD-1, BAD-2, BAD-3, BAD-4, BAD-5 and 2 more."
+        )
+
+        # Order review report checks (1, 2, 7 for both category and stock)
+        page.locator("#ordersFile").set_input_files({
+            "name": "orders.csv",
+            "mimeType": "text/csv",
+            "buffer": orders_bytes,
+        })
+        rows = page.locator("#reviewRows .orderRow")
+        pw.expect(rows.filter(has_text="CAT1")).to_contain_text(
+            "BAD-1 is outside the allowed category."
+        )
+        pw.expect(rows.filter(has_text="CAT2")).to_contain_text(
+            "Outside the allowed category: BAD-1, BAD-2."
+        )
+        pw.expect(rows.filter(has_text="CAT7")).to_contain_text(
+            "Outside the allowed category: BAD-1, BAD-2, BAD-3, BAD-4, BAD-5 and 2 more."
+        )
+        pw.expect(rows.filter(has_text="STK1")).to_contain_text(
+            "Only 1 unit available for LOW-1."
+        )
+        pw.expect(rows.filter(has_text="STK2")).to_contain_text(
+            "Not enough stock: LOW-1 (1 left), LOW-2 (1 left)."
+        )
+        pw.expect(rows.filter(has_text="STK7")).to_contain_text(
+            "Not enough stock: LOW-1 (1 left), LOW-2 (1 left), LOW-3 (1 left), LOW-4 (1 left), LOW-5 (1 left) and 2 more."
+        )
+
+        browser.close()

@@ -277,26 +277,39 @@
     if(!cart.size)basket.append(el('p','Add a product below to start a cart.'));
     search();check();
   }
+  function formatBlockedList(items){
+    const shown=items.slice(0,5).join(', ');
+    const left=items.length-5;
+    return left>0?shown+' and '+left+' more':shown;
+  }
   // Evaluate each basket against the same immutable inventory snapshot.
   function assess(basket,budget,allowed){
     const items=[...basket].map(([sku,qty])=>({sku,qty}));
     const lines=items.map(i=>catalog.get(i.sku));
     const valid=Number.isInteger(budget)&&budget>=1&&budget<=1e9;
     const total=items.reduce((sum,i)=>sum+catalog.get(i.sku).price_paise*i.qty,0);
-    const extra=lines.find(p=>p.category!==allowed);
-    const short=lines.find(p=>p.stock<basket.get(p.sku));
+    const extras=lines.filter(p=>p.category!==allowed);
+    const shorts=lines.filter(p=>p.stock<basket.get(p.sku));
+    const extra=extras[0];
+    const short=shorts[0];
     const limit=budget*100;
     let rule='PENDING', reason='Within budget, category and stock. A human still needs to review this cart.';
     if(!valid||!basket.size){
       rule='';reason=!valid?'Enter a whole rupee budget from 1 to 1,000,000,000.':'Add at least one item.';
     }else if(total>limit){
       rule='R1_BUDGET';reason='Reduce the basket by at least '+price(total-limit)+' to meet your limit.';
-    }else if(extra){
-      rule='R2_FORBIDDEN';reason=extra.sku+' is outside the allowed category.';
-    }else if(short){
-      rule='STOCK';reason='Only '+short.stock+(short.stock===1?' unit':' units')+' available for '+short.sku+'.';
+    }else if(extras.length){
+      rule='R2_FORBIDDEN';
+      reason=extras.length===1
+        ?extra.sku+' is outside the allowed category.'
+        :'Outside the allowed category: '+formatBlockedList(extras.map(p=>p.sku))+'.';
+    }else if(shorts.length){
+      rule='STOCK';
+      reason=shorts.length===1
+        ?'Only '+short.stock+(short.stock===1?' unit':' units')+' available for '+short.sku+'.'
+        :'Not enough stock: '+formatBlockedList(shorts.map(p=>p.sku+' ('+p.stock+' left)'))+'.';
     }
-    return {items,lines,valid,total,extra,short,rule,reason};
+    return {items,lines,valid,total,extra,short,extras,shorts,rule,reason};
   }
 
   const sampleOrders='order_id,sku,qty\nA101,PAD-21,4\nA101,INK-11,1\nA102,PAD-21,2\nA103,USB-32,1\nA104,INK-11,2\n';
