@@ -352,3 +352,22 @@ def test_a_connection_lost_after_sending_is_not_reported_as_not_running(client_c
     assert "s3cret-token" not in message
     # The order may have been placed, so it must not be sent again.
     assert received == ["initialize", "notifications/initialized", "tools/call"]
+
+
+@pytest.mark.parametrize("client_cls", [Client, AsyncClient])
+@pytest.mark.parametrize("extra", [{}, {"justification": "Gift for a colleague"}])
+def test_propose_sends_justification_only_when_given(client_cls, extra, monkeypatch):
+    client = client_cls.__new__(client_cls)
+    sent = {}
+
+    def record(tool, **args):
+        sent.update(args)
+        if client_cls is AsyncClient:
+            return asyncio.sleep(0)
+
+    monkeypatch.setattr(client, "call", record)
+    result = client.propose("M-1", "PAD-21", 1, **extra)
+    if client_cls is AsyncClient:
+        asyncio.run(result)
+
+    assert sent == {"mission_id": "M-1", "items": [{"sku": "PAD-21", "qty": 1}], **extra}
