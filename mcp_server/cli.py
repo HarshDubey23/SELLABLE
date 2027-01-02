@@ -290,20 +290,33 @@ def _run(argv: list[str]) -> int:
         countries = list(dict.fromkeys(a.country or ["US"]))
         several = len(countries) > 1
         results = []
+        checked_ok = True
+        cannot_check = False
         for country in countries:
             try:
-                results.append(check(a.store, country, a.query, browser=a.browser))
+                res = check(a.store, country, a.query, browser=a.browser)
+                results.append(res)
+                if not res["ok"]:
+                    checked_ok = False
             except CannotCheck as exc:
+                cannot_check = True
                 print(f"Could not check{f' for {country}' if several else ''}: {exc}", file=sys.stderr)
+                if a.json:
+                    results.append({
+                        "store": a.store,
+                        "country": country,
+                        "ok": False,
+                        "error": str(exc),
+                    })
         if a.json and several:
             _print(results)
         elif a.json and results:
             _print(results[0])
         elif results:
             print("\n\n".join(map(report_markdown if a.markdown else report, results)))
-        if not all(r["ok"] for r in results):
+        if not checked_ok:
             return 1
-        return 0 if len(results) == len(countries) else 2
+        return 2 if cannot_check else 0
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()

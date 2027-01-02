@@ -1124,3 +1124,39 @@ def test_fetch_page_turns_non_ascii_url_and_bad_charset_into_cannot_check(monkey
     monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda self, req, timeout: _BadCharset())
     with pytest.raises(sc.CannotCheck, match="unknown charset"):
         sc._fetch_page("https://shop.example/p", "shop.example")
+
+
+def test_cli_check_json_includes_failed_country_among_two(monkeypatch, capsys):
+    from mcp_server.cli import main
+
+    def fake_check(store, country, query=None, browser=False):
+        if country == "GB":
+            raise sc.CannotCheck("store returned 403")
+        return {"store": store, "country": country, "ok": True}
+
+    monkeypatch.setattr(sc, "check", fake_check)
+    rc = main(["check", "shop.example", "--country", "US", "--country", "GB", "--json"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out == [
+        {"store": "shop.example", "country": "US", "ok": True},
+        {"store": "shop.example", "country": "GB", "ok": False, "error": "store returned 403"},
+    ]
+
+
+def test_cli_check_json_includes_single_failed_country(monkeypatch, capsys):
+    from mcp_server.cli import main
+
+    def fake_check(store, country, query=None, browser=False):
+        raise sc.CannotCheck("store returned 403")
+
+    monkeypatch.setattr(sc, "check", fake_check)
+    rc = main(["check", "shop.example", "--country", "GB", "--json"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out == {
+        "store": "shop.example",
+        "country": "GB",
+        "ok": False,
+        "error": "store returned 403",
+    }
