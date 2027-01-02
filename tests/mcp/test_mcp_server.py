@@ -1848,6 +1848,45 @@ def test_search_keeps_filler_only_queries(setup, query):
     assert result["count"] < browse["count"]
 
 
+@pytest.mark.parametrize("one,two", [
+    ("powerbank", "power bank"), ("smartwatch", "smart watch"), ("earbuds", "ear buds"),
+    ("backpack", "back pack"), ("headphones", "head phones"),
+])
+def test_search_finds_a_compound_written_as_one_word_or_two(setup, one, two):
+    c, _, _ = setup
+    joined, split = (
+        [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]] for q in (one, two)
+    )
+    assert len(joined) >= 3
+    assert joined == split
+    # It also works next to other words.
+    brand = c.tool("get_product", sku=joined[0])["name"].split()[0]
+    for q in (f"{brand} {one}", f"{brand} {two}", f"{two} {brand}", f"a {two} for {brand}"):
+        assert joined[0] in [r["sku"] for r in c.tool("search_catalog", query=q, max_results=25)["results"]], q
+
+
+def test_search_joins_only_whole_neighbouring_words(monkeypatch):
+    from mcp_server import server
+
+    def product(name, **attributes):
+        return {"name": name, "category": "x", "price_paise": 100, "rating": 4, "stock": 1, "attributes": attributes}
+
+    catalog = {"A": product("Power Bank"), "B": product("Battery Pack"), "C": product("Bank of Power Tools"),
+               "D": product("Speaker 1.5 m"), "E": product("Note Book Stand 15 cm")}
+    monkeypatch.setattr(server, "_catalog", lambda: catalog)
+    monkeypatch.setattr(server, "_product", lambda sku, p, **_: {"sku": sku})
+
+    def skus(query):
+        return sorted(r["sku"] for r in server.tool_search_catalog(query=query)["results"])
+
+    assert skus("powerbank") == ["A"]
+    assert skus("power bank") == ["A", "C"]  # two words may still stand apart, as before
+    assert skus("bat") == skus("batterypackx") == skus("ower bank") == []
+    assert skus("bankpower") == []  # a word was left out between them
+    assert skus("15") == ["E"] and skus("1 5") == ["D"]  # 1.5 is not 15
+    assert skus("notebook stand") == skus("note bookstand") == ["E"]
+
+
 def test_search_catalog_is_fast_and_ignores_attribute_keys():
     from mcp_server.server import tool_search_catalog
 
