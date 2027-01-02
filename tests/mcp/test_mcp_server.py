@@ -897,6 +897,13 @@ def test_shop_prompt_rejects_invalid_requests(setup):
     assert c.call("ping")["result"] == {}
 
 
+def test_shop_prompt_accepts_null_arguments(setup):
+    c, _, _ = setup
+    omitted = c.call("prompts/get", {"name": "shop-within-mission"})["result"]
+    params = {"name": "shop-within-mission", "arguments": None}
+    assert c.call("prompts/get", params)["result"] == omitted
+
+
 def read_resource(c: Client, uri: str) -> dict:
     content, = c.call("resources/read", {"uri": uri})["result"]["contents"]
     assert content["uri"] == uri
