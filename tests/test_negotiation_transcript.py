@@ -125,6 +125,102 @@ def test_qty_greater_than_one_keeps_all_offers_within_per_unit_bounds(client):
             assert offer["qty"] == 2
 
 
+def test_qty_two_total_exactly_at_budget_is_accepted(client):
+    nid = _start(client, qty=2, buyer_budget_paise=FLOOR * 2)
+    r = client.post(f"/negotiation/{nid}/run", json={"llm_enabled": False})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "accepted"
+    assert body["final_price_paise"] == FLOOR
+    assert body["final_price_paise"] * 2 == FLOOR * 2
+
+
+def test_qty_two_total_one_paisa_over_budget_is_not_accepted(client):
+    nid = _start(client, qty=2, buyer_budget_paise=FLOOR * 2 - 1)
+    r = client.post(f"/negotiation/{nid}/run", json={"llm_enabled": False})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "walked_away"
+    assert body["final_price_paise"] is None
+
+
+def test_qty_one_budget_behaviour_unchanged(client):
+    nid_ok = _start(client, qty=1, buyer_budget_paise=FLOOR)
+    r_ok = client.post(f"/negotiation/{nid_ok}/run", json={"llm_enabled": False})
+    assert r_ok.status_code == 200, r_ok.text
+    body_ok = r_ok.json()
+    assert body_ok["status"] == "accepted"
+    assert body_ok["final_price_paise"] == FLOOR
+
+    nid_over = _start(client, qty=1, buyer_budget_paise=FLOOR - 1)
+    r_over = client.post(f"/negotiation/{nid_over}/run", json={"llm_enabled": False})
+    assert r_over.status_code == 200, r_over.text
+    body_over = r_over.json()
+    assert body_over["status"] == "walked_away"
+    assert body_over["final_price_paise"] is None
+
+
+def test_qty_two_original_repro_unit_149900_budget_200000_is_not_accepted(client):
+    # Original repro: unit 149900 * qty 2 = 299800 > 200000
+    nid_fixed = _start(
+        client, sku="BAT-001", floor_paise=149900, ceiling_paise=149900,
+        qty=2, buyer_budget_paise=200000,
+    )
+    r_fixed = client.post(f"/negotiation/{nid_fixed}/run", json={"llm_enabled": False})
+    assert r_fixed.status_code == 200, r_fixed.text
+    body_fixed = r_fixed.json()
+    assert body_fixed["status"] == "walked_away"
+    assert body_fixed["final_price_paise"] is None
+
+    nid_range = _start(
+        client, sku="BAT-001", floor_paise=119900, ceiling_paise=149900,
+        qty=2, buyer_budget_paise=200000,
+    )
+    r_range = client.post(f"/negotiation/{nid_range}/run", json={"llm_enabled": False})
+    assert r_range.status_code == 200, r_range.text
+    body_range = r_range.json()
+    assert body_range["status"] == "walked_away"
+    assert body_range["final_price_paise"] is None
+
+
+def test_accept_at_rejects_over_budget_last_buyer_offer_without_mutating_state(client):
+    from apps.api.audit import chain as audit
+
+    nid = _start(client, qty=2, buyer_budget_paise=FLOOR * 2 - 1)
+    r_turn = client.post(f"/negotiation/{nid}/turn", json={"llm_enabled": False})
+    assert r_turn.status_code == 200, r_turn.text
+
+    before = client.get(f"/negotiation/{nid}").json()
+    audit_len_before = len(audit._chain)
+    assert before["status"] == "open"
+    assert before["turns"][-1]["buyer_offer"]["price_paise"] == FLOOR
+
+    r_accept = client.post(
+        f"/negotiation/{nid}/accept_at",
+        json={"reviewer": "ops", "reason": "manual override"},
+    )
+    assert r_accept.status_code == 409
+
+    after = client.get(f"/negotiation/{nid}").json()
+    assert after == before
+    assert len(audit._chain) == audit_len_before
+
+
+def test_accept_at_accepts_last_buyer_offer_exactly_at_budget(client):
+    nid = _start(client, qty=2, buyer_budget_paise=FLOOR * 2)
+    r_turn = client.post(f"/negotiation/{nid}/turn", json={"llm_enabled": False})
+    assert r_turn.status_code == 200, r_turn.text
+
+    r_accept = client.post(
+        f"/negotiation/{nid}/accept_at",
+        json={"reviewer": "ops", "reason": "within budget"},
+    )
+    assert r_accept.status_code == 200, r_accept.text
+    body = r_accept.json()
+    assert body["status"] == "accepted"
+    assert body["final_price_paise"] == FLOOR
+
+
 def test_clamped_turn_count_matches_the_offers(client):
     nid = _start(client)
     client.post(f"/negotiation/{nid}/run", json={"llm_enabled": False})
