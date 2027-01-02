@@ -224,6 +224,8 @@ def accept_at(nid: str, req: AcceptAtReq):
     last = state.turns[-1]
     if last.buyer_offer is None:
         raise HTTPException(409, "last turn has no buyer offer")
+    if last.buyer_offer.price_paise * state.bounds.qty > state.buyer_budget_paise:
+        raise HTTPException(409, "buyer offer exceeds mission budget")
     state.status = NegotiationStatus.ACCEPTED
     state.final_offer = last.buyer_offer
     state.final_price_paise = last.buyer_offer.price_paise
