@@ -527,7 +527,7 @@ def test_json_is_a_list_only_for_several_countries(abroad, capsys):
     cli.main(["check", "shop.example", "--json", "--country", "US", "--country", "GB"])
     assert [(r["country"], r["ok"]) for r in json.loads(capsys.readouterr().out)] == [("US", True), ("GB", False)]
     assert cli.main(["check", "shop.example", "--json", "--country", "FR", "--country", "USA"]) == 2
-    assert json.loads(capsys.readouterr().out) == []
+    assert [(r["country"], r["ok"]) for r in json.loads(capsys.readouterr().out)] == [("FR", False), ("USA", False)]
 
 
 def test_markdown_table_survives_a_hostile_product_title(shop, capsys):
