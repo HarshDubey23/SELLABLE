@@ -31,6 +31,7 @@
     handoff.removeAttribute('href');
     note.textContent='';
   }
+  const unreadable='The store sent a reply we could not read. Try again shortly.';
   async function request(payload,render,status){
     if(busy)return;
     revoke();
@@ -45,11 +46,19 @@
       const r=await fetch('/storefront',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({store:retailer.value,...payload}),signal:controller.signal,credentials:'omit'});
       const data=await r.json();
-      if(!r.ok){status.textContent=data.error||'Store unavailable.';return}
+      if(!r.ok){
+        status.textContent=typeof data?.error==='string'&&data.error.trim()?data.error:'Store unavailable. Try again shortly.';
+        return;
+      }
       status.textContent='';
       render(data);
-    }catch{
-      status.textContent='Could not reach the store. Check your connection and try again.';
+    }catch(error){
+      // The timer can fire while waiting for headers or while reading the body.
+      if(controller.signal.aborted)status.textContent='The store took too long to answer. Try again.';
+      else if(!navigator.onLine)status.textContent='You appear to be offline. Reconnect, then try again.';
+      // Bad JSON is a SyntaxError; JSON of the wrong shape fails in render.
+      else if(error instanceof SyntaxError||error.message===unreadable)status.textContent=unreadable;
+      else status.textContent='Could not reach the store. Check your connection and try again.';
     }finally{
       clearTimeout(timer);
       busy=false;
@@ -173,6 +182,7 @@
     e.preventDefault();
     products=[];display();
     request({term:get('term').value.trim()},data=>{
+      if(!Array.isArray(data?.products))throw Error(unreadable);
       products=data.products;
       notice.textContent=products.length?'Available matches from '+stores[retailer.value][0]+'. Select a variant or open a product for details.':'No available matches. Try another product name.';
       display();
@@ -181,7 +191,8 @@
   };
   function quote(items,importing){
     request({items},data=>{
-      const clean=data.variants;
+      const clean=data?.variants;
+      if(!Array.isArray(clean))throw Error(unreadable);
       if(clean.length!==items.length||clean.some((v,i)=>
         typeof v.sku!=='string'||!/^[1-9][0-9]{0,18}$/.test(v.sku)||v.sku!==items[i].sku||
         !Number.isInteger(items[i].qty)||items[i].qty<1||items[i].qty>10)){
