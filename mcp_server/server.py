@@ -306,13 +306,31 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 
 # ---- tools --------------------------------------------------------------------------------------
 
+# Words the suffix rules in _singular get wrong. "lens" is here because the
+# trailing -s rule would cut it to "len", so "lenses" could never meet it.
+_SINGULAR_EXCEPTIONS = {
+    "children": "child",
+    "feet": "foot",
+    "hoodies": "hoodie",
+    "lens": "lens",
+    "lenses": "lens",
+    "mice": "mouse",
+    "selfies": "selfie",
+    "shelves": "shelf",
+    "sizes": "size",
+}
+
+
 def _singular(word: str) -> str:
     """Fold simple English plurals so "laptops" meets "laptop".
 
-    The same rules as the buyer's planner, kept local because the MCP server
-    is standard library only. Applied to both query and catalog tokens.
+    The same suffix rules as the buyer's planner, plus _SINGULAR_EXCEPTIONS,
+    which only this search has. Kept local because the MCP server is standard
+    library only. Applied to both query and catalog tokens.
     Words ending -ss/-us/-is ("glass", "bus") stay put.
     """
+    if word in _SINGULAR_EXCEPTIONS:
+        return _SINGULAR_EXCEPTIONS[word]
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
     if word.endswith(("sses", "shes", "ches", "xes", "zes")):

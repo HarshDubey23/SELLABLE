@@ -282,6 +282,24 @@ def test_search_plural_queries(setup):
         assert c.tool("search_catalog", query=plural, max_results=25) == expected
 
 
+@pytest.mark.parametrize(
+    ("singular", "plural"),
+    [
+        # plurals the suffix rules get wrong
+        ("lens", "lenses"), ("shelf", "shelves"), ("hoodie", "hoodies"),
+        ("selfie", "selfies"), ("mouse", "mice"), ("size", "sizes"),
+        ("foot", "feet"), ("child", "children"),
+        # regular plurals the exceptions must not break
+        ("glove", "gloves"), ("sleeve", "sleeves"), ("case", "cases"),
+    ],
+)
+def test_search_irregular_plural_queries(setup, singular, plural):
+    c, _, _ = setup
+    expected = c.tool("search_catalog", query=singular, max_results=25)
+    assert expected["count"] > 0
+    assert c.tool("search_catalog", query=plural, max_results=25) == expected
+
+
 def test_search_category_help(setup):
     c, _, _ = setup
     books = c.tool("search_catalog", category="books")
