@@ -1,6 +1,34 @@
 /** Sessionless merchant client for Node.js 22+. Keep tokens on the server. */
-export type Mission = {mission_id: string; remaining_paise: number; status: string};
-export type Product = {sku: string; name: string; category: string; price_paise: number; stock_left: number};
+export type Mission = {
+  mission_id: string;
+  intent: string;
+  status: "active" | "exhausted" | "expired" | "revoked";
+  budget: string;
+  spent: string;
+  pending: string;
+  remaining: string;
+  remaining_paise: number;
+  allowed_categories: string[];
+  forbidden_categories: string[];
+  expires_in_minutes: number;
+  currency?: string;
+  max_item_price?: string;
+  confirm_over?: string;
+};
+export type Product = {
+  sku: string;
+  name: string;
+  category: string;
+  price_paise: number;
+  price: string;
+  rating: number | null;
+  stock_left: number;
+  currency?: string;
+  description?: string;
+  attributes?: Record<string, unknown>;
+  compatible_with?: string[];
+  policies?: Record<string, unknown>;
+};
 export type BasketItem = {sku: string; qty: number};
 export type ProposalLine = BasketItem & {unit: string; line: string};
 export type Proposal =

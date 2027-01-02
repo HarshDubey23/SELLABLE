@@ -5,7 +5,7 @@
                              [--max-item-price 800] [--confirm-over 1000] [--forbid electronics] \
                              [--hours 24] [--intent "..."]
     sellable-mcp mission new --from mission.json
-    sellable-mcp mission list
+    sellable-mcp mission list [--status active|expired|revoked|exhausted]
     sellable-mcp mission revoke <mission_id>
     sellable-mcp mission inspect <mission_id>
     sellable-mcp catalog search [--query "..."] [--category books] [--max-price 500] [--limit 8]
@@ -212,8 +212,14 @@ def _run(argv: list[str]) -> int:
                     version=f"%(prog)s {SERVER_INFO['version']}")
 
     # Show the same summary in the parent listing and the command's own --help.
+    # Every subparser, by its full prog, so a command can report a mistake against its
+    # own usage line instead of the top-level one.
+    parsers: dict[str, argparse.ArgumentParser] = {}
+
     def command(group, name, summary):
-        return group.add_parser(name, help=summary, description=summary)
+        parser = group.add_parser(name, help=summary, description=summary)
+        parsers[parser.prog] = parser
+        return parser
 
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = command(sub, "check", "shop a live store the way an AI agent does, and stop before checkout")
@@ -246,7 +252,9 @@ def _run(argv: list[str]) -> int:
     new.add_argument("--intent", default=argparse.SUPPRESS, help="describe what the mission should buy")
     new.add_argument("--currency", default=argparse.SUPPRESS,
                      help="uppercase ISO 4217 currency code (default: INR)")
-    command(m, "list", "list signed missions and their status")
+    ls = command(m, "list", "list signed missions and their status")
+    ls.add_argument("--status", choices=["active", "expired", "revoked", "exhausted"],
+                    help="show only missions with this status (default: all)")
     rv = command(m, "revoke", "revoke a signed mission")
     rv.add_argument("mission_id", help="ID of the mission to revoke")
     inspect = command(m, "inspect", "show a mission and its spending history")
@@ -290,28 +298,42 @@ def _run(argv: list[str]) -> int:
         countries = list(dict.fromkeys(a.country or ["US"]))
         several = len(countries) > 1
         results = []
+        checked_ok = True
+        cannot_check = False
         for country in countries:
             try:
-                results.append(check(a.store, country, a.query, browser=a.browser))
+                res = check(a.store, country, a.query, browser=a.browser)
+                results.append(res)
+                if not res["ok"]:
+                    checked_ok = False
             except CannotCheck as exc:
+                cannot_check = True
                 print(f"Could not check{f' for {country}' if several else ''}: {exc}", file=sys.stderr)
+                if a.json:
+                    results.append({
+                        "store": a.store,
+                        "country": country,
+                        "ok": False,
+                        "error": str(exc),
+                    })
         if a.json and several:
             _print(results)
         elif a.json and results:
             _print(results[0])
         elif results:
             print("\n\n".join(map(report_markdown if a.markdown else report, results)))
-        if not all(r["ok"] for r in results):
+        if not checked_ok:
             return 1
-        return 0 if len(results) == len(countries) else 2
+        return 2 if cannot_check else 0
     if a.cmd == "demo":
         from mcp_server.demo import main as demo_main
         return demo_main()
     if a.cmd == "doctor":
         return _doctor(json_output=a.json)
     if a.cmd == "mission" and a.action == "new":
-        _mission_arguments(ap, a)
-        return _new_mission(ap, a)
+        mission_new = parsers[f"{ap.prog} mission new"]
+        _mission_arguments(mission_new, a)
+        return _new_mission(mission_new, a)
     with store.locked():
         return _local(ap, a)
 
@@ -605,6 +627,11 @@ def _new_mission(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
                                  "forbidden_categories", "expires_at")
             if k in rec})
     print(f"\nSigned. Your agent can now shop inside mission {rec['mission_id']}.", file=sys.stderr)
+    if eff_currency != "INR":
+        print(
+            f"Warning: no product in the built-in catalog is priced in {eff_currency} (catalog uses INR).",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -612,7 +639,10 @@ def _local(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     """The commands that use the local store."""
     if a.cmd == "mission" and a.action == "list":
         from mcp_server.server import tool_list_missions
-        _print(tool_list_missions())
+        listed = tool_list_missions()
+        if a.status:
+            listed["missions"] = [view for view in listed["missions"] if view["status"] == a.status]
+        _print(listed)
     elif a.cmd == "mission" and a.action in ("revoke", "inspect") and not a.mission_id.strip():
         print("mission id is required", file=sys.stderr)
         return 2

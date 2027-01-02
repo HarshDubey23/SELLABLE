@@ -223,8 +223,10 @@ class AsyncClient:
         return await self.call("get_policy")
 
     async def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
-                      *, items: list[dict] | None = None):
-        return await self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
+                      *, items: list[dict] | None = None, justification: str | None = None):
+        extra = {} if justification is None else {"justification": justification}
+        return await self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items),
+                               **extra)
 
     async def place(self, approval_id: str):
         return await self.call("place_order", approval_id=approval_id)
@@ -354,8 +356,10 @@ class Client:
         return self.call("get_policy")
 
     def propose(self, mission_id: str, sku: str | None = None, qty: int | None = None,
-                *, items: list[dict] | None = None):
-        return self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items))
+                *, items: list[dict] | None = None, justification: str | None = None):
+        extra = {} if justification is None else {"justification": justification}
+        return self.call("propose_purchase", mission_id=mission_id, items=_basket(sku, qty, items),
+                         **extra)
 
     def place(self, approval_id: str):
         return self.call("place_order", approval_id=approval_id)

@@ -306,13 +306,31 @@ def _evaluate(rec: dict[str, Any], items: list[tuple[str, int]], state: dict[str
 
 # ---- tools --------------------------------------------------------------------------------------
 
+# Words the suffix rules in _singular get wrong. "lens" is here because the
+# trailing -s rule would cut it to "len", so "lenses" could never meet it.
+_SINGULAR_EXCEPTIONS = {
+    "children": "child",
+    "feet": "foot",
+    "hoodies": "hoodie",
+    "lens": "lens",
+    "lenses": "lens",
+    "mice": "mouse",
+    "selfies": "selfie",
+    "shelves": "shelf",
+    "sizes": "size",
+}
+
+
 def _singular(word: str) -> str:
     """Fold simple English plurals so "laptops" meets "laptop".
 
-    The same rules as the buyer's planner, kept local because the MCP server
-    is standard library only. Applied to both query and catalog tokens.
+    The same suffix rules as the buyer's planner, plus _SINGULAR_EXCEPTIONS,
+    which only this search has. Kept local because the MCP server is standard
+    library only. Applied to both query and catalog tokens.
     Words ending -ss/-us/-is ("glass", "bus") stay put.
     """
+    if word in _SINGULAR_EXCEPTIONS:
+        return _SINGULAR_EXCEPTIONS[word]
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
     if word.endswith(("sses", "shes", "ches", "xes", "zes")):
@@ -807,6 +825,16 @@ def _list_resources() -> list[dict[str, Any]]:
     return [{**resource, "mimeType": "application/json"} for resource in fixed + missions]
 
 
+def _list_resource_templates() -> list[dict[str, Any]]:
+    return [{
+        "uriTemplate": "sellable://missions/{mission_id}",
+        "name": "mission",
+        "title": "Mission",
+        "description": "A signed shopping mission, including its current status.",
+        "mimeType": "application/json",
+    }]
+
+
 def _read_resource(uri: str) -> dict[str, Any] | None:
     """The data behind a resource, or None if there is no such resource."""
     if uri == POLICY_URI:
@@ -898,7 +926,7 @@ def _listed_tools(version: str | None) -> list[dict[str, Any]]:
 
 
 def _handle_resources(req_id: Any, method: str, params: dict[str, Any]) -> str:
-    """Answer resources/list or resources/read. Neither one changes the store."""
+    """Answer resource discovery, template discovery, or reads. None changes the store."""
     uri = params.get("uri")
     if method == "resources/read" and not isinstance(uri, str):
         return _error(req_id, -32602, "invalid params: uri must be a string")
@@ -906,6 +934,8 @@ def _handle_resources(req_id: Any, method: str, params: dict[str, Any]) -> str:
         with store.locked():
             if method == "resources/list":
                 return _result(req_id, {"resources": _list_resources()})
+            if method == "resources/templates/list":
+                return _result(req_id, {"resourceTemplates": _list_resource_templates()})
             data = _read_resource(str(uri))
     except store.StoreError as exc:
         return _error(req_id, -32603, f"resource error: {exc}")
@@ -961,7 +991,7 @@ def handle_message(msg: dict[str, Any],
         return _result(req_id, {"messages": [
             {"role": "user", "content": {"type": "text", "text": text}}
         ]})
-    if method in ("resources/list", "resources/read"):
+    if method in ("resources/list", "resources/read", "resources/templates/list"):
         return _handle_resources(req_id, method, params or {})
     if method == "tools/list":
         return _result(req_id, {"tools": _listed_tools(version)})
@@ -1149,11 +1179,17 @@ def read_catalog(path: Path, data: bytes | None = None) -> dict[str, dict[str, A
 
 
 def _apply_catalog(path_text: str) -> None:
-    path = Path(path_text).expanduser().resolve()
+    from mcp_server import sources
+
+    csv_path = Path(path_text).expanduser()
+    path = csv_path.resolve()
     try:
+        sources.check_csv_path(csv_path)
         data = path.read_bytes()
         products = read_catalog(path, data)
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+    except OSError:
+        raise SystemExit(f'--catalog: CSV file cannot be read: {csv_path}') from None
+    except (UnicodeDecodeError, ValueError) as exc:
         raise SystemExit(f'--catalog: {exc}') from None
     digest = hashlib.sha256(os.fsencode(path) + b'\0' + data).hexdigest()
     base = Path(os.environ.get('SELLABLE_HOME') or Path.home() / '.sellable')

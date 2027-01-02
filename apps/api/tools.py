@@ -16,9 +16,9 @@ import hmac
 import json
 import os
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 
 from . import razorpay_client as rp_client
@@ -221,7 +221,7 @@ async def tool_search(query: str | None = None,
                       max_price_paise: int | None = None,
                       min_rating: float | None = None,
                       attribute: str | None = None,
-                      limit: int = 10):
+                      limit: Annotated[int, Query(ge=1, le=100)] = 10):
     results = catalog_search(
         query or "", category, max_price_paise,
         min_rating=min_rating, attribute=attribute,

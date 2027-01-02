@@ -304,6 +304,28 @@ def merchant_http(tmp_path, monkeypatch):
             worker.join()
 
 
+def test_merchant_review_page_ignores_query_string(merchant_http):
+    merchant_http.request("GET", "/")
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    expected = response.read()
+    assert expected
+
+    merchant_http.request("GET", "/?a=1")
+    response = merchant_http.getresponse()
+    assert response.status == 200
+    assert response.getheader("Content-Type") == "text/html; charset=utf-8"
+    assert response.read() == expected
+
+
+@pytest.mark.parametrize("path", ["/unknown?a=1", "/mcp?a=1"])
+def test_merchant_query_string_does_not_enable_other_routes(merchant_http, path):
+    merchant_http.request("GET", path)
+    response = merchant_http.getresponse()
+    assert response.status == 404
+    response.read()
+
+
 def test_merchant_get_mcp(merchant_http):
     merchant_http.request("GET", "/mcp")
     response = merchant_http.getresponse()
@@ -667,3 +689,169 @@ def test_snapshot_bad_saved_json_never_overrides_hash(snapshot_products):
     with merchant.transaction() as db:
         assert db.execute("SELECT hash, config FROM snapshot").fetchone() == saved
     merchant.initialize(products, 1000, ["office"], [], 24)
+
+
+def test_merchant_protocol_version_header_validation(snapshot_products):
+    from mcp_server import server
+
+    merchant.initialize(snapshot_products, 1000, ["office"], [], 24)
+    agent_token = "a" * 32
+    operator_token = "b" * 32
+    srv = merchant.ThreadingHTTPServer(("127.0.0.1", 0), merchant.Handler)
+    srv.agent = agent_token
+    srv.operator = operator_token
+    srv.store_home = merchant.store.home()
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payload = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": server.SUPPORTED_VERSIONS[0],
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        }).encode()
+        base_headers = {
+            "Authorization": f"Bearer {agent_token}",
+            "Content-Type": "application/json",
+            "Content-Length": str(len(payload)),
+        }
+
+        # Unknown version -> 400 with supported versions
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/mcp", body=payload, headers={**base_headers, "MCP-Protocol-Version": "1999-01-01"})
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+        assert resp.status == 400
+        assert body["error"] == f"unsupported MCP-Protocol-Version; supported: {', '.join(server.SUPPORTED_VERSIONS)}"
+        conn.close()
+
+        # Two headers -> 400
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/mcp")
+        for k, v in base_headers.items():
+            conn.putheader(k, v)
+        conn.putheader("MCP-Protocol-Version", server.SUPPORTED_VERSIONS[0])
+        conn.putheader("MCP-Protocol-Version", server.SUPPORTED_VERSIONS[-1])
+        conn.endheaders(payload)
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+        assert resp.status == 400
+        assert body["error"] == f"unsupported MCP-Protocol-Version; supported: {', '.join(server.SUPPORTED_VERSIONS)}"
+        conn.close()
+
+        # Supported version -> 200
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request(
+            "POST",
+            "/mcp",
+            body=payload,
+            headers={**base_headers, "MCP-Protocol-Version": server.SUPPORTED_VERSIONS[0]},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 200
+        conn.close()
+
+        # No header -> 200 (backwards compatibility)
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/mcp", body=payload, headers=base_headers)
+        resp = conn.getresponse()
+        assert resp.status == 200
+        conn.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_initialize_usd_store_signs_usd_mission_and_formats_review(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "usd"))
+    products = {
+        "A1": {"sku": "A1", "name": "Mug", "category": "home", "price_paise": 2500, "stock": 4, "currency": "USD"},
+    }
+    merchant.initialize(products, 50, ["home"], [], 24)
+    with merchant.transaction():
+        missions = store.missions()
+        assert len(missions) == 1
+        mission = next(iter(missions.values()))
+        assert mission["currency"] == "USD"
+        assert mission["budget_paise"] == 5000
+        # Seed a pending approval in that signed USD mission and verify reviews() output
+        store._write("approvals.json", {
+            "ap_usd": {
+                "id": "ap_usd", "mission_id": mission["mission_id"], "items": [["A1", 1]],
+                "amount_paise": 2500, "used": False, "expires_at": int(time.time()) + 600,
+                "review": "PENDING",
+            }
+        })
+        payload = merchant.reviews()
+    row = payload["reviews"][0]
+    assert row["currency"] == "USD"
+    assert row["minor_digits"] == 2
+    assert row["formatted_amount"] == "$25.00"
+
+
+def test_initialize_jpy_store_uses_zero_decimals(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "jpy"))
+    products = {
+        "J1": {"sku": "J1", "name": "Tea", "category": "grocery", "price_paise": 1500, "stock": 10, "currency": "JPY"},
+    }
+    merchant.initialize(products, 5000, ["grocery"], [], 24)
+    with merchant.transaction():
+        mission = next(iter(store.missions().values()))
+        assert mission["currency"] == "JPY"
+        assert mission["budget_paise"] == 5000
+        store._write("approvals.json", {
+            "ap_jpy": {
+                "id": "ap_jpy", "mission_id": mission["mission_id"], "items": [["J1", 1]],
+                "amount_paise": 1500, "used": False, "expires_at": int(time.time()) + 600,
+                "review": "PENDING",
+            }
+        })
+        payload = merchant.reviews()
+    row = payload["reviews"][0]
+    assert row["currency"] == "JPY"
+    assert row["minor_digits"] == 0
+    assert row["formatted_amount"] == "¥1,500"
+
+
+def test_initialize_refuses_mixed_currency_catalog_before_transaction(tmp_path, monkeypatch):
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    data_dir = tmp_path / "mixed"
+    monkeypatch.setenv("SELLABLE_HOME", str(data_dir))
+    products = {
+        "A1": {"sku": "A1", "name": "Desk", "category": "office", "price_paise": 1500},
+        "B1": {"sku": "B1", "name": "Lamp", "category": "office", "price_paise": 2500, "currency": "USD"},
+    }
+    with pytest.raises(ValueError, match=r"mixes currencies.*INR.*USD"):
+        merchant.initialize(products, 1000, ["office"], [], 24)
+    assert not (data_dir / "merchant.sqlite3").exists()
+
+
+def test_existing_inr_data_folder_opens_unchanged(tmp_path, monkeypatch):
+    from mcp_server import store
+    monkeypatch.setattr(merchant.server, "CATALOG", {})
+    monkeypatch.setenv("SELLABLE_HOME", str(tmp_path / "inr"))
+    products = {
+        "A1": {"sku": "A1", "name": "Desk", "category": "office", "price_paise": 1500, "stock": 3},
+    }
+    merchant.initialize(products, 1000, ["office"], [], 24)
+    with merchant.transaction() as db:
+        first_snapshot = db.execute("SELECT hash, config FROM snapshot").fetchone()
+        first_mission = next(iter(store.missions().values()))
+        assert first_mission.get("currency") is None
+        assert first_mission["budget_paise"] == 100_000
+    # Re-opening the same INR folder succeeds with identical snapshot and mission
+    merchant.initialize(products, 1000, ["office"], [], 24)
+    with merchant.transaction() as db:
+        assert db.execute("SELECT hash, config FROM snapshot").fetchone() == first_snapshot
+        second_mission = next(iter(store.missions().values()))
+        assert second_mission["mission_id"] == first_mission["mission_id"]
+        assert second_mission.get("currency") is None

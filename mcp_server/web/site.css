@@ -119,7 +119,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:320px;m
 table{font-size:15px;border-collapse:collapse}
 td{border-top:1px dashed;padding:10px 6px;vertical-align:top;overflow-wrap:anywhere}
 #merchant img{width:100%;height:auto;border:var(--rule);box-shadow:7px 7px;margin-bottom:24px}
-#catalog .code{background:var(--paper)}
 .join .lead{max-width:36em}
 footer{padding:44px 0}
 @media(max-width:980px){

@@ -187,6 +187,33 @@ def test_extract_catalog_rejects_invalid_csv(tmp_path: Path):
         server._extract_catalog(["serve", "--catalog", str(csv_file)])
 
 
+def test_extract_catalog_reports_a_missing_file(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        server._extract_catalog(["--catalog", "nofile.csv", "catalog", "categories"])
+    assert exit_info.value.code == "--catalog: CSV file not found: nofile.csv"
+
+
+def test_extract_catalog_reports_a_folder(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "examples").mkdir()
+    with pytest.raises(SystemExit) as exit_info:
+        server._extract_catalog(["--catalog", "examples", "catalog", "categories"])
+    assert exit_info.value.code == "--catalog: CSV path must be a file, but examples is a folder"
+
+
+def test_extract_catalog_reports_an_unreadable_file(tmp_path: Path, monkeypatch):
+    def refuse(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "shop.csv").write_text("", encoding="utf-8")
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    with pytest.raises(SystemExit) as exit_info:
+        server._extract_catalog(["--catalog", "shop.csv", "catalog", "categories"])
+    assert exit_info.value.code == "--catalog: CSV file cannot be read: shop.csv"
+
+
 def test_read_catalog_import_empty_csv(tmp_path: Path):
     csv_file = tmp_path / "products.csv"
     csv_file.write_text("", encoding="utf-8")

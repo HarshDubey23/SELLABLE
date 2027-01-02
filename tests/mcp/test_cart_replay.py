@@ -102,6 +102,20 @@ def test_replay_keeps_fixture_catalog_and_database_local(tmp_path, monkeypatch):
     assert server.tool_get_product("XKIDS-001")["sku"] == "XKIDS-001"
 
 
+@pytest.mark.parametrize("text", [
+    '{"schema": "a", "schema": "b"}',
+    '{"items": [{"sku": "PAD-21", "qty": 50, "qty": 4}]}',
+    '[{"sku": "PAD-21", "qty": 50, "qty": 4}]',
+])
+def test_duplicate_keys_are_rejected(tmp_path, text):
+    from mcp_server.replay import InputError, read_json
+
+    path = tmp_path / "duplicate.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(InputError, match="duplicate key"):
+        read_json(path)
+
+
 EXPLAINED = [
     # a changed quantity also moves the total away from the baseline
     ({}, [{"sku": "PAD-21", "qty": 5}, {"sku": "INK-11", "qty": 1}], ["same_items", "total_paise"]),

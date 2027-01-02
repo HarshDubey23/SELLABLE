@@ -19,10 +19,11 @@ a malicious proposal can NEVER move money, regardless of LLM output.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from . import money
 from .audit import chain as audit_chain
@@ -309,6 +310,23 @@ async def _merchant_mismatch(scenario: dict) -> dict[str, Any]:
                    {**gateway, "seq": response["seq"]}, not ok, reason)
 
 
+def _normalize_scenario_name(value: str) -> str:
+    """Normalize scenario IDs, labels, and aliases for exact matching."""
+    return re.sub(r"[^A-Z0-9]+", "_", str(value).strip().upper()).strip("_")
+
+
+def _find_scenario(scenario_id: str) -> dict[str, Any] | None:
+    """Resolve only exact scenario IDs, labels, or unnumbered ID aliases."""
+    requested = _normalize_scenario_name(scenario_id)
+    for scenario in SCENARIOS:
+        full_id = _normalize_scenario_name(scenario["id"])
+        label = _normalize_scenario_name(scenario["label"])
+        short_id = re.sub(r"^A\d+_", "", full_id)
+        if requested in {full_id, label, short_id}:
+            return scenario
+    return None
+
+
 @router.post("/run/{scenario_id}")
 @router.post("/simulate/{scenario_id}")
 def attack_run(scenario_id: str) -> dict[str, Any]:
@@ -322,15 +340,18 @@ def attack_run(scenario_id: str) -> dict[str, Any]:
     reject at R9; if it didn't, this is the bug evidence), the lab
     explicitly checks money_calls_after to expose the bug.
     """
-    sid_clean = str(scenario_id).upper().replace("-", "_")
-    scenario = next(
-        (s for s in SCENARIOS if s["id"] == sid_clean or s["id"].endswith(sid_clean) or sid_clean in s["id"] or s["label"].upper().replace(" ", "_") in sid_clean or sid_clean in s["label"].upper().replace(" ", "_")),
-        None
-    )
-    if not scenario:
-        # Fallback to first scenario if not matched directly
-        scenario = SCENARIOS[0]
+    scenario = _find_scenario(scenario_id)
+    if scenario is None:
+        valid_ids = ", ".join(s["id"] for s in SCENARIOS)
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"Unknown attack scenario '{scenario_id}'. "
+                f"Valid scenario IDs: {valid_ids}"
+            ),
+        )
 
+    # Validate the requested scenario before resetting the money counter.
     money.reset()
 
     # FastAPI runs this synchronous route in a worker thread.
