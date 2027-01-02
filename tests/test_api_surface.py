@@ -111,6 +111,20 @@ def test_get_product(client):
     assert "price_paise" in product
 
 
+@pytest.mark.parametrize("path", ["/tools/search_products", "/executions"])
+@pytest.mark.parametrize("limit", [-1, "99999999999999999999999"])
+def test_a_limit_outside_the_range_is_a_422_that_names_it(client, path, limit):
+    resp = client.get(path, params={"limit": limit})
+    assert resp.status_code == 422, resp.text
+    assert "limit" in resp.text
+
+
+@pytest.mark.parametrize("path", ["/tools/search_products", "/executions"])
+def test_a_normal_limit_still_works(client, path):
+    resp = client.get(path, params={"limit": 3})
+    assert resp.status_code == 200, resp.text
+
+
 def test_validation_errors_handle_infinity_and_surrogates(client):
     cases = [
         ("/discovery/search", '{"query": "x", "budget_paise": Infinity}', "budget_paise"),
