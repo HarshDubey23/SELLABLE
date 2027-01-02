@@ -1039,6 +1039,8 @@ def test_order_review_lists_every_invalid_line():
         pw.expect(page.locator("#saveDraft")).to_be_disabled()
 
         put("order_id,sku,qty\n" + "A,NOPE,1\n" * 5)
+        # Order B of the first file stays on screen until this one has been read.
+        pw.expect(rows).to_have_count(1)
         pw.expect(rows.locator("small")).to_contain_text("And 2 more.")
         pw.expect(rows.locator("li").last).to_be_hidden()
         rows.get_by_text("Show all 5 errors").click()
