@@ -337,7 +337,7 @@
       const [id,sku,qty,...extra]=row;
       if(id.length>80||!/^#?[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id))
         throw Error('Use a plain order ID at row '+row.line+'.');
-      if(!byId.has(id))byId.set(id,{id,basket:new Map()});
+      if(!byId.has(id))byId.set(id,{id,basket:new Map(),errors:[]});
       const group=byId.get(id);
       const key=sku?.toUpperCase();
       let error='';
@@ -348,7 +348,7 @@
       else if(!/^([1-9]|[1-4][0-9]|50)$/.test(qty))error='Row '+row.line+': quantity '+clip(qty)+' must be a whole number from 1 to 50.';
       else if(group.basket.has(key))error='Row '+row.line+': SKU '+clip(key)+' is repeated in this order.';
       else if(group.basket.size>=20)error='Row '+row.line+': order exceeds 20 items.';
-      if(error)group.error||=error;
+      if(error)group.errors.push(error);
       else group.basket.set(key,Number(qty));
     });
     return [...byId.values()];
@@ -357,7 +357,11 @@
     if(!groups.length)return;
     const budget=Number($('#cap').value),allowed=$('#scope').value;
     results=groups.map(group=>{
-      if(group.error)return {...group,rule:'INVALID',reason:group.error};
+      const {errors}=group;
+      if(errors.length){
+        const more=errors.length-3;
+        return {...group,rule:'INVALID',reason:errors.slice(0,3).join(' ')+(more>0?' And '+more+' more.':'')};
+      }
       const {total,rule,reason}=assess(group.basket,budget,allowed);
       return {...group,total,rule,reason};
     });
@@ -423,10 +427,16 @@
     }
     const list=filteredOrders();
     const table=$('#reviewRows');table.replaceChildren();
-    for(const {id,basket,total,rule,reason} of list.slice(0,pageSize)){
+    for(const {id,basket,total,rule,reason,errors} of list.slice(0,pageSize)){
       const row=el('div','','orderRow');
       const desc=el('div','');
       desc.append(el('strong',id),el('small',reason));
+      if(errors.length>3){
+        const all=el('details',''),list=el('ul','');
+        list.append(...errors.map(error=>el('li',error)));
+        all.append(el('summary','Show all '+errors.length+' errors'),list);
+        desc.append(all);
+      }
       const view=el('button','Inspect →');
       view.disabled=rule==='INVALID';
       view.setAttribute('aria-label','Inspect '+id);
@@ -468,7 +478,7 @@
     stopEditing();evaluateOrders();
   };
   $('#saveDraft').onclick=()=>{
-    if(groups.some(g=>g.error)||!results.length)return;
+    if(groups.some(g=>g.errors.length)||!results.length)return;
     const lines=['order_id,sku,qty'];
     for(const group of groups){
       for(const [sku,qty] of group.basket)lines.push([group.id,sku,qty].join(','));

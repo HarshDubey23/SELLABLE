@@ -917,3 +917,34 @@ def test_filtered_order_review_export(tmp_path):
         empty = read_export("#saveFilteredReport", "empty.csv")
         assert empty == []
         browser.close()
+
+
+def test_order_review_lists_every_invalid_line():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+
+        def put(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        rows = page.locator(".orderRow")
+        put("order_id,sku,qty\nA,NOPE,1\n\nA,PAD-21,0\nB,PAD-21,1")
+        pw.expect(rows.nth(0)).to_contain_text("Row 2: SKU NOPE is not in the catalog.")
+        pw.expect(rows.nth(0)).to_contain_text("Row 4: quantity 0")
+        pw.expect(page.get_by_role("button", name="Inspect B")).to_be_enabled()
+        pw.expect(page.locator("#saveDraft")).to_be_disabled()
+
+        put("order_id,sku,qty\n" + "A,NOPE,1\n" * 5)
+        pw.expect(rows.locator("small")).to_contain_text("And 2 more.")
+        pw.expect(rows.locator("li").last).to_be_hidden()
+        rows.get_by_text("Show all 5 errors").click()
+        pw.expect(rows.locator("li")).to_have_count(5)
+        pw.expect(rows.locator("li").last).to_contain_text("Row 6")
+        browser.close()
