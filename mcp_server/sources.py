@@ -292,7 +292,17 @@ def woo(site, key, secret, fetch=request, errors=None):
             _add_or_collect(errors, products, row["sku"], row["name"], row["categories"][0]["slug"],
                             row["price"], row["stock_quantity"] if row["stock_status"] == "instock" else 0,
                             label=label, secrets=(key, secret), currency=store_currency)
-        if page >= int(meta["X-WP-TotalPages"]):
+        raw_total = None
+        if meta is not None:
+            for k, v in meta.items():
+                if str(k).lower() == "x-wp-totalpages":
+                    raw_total = v
+                    break
+        try:
+            total_pages = int(raw_total) if raw_total is not None else 1
+        except (TypeError, ValueError):
+            raise ValueError("Invalid X-WP-TotalPages header from WooCommerce") from None
+        if page >= total_pages:
             return products
         page += 1
 
